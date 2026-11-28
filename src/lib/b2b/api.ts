@@ -393,3 +393,144 @@ export const rosterApi = {
   exportStudents: (id: string, q: Query = {}) => downloadCsv(`/institute/${id}/exports/students.csv`, q),
   exportBatchRoster: (id: string, batchId: string) => downloadCsv(`/institute/${id}/exports/batches/${batchId}/students.csv`),
 };
+
+// ---------- Phase 7: scheduling (API-A) and student practice limits (API-B) ----------
+// Contract: interview-core/docs/b2b/phase7/CONTRACT.md
+
+export type ScheduleTopic = { name: string; weight: 1 | 2 | 3 | 4 | 5; depth: "basic" | "intermediate" | "advanced" };
+export type ScheduleQuestion = { text: string; required: boolean };
+export type AssignmentStatus = "draft" | "published" | "cancelled";
+export type WindowState = "upcoming" | "open" | "closed";
+export type ScheduleDisplayStatus = "upcoming" | "available" | "in_progress" | "completed" | "missed" | "cancelled";
+
+export type ScheduleOptionsDto = {
+  types: { key: InterviewTypeKey; label: string; description: string; kind: InterviewTypeCatalogItem["kind"]; durations: number[]; enabled: boolean }[];
+  timezone: string;
+  maxScheduledPerMonth: number | null;
+  usedThisMonth: number;
+};
+
+export type AssignmentInput = {
+  title: string;
+  interviewType: InterviewTypeKey;
+  durationMinutes: number;
+  role?: string;
+  experience?: number;
+  language?: "en" | "hi";
+  targetCompany?: string | null;
+  jobDescription?: string | null;
+  topics?: ScheduleTopic[];
+  questions?: ScheduleQuestion[];
+  passingScore?: number | null;
+  codingProblemIds?: string[];
+  systemDesignProblemId?: string | null;
+  audience: { batchIds?: string[]; clerkIds?: string[] };
+  opensAt: string;
+  closesAt: string;
+  notes?: string | null;
+};
+
+export type AssignmentListItem = {
+  id: string;
+  title: string;
+  interviewType: InterviewTypeKey;
+  interviewTypeLabel: string;
+  durationMinutes: number;
+  status: AssignmentStatus;
+  opensAt: string;
+  closesAt: string;
+  windowState: WindowState;
+  audienceSummary: string;
+  recipients: number;
+  counts: { completed: number; inProgress: number; missed: number; pending: number };
+  createdAt: string;
+};
+
+export type AssignmentSnapshot = Omit<AssignmentInput, "title" | "audience" | "notes"> & { recipients: { clerkId: string; batchId: string | null }[] };
+
+export type AssignmentDto = AssignmentListItem &
+  Omit<AssignmentInput, "audience"> & {
+    audience: { batchIds: string[]; clerkIds: string[]; batches: { id: string; name: string }[]; students: { clerkId: string; name: string | null; email: string | null }[] };
+    snapshot: AssignmentSnapshot | null;
+    publishedAt: string | null;
+    cancelledAt: string | null;
+    notes: string | null;
+    createdBy: { clerkId: string; name: string | null };
+  };
+
+export type AssignmentListDto = {
+  items: AssignmentListItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  summary: { drafts: number; open: number; upcoming: number; closed: number; cancelled: number };
+};
+
+export type AssignmentPreviewDto = {
+  recipients: { clerkId: string; name: string | null; email: string | null; batchNames: string[] }[];
+  skipped: { clerkId?: string; email?: string; reason: "suspended" | "not_a_student" | "duplicate" }[];
+  count: number;
+};
+
+export type AssignmentStudentRow = {
+  scheduleId: string;
+  clerkId: string;
+  name: string | null;
+  email: string | null;
+  batchName: string | null;
+  displayStatus: ScheduleDisplayStatus;
+  startedAt: string | null;
+  completedAt: string | null;
+  interviewId: string | null;
+  score: number | null;
+};
+
+export const scheduleApi = {
+  options: (id: string) => call<ScheduleOptionsDto>(apiClient.get(`/institute/${id}/schedule-options`)),
+  list: (id: string, q: Query = {}) => call<AssignmentListDto>(apiClient.get(`/institute/${id}/assignments`, { params: clean(q) })),
+  get: (id: string, assignmentId: string) => call<AssignmentDto>(apiClient.get(`/institute/${id}/assignments/${assignmentId}`)),
+  create: (id: string, body: AssignmentInput & { publish?: boolean }) => call<AssignmentDto>(apiClient.post(`/institute/${id}/assignments`, body)),
+  update: (id: string, assignmentId: string, body: Partial<AssignmentInput>) => call<AssignmentDto>(apiClient.patch(`/institute/${id}/assignments/${assignmentId}`, body)),
+  preview: (id: string, assignmentId: string) => call<AssignmentPreviewDto>(apiClient.post(`/institute/${id}/assignments/${assignmentId}/preview`)),
+  publish: (id: string, assignmentId: string) => call<AssignmentDto>(apiClient.post(`/institute/${id}/assignments/${assignmentId}/publish`)),
+  cancel: (id: string, assignmentId: string) => call<AssignmentDto>(apiClient.post(`/institute/${id}/assignments/${assignmentId}/cancel`)),
+  students: (id: string, assignmentId: string, status?: ScheduleDisplayStatus) =>
+    call<{ items: AssignmentStudentRow[]; counts: Record<ScheduleDisplayStatus, number> }>(apiClient.get(`/institute/${id}/assignments/${assignmentId}/students`, { params: clean({ status }) })),
+  exportList: (id: string, q: Query = {}) => downloadCsv(`/institute/${id}/exports/assignments.csv`, q),
+  exportStudents: (id: string, assignmentId: string) => downloadCsv(`/institute/${id}/exports/assignments/${assignmentId}/students.csv`),
+};
+
+export type PracticeBlockReason = "SELF_PRACTICE_OFF" | "TYPE_DISABLED" | "SELF_PRACTICE_LIMIT";
+export type PracticeTypeDto = {
+  key: InterviewTypeKey;
+  label: string;
+  enabled: boolean;
+  allowed: boolean;
+  window: UsageWindow;
+  limit: number | null;
+  used: number;
+  remaining: number | null;
+  resetsAt: string | null;
+  reason: PracticeBlockReason | null;
+};
+export type PracticeLimitsDto = {
+  context: "personal" | "institute";
+  institute: { id: string; name: string } | null;
+  timezone: string;
+  selfPracticeEnabled: boolean;
+  types: PracticeTypeDto[];
+};
+/** 403 body when a self-practice start is refused in the institute workspace. */
+export type PracticeLimitErrorDetails = { typeKey: InterviewTypeKey; window: UsageWindow; limit: number | null; used: number; resetsAt: string | null };
+
+export const practiceApi = {
+  mine: () => call<PracticeLimitsDto>(apiClient.get("/b2b/me/practice")),
+};
+
+/** Reads a self-practice refusal from any API error (axios or B2BApiError); null if it isn't one. */
+export function practiceBlockFrom(err: unknown): { code: PracticeBlockReason; message: string; details: PracticeLimitErrorDetails | null } | null {
+  const data = axios.isAxiosError(err) ? (err.response?.data as { code?: string; message?: string; details?: PracticeLimitErrorDetails } | undefined) : undefined;
+  const code = data?.code ?? (err instanceof B2BApiError ? err.code : undefined);
+  if (code !== "SELF_PRACTICE_OFF" && code !== "TYPE_DISABLED" && code !== "SELF_PRACTICE_LIMIT") return null;
+  return { code, message: data?.message ?? (err as Error).message ?? "Not available in your institute workspace", details: data?.details ?? null };
+}
