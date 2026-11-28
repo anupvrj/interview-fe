@@ -7,13 +7,14 @@ import { ArrowLeft, Settings2, ShieldCheck } from "lucide-react";
 import { userApi, adminApi } from "@/lib/api";
 import { canAccessInstituteShell } from "@/lib/institute-access";
 import { dash2026Scope } from "@/components/dashboard-2026/ui";
-import { ErrorState, Skeleton } from "@/components/b2b";
+import { BlockedState, ErrorState, Skeleton } from "@/components/b2b";
 import { cn } from "@/lib/utils";
 
 type ShellState =
   | { kind: "loading" }
   | { kind: "ready"; name: string; superAdmin: boolean }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string }
+  | { kind: "suspended"; name: string; reason: string | null };
 
 /**
  * B2B shell for every institute page. Navigation lives in the main app sidebar (built from
@@ -45,6 +46,11 @@ export default function InstituteLayout({ children }: { children: React.ReactNod
       router.replace("/dashboard");
       return;
     }
+    // Paused by InterviewTrix: staff see why instead of a page of failed requests.
+    if (!superAdmin && profile.institute && profile.institute.accountStatus !== "active") {
+      setState({ kind: "suspended", name: profile.institute.name, reason: profile.institute.suspensionReason });
+      return;
+    }
     let name = "Your institute";
     try {
       const dash = await adminApi.getInstitutionDashboard(institutionId);
@@ -67,6 +73,18 @@ export default function InstituteLayout({ children }: { children: React.ReactNod
           <Skeleton className="h-[180px] rounded-[18px]" />
           <Skeleton className="h-[180px] rounded-[18px]" />
         </div>
+      </div>
+    );
+  }
+
+  if (state.kind === "suspended") {
+    return (
+      <div className={cn(dash2026Scope, "mx-auto w-full max-w-3xl")}>
+        <BlockedState
+          title={`${state.name}'s access is paused`}
+          description={state.reason ? `Reason: ${state.reason}` : "Your institute's workspace is paused. Nothing has been deleted."}
+          who="Contact InterviewTrix to restore access."
+        />
       </div>
     );
   }

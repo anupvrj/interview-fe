@@ -7,7 +7,11 @@ export const INSTITUTE_B = process.env.B2B_INSTITUTE_B_ID ?? "";
 /** Call the B2B API as the signed-in user; returns status and body (doesn't throw on 4xx). */
 export async function api(page: Page, method: "get" | "post" | "put" | "delete", path: string, data?: unknown) {
   const s = await session(page);
-  const res = await page.request[method](`${API_URL}${path}`, { headers: { Authorization: `Bearer ${s.token}` }, data });
+  // Same as the app's axios interceptor: send the remembered workspace (ix_ctx cookie) as x-ix-context.
+  const ctx = (await page.context().cookies()).find((c) => c.name === "ix_ctx")?.value;
+  const headers: Record<string, string> = { Authorization: `Bearer ${s.token}` };
+  if (ctx) headers["x-ix-context"] = ctx;
+  const res = await page.request[method](`${API_URL}${path}`, { headers, data });
   const body = (await res.json().catch(() => ({}))) as { data?: unknown; message?: string; code?: string };
   return { status: res.status(), body };
 }
@@ -25,4 +29,39 @@ export async function settle(page: Page) {
     const b = page.getByRole("button", { name }).first();
     if (await b.isVisible({ timeout: 500 }).catch(() => false)) await b.click().catch(() => {});
   }
+}
+
+const CLERK_TEST_CODE = "424242";
+const SIGNED_IN = /\/(dashboard|select-role|super-admin|onboarding|change-password|choose-context)(\/|\?|$)/;
+
+/**
+ * Sign in through our Clerk sign-in page with email + password. Clerk may ask for the password or
+ * an email code (development instance: +clerk_test emails accept 424242), in either order.
+ */
+export async function clerkSignIn(page: Page, email: string, password: string) {
+  await page.goto("/sign-in?redirect_url=%2Fdashboard");
+  await page.getByLabel(/email/i).first().fill(email);
+  await page.getByRole("button", { name: /^continue$/i }).click();
+  const passwordField = page.getByLabel(/^password$/i);
+  const codeField = page.locator('input[autocomplete="one-time-code"], input[inputmode="numeric"]').first();
+  const landed = () => SIGNED_IN.test(new URL(page.url()).pathname + "/");
+  for (let step = 0; step < 4; step++) {
+    if (landed()) break;
+    const next = await Promise.race([
+      page.waitForURL(SIGNED_IN, { timeout: 30_000 }).then(() => "done" as const),
+      passwordField.waitFor({ timeout: 30_000 }).then(() => "password" as const),
+      codeField.waitFor({ timeout: 30_000 }).then(() => "code" as const),
+    ]);
+    if (next === "done" || landed()) break;
+    // A field can disappear as Clerk moves on; don't wait on a detached element.
+    if (next === "password") {
+      await passwordField.fill(password, { timeout: 5_000 }).catch(() => {});
+      await page.getByRole("button", { name: /^continue$/i }).click({ timeout: 5_000 }).catch(() => {});
+    } else {
+      await codeField.click({ timeout: 5_000 }).catch(() => {});
+      if (!landed()) await page.keyboard.type(CLERK_TEST_CODE);
+    }
+    await page.waitForTimeout(1500);
+  }
+  await page.waitForURL(SIGNED_IN, { timeout: 60_000 });
 }

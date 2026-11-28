@@ -1,5 +1,6 @@
 import { test as setup, expect, type Page } from "@playwright/test";
 import path from "node:path";
+import { clerkSignIn } from "./helpers";
 
 /**
  * Signs in every B2B test user once and saves one session per role under e2e/.auth/ (git-ignored).
@@ -9,7 +10,6 @@ export const B2B_ROLES = ["super", "head-a", "coord-a", "faculty-a", "student-a1
 export type B2BRole = (typeof B2B_ROLES)[number];
 export const authFile = (role: B2BRole) => path.join(__dirname, "..", ".auth", `b2b-${role}.json`);
 const envKey = (role: B2BRole) => role.toUpperCase().replace(/-/g, "_");
-const CLERK_TEST_CODE = "424242";
 
 /** The workspace each role should land in (role picker choice). */
 const PICK: Partial<Record<B2BRole, RegExp>> = {
@@ -26,31 +26,7 @@ async function signIn(page: Page, role: B2BRole) {
   const email = process.env[`B2B_${envKey(role)}_EMAIL`];
   const password = process.env[`B2B_${envKey(role)}_PASSWORD`];
   if (!email || !password) throw new Error(`Missing B2B_${envKey(role)}_EMAIL/PASSWORD in .env.e2e — run interview-core seedE2E first`);
-  await page.goto("/sign-in?redirect_url=%2Fdashboard");
-  await page.getByLabel(/email/i).first().fill(email);
-  await page.getByRole("button", { name: /^continue$/i }).click();
-  const passwordField = page.getByLabel(/^password$/i);
-  const codeField = page.locator('input[autocomplete="one-time-code"], input[inputmode="numeric"]').first();
-  const landed = () => /\/(dashboard|select-role|super-admin|onboarding)(\/|\?|$)/.test(new URL(page.url()).pathname + "/");
-  for (let step = 0; step < 4; step++) {
-    if (landed()) break;
-    const next = await Promise.race([
-      page.waitForURL(/\/(dashboard|select-role|super-admin|onboarding)(\/|\?|$)/, { timeout: 30_000 }).then(() => "done" as const),
-      passwordField.waitFor({ timeout: 30_000 }).then(() => "password" as const),
-      codeField.waitFor({ timeout: 30_000 }).then(() => "code" as const),
-    ]);
-    if (next === "done" || landed()) break;
-    // A field can disappear as Clerk moves on; don't wait on a detached element.
-    if (next === "password") {
-      await passwordField.fill(password, { timeout: 5_000 }).catch(() => {});
-      await page.getByRole("button", { name: /^continue$/i }).click({ timeout: 5_000 }).catch(() => {});
-    } else {
-      await codeField.click({ timeout: 5_000 }).catch(() => {});
-      if (!landed()) await page.keyboard.type(CLERK_TEST_CODE);
-    }
-    await page.waitForTimeout(1500);
-  }
-  await page.waitForURL(/\/(dashboard|select-role|super-admin|onboarding)(\/|\?|$)/, { timeout: 60_000 });
+  await clerkSignIn(page, email, password);
   // A brand-new student is asked how they'll use InterviewTrix once (staff skip this).
   if (/\/onboarding/.test(page.url())) {
     await page.getByRole("button", { name: /^Popular Candidate|^Candidate/i }).first().click();

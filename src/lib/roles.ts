@@ -1,3 +1,4 @@
+import { readContextCookie } from "@/lib/b2b/context";
 import type { LucideIcon } from "lucide-react";
 import {
   Shield,
@@ -293,6 +294,10 @@ export function resolveInitialActiveRole(
   const roles = deriveAvailableRoles(profile);
   const stored = readStoredRole(userId);
   if (stored && roles.includes(stored)) return stored;
+  // Remembered in the context cookie too (survives cleared browser storage).
+  const ctx = readContextCookie();
+  if (ctx === "institute" && roles.includes("institution_admin")) return "institution_admin";
+  if (ctx === "personal" && roles.includes("candidate") && !roles.includes("super_admin")) return "candidate";
   if (roles.length === 1) {
     writeStoredRole(userId, roles[0]);
     return roles[0];

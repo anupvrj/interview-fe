@@ -1,3 +1,4 @@
+import { readContextCookie } from "@/lib/b2b/context";
 import { atsDeviceId } from "@/lib/atsGuestState";
 import axios, {
   AxiosInstance,
@@ -111,6 +112,11 @@ apiClient.interceptors.request.use(
     if (typeof window !== "undefined" && config.url?.startsWith("/ats-preview")) {
       const device = atsDeviceId();
       if (device) config.headers.set("x-ats-device", device);
+    }
+    // Remembered workspace (personal / institute); the server re-checks it every time.
+    if (typeof window !== "undefined") {
+      const ctx = readContextCookie();
+      if (ctx) config.headers.set("x-ix-context", ctx);
     }
     if (typeof window !== "undefined") {
       try {
@@ -281,7 +287,30 @@ export type AccessRole =
   | "institution_moderator"
   | "user";
 
+export type B2BMembership = {
+  institutionId: string;
+  role: "student" | "institution_admin" | "institution_interview_manager" | "institution_moderator";
+  status: "invited" | "active" | "suspended" | "removed";
+  batchIds: string[];
+  primaryBatchId: string | null;
+  linkedExistingAccount: boolean;
+};
+
+export type B2BInstituteSummary = {
+  id: string;
+  name: string;
+  mode: "demo" | "live";
+  accountStatus: "active" | "suspended" | "archived";
+  suspensionReason: string | null;
+};
+
 export interface User {
+  /** B2B: one institute membership (personal account is separate). */
+  membership?: B2BMembership | null;
+  institute?: B2BInstituteSummary | null;
+  activeContext?: "personal" | "institute";
+  needsContextChoice?: boolean;
+  mustChangePassword?: boolean;
   _id: string;
   clerkId: string;
   email: string;

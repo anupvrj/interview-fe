@@ -200,3 +200,51 @@ export const instituteApi = {
   updateSettings: (institutionId: string, body: Partial<InstitutionSettings>) => call<InstitutePolicyDto>(apiClient.put(`/institute/${institutionId}/settings`, body)),
   audit: (institutionId: string) => call<AuditEventDto[]>(apiClient.get(`/institute/${institutionId}/audit`)),
 };
+
+export type InvitePreview =
+  | { status: "invalid" }
+  | {
+      status: "valid" | "expired" | "revoked" | "used";
+      institutionName: string;
+      institutePaused: boolean;
+      email: string;
+      role: "student" | "institution_admin" | "institution_interview_manager" | "institution_moderator";
+      roleLabel: string;
+      expiresAt: string;
+    };
+
+export type InvitationDto = {
+  id: string;
+  email: string;
+  name: string | null;
+  role: InvitePreview extends { role: infer R } ? R : string;
+  batchIds: string[];
+  status: "pending" | "accepted" | "revoked" | "expired";
+  expiresAt: string;
+  sentCount: number;
+  lastSentAt: string;
+  createdAt: string;
+};
+
+export type SeatsDto = { seats: number; used: number; reserved: number; left: number };
+
+/** Invitations, temporary-password accounts and seats. */
+export const membersApi = {
+  seats: (institutionId: string) => call<SeatsDto>(apiClient.get(`/institute/${institutionId}/seats`)),
+  invitations: (institutionId: string, status?: string) => call<InvitationDto[]>(apiClient.get(`/institute/${institutionId}/invitations`, { params: status ? { status } : {} })),
+  invite: (institutionId: string, body: { email: string; name?: string; role?: string; batchIds?: string[] }) =>
+    call<{ invitation: InvitationDto; inviteUrl?: string }>(apiClient.post(`/institute/${institutionId}/invitations`, body)),
+  resend: (institutionId: string, inviteId: string) => call<{ invitation: InvitationDto; inviteUrl?: string }>(apiClient.post(`/institute/${institutionId}/invitations/${inviteId}/resend`)),
+  revoke: (institutionId: string, inviteId: string) => call<InvitationDto>(apiClient.delete(`/institute/${institutionId}/invitations/${inviteId}`)),
+  createWithPassword: (institutionId: string, body: { email: string; name: string; batchIds?: string[]; password?: string }) =>
+    call<{ clerkId: string; email: string; name: string; temporaryPassword: string }>(apiClient.post(`/institute/${institutionId}/students/with-password`, body)),
+  /** Public. */
+  previewInvite: (token: string) => call<InvitePreview>(apiClient.get(`/b2b/invitations/${encodeURIComponent(token)}`)),
+  acceptInvite: (token: string) =>
+    call<{ institutionId: string; role: string; alreadyAccepted: boolean; linkedExistingAccount: boolean }>(apiClient.post(`/b2b/invitations/${encodeURIComponent(token)}/accept`)),
+  /** First sign-in: swap the temporary password for the student's own (checked and set on the server). */
+  changeTemporaryPassword: (currentPassword: string, newPassword: string) =>
+    apiClient.post("/users/me/temporary-password", { currentPassword, newPassword }).then(() => undefined).catch((e) => {
+      throw toB2BError(e);
+    }),
+};

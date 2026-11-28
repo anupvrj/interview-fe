@@ -1,5 +1,6 @@
 "use client";
 
+import { ContextSwitch } from "@/components/b2b/ContextSwitch";
 import { ReactNode, useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { InterviewTrixLogo } from "@/components/InterviewTrixLogo";
@@ -749,6 +750,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                 </Button>
               </div>
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                <ContextSwitch />
                 <RoleSwitcher />
                 <ThemeToggle />
                 <Button

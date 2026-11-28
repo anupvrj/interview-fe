@@ -14,6 +14,7 @@ import {
 } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useUser } from "@clerk/nextjs";
+import { readContextCookie, writeContextCookie } from "@/lib/b2b/context";
 import { ensureUserProfile } from "@/lib/ensure-user-profile";
 import { resumeApi, type User } from "@/lib/api";
 import { getQueryClient } from "@/lib/query-client";
@@ -38,6 +39,12 @@ type ActiveRoleContextValue = {
 };
 
 const ActiveRoleContext = createContext<ActiveRoleContextValue | null>(null);
+
+/** Staff: the institute workspace is the institute context; their candidate side is personal. */
+function rememberContextForRole(role: ActiveRole, profile: User | null) {
+  if (role === "institution_admin") writeContextCookie("institute");
+  else if (role === "candidate" && profile && profile.accessRole && profile.accessRole !== "user" && profile.accessRole !== "super_admin") writeContextCookie("personal");
+}
 
 export function ActiveRoleProvider({ children }: Readonly<{ children: ReactNode }>) {
   const { user, isLoaded } = useUser();
@@ -180,6 +187,7 @@ export function ActiveRoleProvider({ children }: Readonly<{ children: ReactNode 
     (role: ActiveRole) => {
       setCurrentRole(role);
       writeStoredRole(user?.id, role);
+      rememberContextForRole(role, profile);
       router.push(roleHome(role, profile));
     },
     [user?.id, profile, router],
@@ -189,9 +197,24 @@ export function ActiveRoleProvider({ children }: Readonly<{ children: ReactNode 
     (role: ActiveRole) => {
       setCurrentRole(role);
       writeStoredRole(user?.id, role);
+      rememberContextForRole(role, profile);
     },
-    [user?.id],
+    [user?.id, profile],
   );
+
+  // B2B gates: a temporary password must be changed first; people with both a personal account
+  // and an institute pick a workspace once (remembered in the ix_ctx cookie).
+  useEffect(() => {
+    if (!profile) return;
+    if (["/change-password", "/invite", "/choose-context", "/sign-in", "/sign-up"].some((p) => pathname.startsWith(p))) return;
+    if (profile.mustChangePassword) {
+      router.replace("/change-password");
+      return;
+    }
+    if (profile.needsContextChoice && !readContextCookie()) {
+      router.replace(`/choose-context?next=${encodeURIComponent(pathname)}`);
+    }
+  }, [profile, pathname, router]);
 
   const value = useMemo<ActiveRoleContextValue>(
     () => ({
