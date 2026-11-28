@@ -1,0 +1,171 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { B2BApiError, rosterApi, type AcademicConfig, type BatchDto, type BatchInput } from "@/lib/b2b/api";
+import { FormSection, SelectField, TextAreaField, TextField } from "./form";
+
+type Draft = Record<
+  "name" | "code" | "department" | "degree" | "specialisation" | "academicYear" | "graduationYear" | "studyYear" | "semester" | "section" | "maxStudents" | "startDate" | "endDate" | "notes",
+  string
+>;
+
+const EMPTY: Draft = { name: "", code: "", department: "", degree: "", specialisation: "", academicYear: "", graduationYear: "", studyYear: "", semester: "", section: "", maxStudents: "", startDate: "", endDate: "", notes: "" };
+
+function toDraft(b: BatchDto | null): Draft {
+  if (!b) return EMPTY;
+  const s = (v: string | number | null) => (v === null || v === undefined ? "" : String(v));
+  return {
+    name: b.name,
+    code: s(b.code),
+    department: s(b.department),
+    degree: s(b.degree),
+    specialisation: s(b.specialisation),
+    academicYear: s(b.academicYear),
+    graduationYear: s(b.graduationYear),
+    studyYear: s(b.studyYear),
+    semester: s(b.semester),
+    section: s(b.section),
+    maxStudents: s(b.maxStudents),
+    startDate: b.startDate ? b.startDate.slice(0, 10) : "",
+    endDate: b.endDate ? b.endDate.slice(0, 10) : "",
+    notes: s(b.notes),
+  };
+}
+
+function toInput(d: Draft): BatchInput {
+  const t = (v: string) => (v.trim() ? v.trim() : null);
+  const n = (v: string) => (v.trim() ? Number(v) : null);
+  return {
+    name: d.name.trim(),
+    code: t(d.code),
+    department: t(d.department),
+    degree: t(d.degree),
+    specialisation: t(d.specialisation),
+    academicYear: t(d.academicYear),
+    graduationYear: n(d.graduationYear),
+    studyYear: n(d.studyYear),
+    semester: n(d.semester),
+    section: t(d.section),
+    maxStudents: n(d.maxStudents),
+    startDate: t(d.startDate),
+    endDate: t(d.endDate),
+    notes: t(d.notes),
+  };
+}
+
+/** A suggested academic year for the current date (June–May): "2026-27". */
+export function currentAcademicYear(now = new Date()) {
+  const y = now.getMonth() >= 5 ? now.getFullYear() : now.getFullYear() - 1;
+  return `${y}-${String((y + 1) % 100).padStart(2, "0")}`;
+}
+
+const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
+
+/** Create or edit a batch (side panel on desktop, bottom sheet on phones). */
+export function BatchForm({
+  institutionId,
+  open,
+  onOpenChange,
+  batch,
+  academic,
+  onSaved,
+}: {
+  institutionId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  batch: BatchDto | null;
+  academic: AcademicConfig | null;
+  onSaved: (b: BatchDto) => void;
+}) {
+  const [draft, setDraft] = useState<Draft>(EMPTY);
+  const [errors, setErrors] = useState<Partial<Record<keyof Draft, string>>>({});
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setDraft(batch ? toDraft(batch) : { ...EMPTY, academicYear: currentAcademicYear() });
+    setErrors({});
+  }, [open, batch]);
+
+  const set = (k: keyof Draft) => (v: string) => setDraft((d) => ({ ...d, [k]: v }));
+  const err = (k: keyof Draft) => errors[k] ?? null;
+
+  const save = async () => {
+    const e: Partial<Record<keyof Draft, string>> = {};
+    if (!draft.name.trim()) e.name = "Give the batch a name";
+    if (draft.academicYear && !/^\d{4}(-\d{2}|-\d{4})?$/.test(draft.academicYear.trim())) e.academicYear = "Use a year like 2026 or 2026-27";
+    if (draft.graduationYear && !/^\d{4}$/.test(draft.graduationYear)) e.graduationYear = "Use a 4-digit year";
+    if (draft.maxStudents && !(Number(draft.maxStudents) >= 1)) e.maxStudents = "Use 1 or more, or leave empty for no limit";
+    if (draft.startDate && draft.endDate && draft.endDate < draft.startDate) e.endDate = "The end date is before the start date";
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    setSaving(true);
+    try {
+      const saved = batch ? await rosterApi.updateBatch(institutionId, batch.id, toInput(draft)) : await rosterApi.createBatch(institutionId, toInput(draft));
+      toast.success(batch ? "Batch saved" : `Batch “${saved.name}” created`);
+      onSaved(saved);
+      onOpenChange(false);
+    } catch (x) {
+      const b2b = x instanceof B2BApiError ? x : null;
+      if (b2b?.field && b2b.field in EMPTY) setErrors({ [b2b.field]: b2b.message });
+      else toast.error(b2b?.message ?? "Couldn't save the batch");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="lg:w-[min(640px,92vw)]">
+        <SheetHeader className="border-b border-border px-5 py-4 pr-12">
+          <SheetTitle>{batch ? "Edit batch" : "New batch"}</SheetTitle>
+          <SheetDescription>Academic details group your reports by department, year and semester.</SheetDescription>
+        </SheetHeader>
+        <form
+          noValidate
+          className="flex min-h-0 flex-1 flex-col"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5">
+            <FormSection title="Batch" columns={2}>
+              <TextField label="Name" required value={draft.name} onChange={set("name")} error={err("name")} placeholder="CSE 2026 – Section A" span={2} />
+              <TextField label="Code" value={draft.code} onChange={set("code")} error={err("code")} placeholder="CSE26A" hint="Short code used in CSV imports." />
+              <TextField label="Capacity" type="number" min={1} value={draft.maxStudents} onChange={set("maxStudents")} error={err("maxStudents")} hint="Leave empty for no limit." />
+            </FormSection>
+            <FormSection title="Academic details" description="Pick from your institute's lists, or type a new value." columns={2}>
+              <TextField label="Department / branch" value={draft.department} onChange={set("department")} error={err("department")} suggestions={academic?.departments} placeholder="Computer Science" />
+              <TextField label="Degree / programme" value={draft.degree} onChange={set("degree")} error={err("degree")} suggestions={academic?.degrees} placeholder="B.Tech" />
+              <TextField label="Specialisation" value={draft.specialisation} onChange={set("specialisation")} error={err("specialisation")} suggestions={academic?.specialisations} />
+              <TextField label="Section" value={draft.section} onChange={set("section")} error={err("section")} suggestions={academic?.sections} placeholder="A" />
+              <TextField label="Academic year" value={draft.academicYear} onChange={set("academicYear")} error={err("academicYear")} placeholder="2026-27" />
+              <TextField label="Graduation year" type="number" value={draft.graduationYear} onChange={set("graduationYear")} error={err("graduationYear")} placeholder="2028" />
+              <SelectField label="Year of study" value={draft.studyYear} onChange={set("studyYear")} error={err("studyYear")} emptyLabel="Not set" options={range(1, 6).map((v) => ({ value: v, label: `Year ${v}` }))} />
+              <SelectField label="Semester" value={draft.semester} onChange={set("semester")} error={err("semester")} emptyLabel="Not set" options={range(1, 12).map((v) => ({ value: v, label: `Semester ${v}` }))} />
+            </FormSection>
+            <FormSection title="Dates and notes" columns={2}>
+              <TextField label="Start date" type="date" value={draft.startDate} onChange={set("startDate")} error={err("startDate")} />
+              <TextField label="End date" type="date" value={draft.endDate} onChange={set("endDate")} error={err("endDate")} />
+              <TextAreaField label="Notes" value={draft.notes} onChange={set("notes")} error={err("notes")} rows={3} span={2} placeholder="Only staff see this." />
+            </FormSection>
+          </div>
+          <div className="flex flex-col-reverse gap-2 border-t border-border px-5 py-4 sm:flex-row sm:justify-end">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? <Loader2 className="mr-2 size-4 animate-spin" aria-hidden /> : null}
+              {batch ? "Save batch" : "Create batch"}
+            </Button>
+          </div>
+        </form>
+      </SheetContent>
+    </Sheet>
+  );
+}

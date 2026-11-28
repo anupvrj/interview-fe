@@ -6,13 +6,16 @@ import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { B2BPage, BlockedState, DataTable, EmptyState, ErrorState, FormActions, FormSection, PageHero, SectionCard, SkeletonRows, ToggleRow, controlClass, type Column } from "@/components/b2b";
+import { AcademicStructure } from "@/components/b2b/AcademicStructure";
 import { STAFF_ROLE_LABEL, StaffManager } from "@/components/b2b/StaffManager";
+import { instituteCaps } from "@/lib/b2b/caps";
 import { useActiveRole } from "@/components/roles/ActiveRoleProvider";
 import { instituteApi, PRODUCT_KEYS, PRODUCT_LABELS, WINDOW_LABELS, type AuditEventDto, type InstitutePolicyDto, type InstitutionSettings } from "@/lib/b2b/api";
 import { cn } from "@/lib/utils";
 
 const TABS = [
   { key: "practice", label: "Practice rules" },
+  { key: "academic", label: "Academic structure" },
   { key: "team", label: "Team" },
   { key: "activity", label: "Activity" },
 ] as const;
@@ -29,6 +32,21 @@ const ACTION_TEXT: Record<string, string> = {
   "institution.mark_demo": "Moved to setup",
   "institution.suspend": "Access suspended",
   "institution.reactivate": "Access restored",
+  "academic_config.update": "Academic structure changed",
+  "batch.create": "Batch created",
+  "batch.update": "Batch edited",
+  "batch.archive": "Batch archived",
+  "batch.restore": "Batch restored",
+  "batch.members_add": "Students added to a batch",
+  "batch.members_remove": "Student removed from a batch",
+  "student.suspend": "Student suspended",
+  "student.restore": "Student restored",
+  "student.remove": "Student removed from the institute",
+  "student.batches": "Student's batches changed",
+  "student.import": "Students imported from CSV",
+  "export.batches": "Batches exported (CSV)",
+  "export.students": "Students exported (CSV)",
+  "export.batch_roster": "Batch roster exported (CSV)",
 };
 
 /** Institute settings: practice rules within the plan, team, and activity log. */
@@ -61,6 +79,7 @@ export default function InstituteSettingsPage() {
       </div>
       <div role="tabpanel">
         {tab === "practice" ? <PracticeRules institutionId={institutionId} canEdit={isHead} /> : null}
+        {tab === "academic" ? <AcademicStructure institutionId={institutionId} canEdit={instituteCaps(profile).manageBatches} /> : null}
         {tab === "team" ? (
           isHead ? <StaffManager institutionId={institutionId} /> : <BlockedState title="Only the placement head manages the team" who="Ask your placement head to add or remove staff." />
         ) : null}

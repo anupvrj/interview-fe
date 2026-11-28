@@ -248,3 +248,148 @@ export const membersApi = {
       throw toB2BError(e);
     }),
 };
+
+// ---------- Phase 6: batches, students, import, exports ----------
+
+export type AcademicConfig = { departments: string[]; degrees: string[]; specialisations: string[]; sections: string[] };
+
+export type BatchDto = {
+  id: string;
+  name: string;
+  code: string | null;
+  department: string | null;
+  degree: string | null;
+  specialisation: string | null;
+  academicYear: string | null;
+  graduationYear: number | null;
+  studyYear: number | null;
+  semester: number | null;
+  section: string | null;
+  maxStudents: number | null;
+  startDate: string | null;
+  endDate: string | null;
+  notes: string | null;
+  status: "active" | "archived";
+  archivedAt: string | null;
+  memberCount: number;
+  coordinators: { clerkId: string; name: string | null; email: string | null }[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type BatchInput = Partial<Omit<BatchDto, "id" | "status" | "archivedAt" | "memberCount" | "coordinators" | "createdAt" | "updatedAt">> & { coordinatorClerkIds?: string[] };
+
+export type BatchListDto = {
+  items: BatchDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  summary: { active: number; archived: number; limit: number | null; studentsInActiveBatches: number };
+};
+
+export type StudentRow = {
+  clerkId: string;
+  name: string | null;
+  email: string | null;
+  status: "active" | "suspended";
+  linkedExistingAccount: boolean;
+  batches: { id: string; name: string; status: string; department: string | null }[];
+  joinedAt: string | null;
+  interviewsCompleted: number;
+  interviewsStarted: number;
+  lastInterviewAt: string | null;
+  resumes: number;
+  mustChangePassword: boolean;
+};
+
+export type StudentListDto = {
+  items: StudentRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  summary: { seats: SeatsDto; active: number; suspended: number; pendingInvites: number };
+};
+
+export type ImportRowStatus =
+  | "invite"
+  | "invite_link"
+  | "add_to_batch"
+  | "already_invited"
+  | "other_institute"
+  | "staff"
+  | "invalid_email"
+  | "duplicate"
+  | "unknown_batch"
+  | "missing_email";
+export type ImportPreviewDto = {
+  rows: { line: number; email: string; name: string | null; batch: string | null; batchId: string | null; status: ImportRowStatus; message: string }[];
+  counts: Partial<Record<ImportRowStatus, number>>;
+  seats: SeatsDto;
+  needSeats: number;
+  fitsSeats: boolean;
+  actionable: number;
+};
+export type ImportResultDto = {
+  method: "invite" | "password";
+  results: { line: number; email: string; outcome: "invited" | "created" | "added" | "resent" | "skipped" | "failed"; message?: string; temporaryPassword?: string }[];
+  summary: Record<string, number>;
+};
+
+type Query = Record<string, string | number | boolean | undefined>;
+const clean = (q: Query) => Object.fromEntries(Object.entries(q).filter(([, v]) => v !== undefined && v !== "" && v !== false));
+
+/** Downloads a CSV export through the signed-in API client and saves it with the server's file name. */
+export async function downloadCsv(path: string, params: Query = {}): Promise<{ rows: number; truncated: boolean }> {
+  try {
+    const res = await apiClient.get(path, { params: clean(params), responseType: "blob" });
+    const disposition = String(res.headers["content-disposition"] ?? "");
+    const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "export.csv";
+    const url = URL.createObjectURL(res.data as Blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return { rows: Number(res.headers["x-export-rows"] ?? 0), truncated: res.headers["x-export-truncated"] === "1" };
+  } catch (e) {
+    // Blob error bodies: read the JSON message.
+    if (axios.isAxiosError(e) && e.response?.data instanceof Blob) {
+      try {
+        const body = JSON.parse(await e.response.data.text()) as { message?: string; code?: string };
+        throw new B2BApiError(body.message || "The export failed.", body.code, undefined, e.response.status);
+      } catch (inner) {
+        if (inner instanceof B2BApiError) throw inner;
+      }
+    }
+    throw toB2BError(e);
+  }
+}
+
+export const rosterApi = {
+  academicConfig: (id: string) => call<AcademicConfig>(apiClient.get(`/institute/${id}/academic-config`)),
+  updateAcademicConfig: (id: string, body: Partial<AcademicConfig>) => call<AcademicConfig>(apiClient.put(`/institute/${id}/academic-config`, body)),
+
+  batches: (id: string, q: Query = {}) => call<BatchListDto>(apiClient.get(`/institute/${id}/batches`, { params: clean(q) })),
+  batch: (id: string, batchId: string) => call<BatchDto>(apiClient.get(`/institute/${id}/batches/${batchId}`)),
+  createBatch: (id: string, body: BatchInput) => call<BatchDto>(apiClient.post(`/institute/${id}/batches`, body)),
+  updateBatch: (id: string, batchId: string, body: BatchInput) => call<BatchDto>(apiClient.patch(`/institute/${id}/batches/${batchId}`, body)),
+  archiveBatch: (id: string, batchId: string) => call<BatchDto>(apiClient.post(`/institute/${id}/batches/${batchId}/archive`)),
+  restoreBatch: (id: string, batchId: string) => call<BatchDto>(apiClient.post(`/institute/${id}/batches/${batchId}/restore`)),
+  addMembers: (id: string, batchId: string, clerkIds: string[]) =>
+    call<{ added: number; skipped: { clerkId: string; reason: string }[] }>(apiClient.post(`/institute/${id}/batches/${batchId}/members`, { clerkIds })),
+  removeMember: (id: string, batchId: string, clerkId: string) => call<{ removed: boolean }>(apiClient.delete(`/institute/${id}/batches/${batchId}/members/${clerkId}`)),
+
+  students: (id: string, q: Query = {}) => call<StudentListDto>(apiClient.get(`/institute/${id}/students`, { params: clean(q) })),
+  updateStudent: (id: string, clerkId: string, body: { status?: "active" | "suspended"; batchIds?: string[] }) =>
+    call<{ status?: string; batchIds?: string[] }>(apiClient.patch(`/institute/${id}/students/${clerkId}`, body)),
+  removeStudent: (id: string, clerkId: string) => call<{ removed: boolean }>(apiClient.delete(`/institute/${id}/students/${clerkId}`)),
+  importPreview: (id: string, csv: string, batchId?: string) => call<ImportPreviewDto>(apiClient.post(`/institute/${id}/students/import/preview`, { csv, batchId })),
+  importCommit: (id: string, csv: string, method: "invite" | "password", batchId?: string) =>
+    call<ImportResultDto>(apiClient.post(`/institute/${id}/students/import`, { csv, method, batchId })),
+
+  exportBatches: (id: string, q: Query = {}) => downloadCsv(`/institute/${id}/exports/batches.csv`, q),
+  exportStudents: (id: string, q: Query = {}) => downloadCsv(`/institute/${id}/exports/students.csv`, q),
+  exportBatchRoster: (id: string, batchId: string) => downloadCsv(`/institute/${id}/exports/batches/${batchId}/students.csv`),
+};

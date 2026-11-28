@@ -65,3 +65,13 @@ export async function clerkSignIn(page: Page, email: string, password: string) {
   }
   await page.waitForURL(SIGNED_IN, { timeout: 60_000 });
 }
+
+/**
+ * The candidate free-trial popup can open over institute pages after a delay (to be removed for
+ * institute users in Phase 12). Close it whenever it shows up so it doesn't block a click.
+ */
+export async function closeTrialPopupWhenShown(page: Page) {
+  await page.addLocatorHandler(page.getByRole("heading", { name: "Start your free trial" }), async () => {
+    await page.getByRole("button", { name: "Maybe later" }).click();
+  });
+}

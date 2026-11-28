@@ -104,6 +104,7 @@ export function TextField({
   max,
   autoComplete,
   name,
+  suggestions,
 }: {
   label: string;
   required?: boolean;
@@ -119,11 +120,15 @@ export function TextField({
   max?: number | string;
   autoComplete?: string;
   name?: string;
+  /** Offered as you type (the institute's picklists); any other value can still be typed. */
+  suggestions?: string[];
 }) {
   return (
     <Field label={label} required={required} hint={hint} error={error} span={span}>
       {({ id, describedBy, invalid }) => (
+        <>
         <input
+          list={suggestions?.length ? `${id}-list` : undefined}
           id={id}
           name={name}
           type={type}
@@ -139,6 +144,14 @@ export function TextField({
           onChange={(e) => onChange(e.target.value)}
           className={controlClass}
         />
+        {suggestions?.length ? (
+          <datalist id={`${id}-list`}>
+            {suggestions.map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
+        ) : null}
+        </>
       )}
     </Field>
   );
@@ -183,6 +196,8 @@ export function TextAreaField({
   );
 }
 
+const EMPTY_VALUE = "__empty__";
+
 export type Option = { value: string; label: string; disabled?: boolean };
 
 export function SelectField({
@@ -196,6 +211,7 @@ export function SelectField({
   placeholder = "Select…",
   span,
   disabled,
+  emptyLabel,
 }: {
   label: string;
   required?: boolean;
@@ -207,15 +223,18 @@ export function SelectField({
   placeholder?: string;
   span?: 1 | 2 | 3;
   disabled?: boolean;
+  /** For optional fields: an item that clears the value (e.g. "Not set"). */
+  emptyLabel?: string;
 }) {
   return (
     <Field label={label} required={required} hint={hint} error={error} span={span}>
       {({ id, describedBy, invalid }) => (
-        <Select value={value || undefined} onValueChange={onChange} disabled={disabled}>
+        <Select value={value || (emptyLabel ? EMPTY_VALUE : undefined)} onValueChange={(v) => onChange(v === EMPTY_VALUE ? "" : v)} disabled={disabled}>
           <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid} className={cn(controlClass, "justify-between")}>
             <SelectValue placeholder={placeholder} />
           </SelectTrigger>
           <SelectContent>
+            {emptyLabel ? <SelectItem value={EMPTY_VALUE}>{emptyLabel}</SelectItem> : null}
             {options.map((o) => (
               <SelectItem key={o.value} value={o.value} disabled={o.disabled}>
                 {o.label}

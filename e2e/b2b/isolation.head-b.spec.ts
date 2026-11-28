@@ -15,3 +15,11 @@ test("institute B can't open or read institute A", async ({ page }) => {
   await page.goto(`/dashboard/institute/${INSTITUTE_A}/settings`);
   await page.waitForURL((u) => !u.pathname.includes(INSTITUTE_A), { timeout: 30_000 });
 });
+
+test("another institute's batches, students and exports are not reachable", async ({ page }) => {
+  await page.goto(`/dashboard/institute/${INSTITUTE_B}`);
+  for (const p of ["batches", "students", "academic-config", "exports/students.csv", "exports/batches.csv"]) {
+    expect((await api(page, "get", `/institute/${INSTITUTE_A}/${p}`)).status, p).toBe(404);
+  }
+  expect((await api(page, "post", `/institute/${INSTITUTE_A}/batches`, { name: "E2E-T Hijack" })).status).toBe(404);
+});

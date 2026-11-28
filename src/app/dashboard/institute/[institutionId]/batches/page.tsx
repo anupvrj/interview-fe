@@ -1,423 +1,268 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Loader2, Layers, Plus, ChevronRight, Users } from "lucide-react";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Archive, ArchiveRestore, Layers, Pencil, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
-import { userApi, adminApi } from "@/lib/api";
-import { apiErrorMessage, isConflictError } from "@/lib/api-errors";
-import { cn, formatDate } from "@/lib/utils";
-import {
-  InstituteEmptyState,
-  InstituteLoader,
-  InstituteTableShell,
-  institutePrimaryClass,
-  instituteSecondaryClass,
-} from "@/components/institute/InstituteChrome";
-import { InstituteBatchesHero } from "@/components/institute/InstituteBatchesHero";
-import { FormField } from "@/components/app/FormField";
-import { SearchInput } from "@/components/app/SearchInput";
-import { canViewInstitutePage } from "@/lib/institute-access";
+import { Button } from "@/components/ui/button";
+import { B2BPage, ConfirmDialog, DataTable, EmptyState, ExportButton, PageHero, SectionCard, StatusBadge, Toolbar, controlClass, type Column } from "@/components/b2b";
+import { BatchForm } from "@/components/b2b/BatchForm";
+import { useActiveRole } from "@/components/roles/ActiveRoleProvider";
+import { B2BApiError, rosterApi, type AcademicConfig, type BatchDto, type BatchListDto } from "@/lib/b2b/api";
+import { instituteCaps } from "@/lib/b2b/caps";
+import { cn } from "@/lib/utils";
 
-type BatchRow = {
-  _id: string;
-  name: string;
-  memberClerkIds?: string[];
-  updatedAt?: string;
-  startDate?: string | null;
-  endDate?: string | null;
-  scheduledInterviewCount?: number;
-  averageBatchScore?: number | null;
-};
+const PAGE_SIZE = 25;
+const STATUS_OPTIONS = [
+  { value: "active", label: "Active" },
+  { value: "archived", label: "Archived" },
+  { value: "all", label: "All" },
+];
 
-function batchInitials(name: string | undefined): string {
-  const n = (name || "").trim();
-  if (!n) return "B";
-  const parts = n.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0]?.[0] ?? ""}${parts.at(-1)?.[0] ?? ""}`.toUpperCase();
-  }
-  return n.slice(0, 2).toUpperCase();
+function academicLine(b: BatchDto) {
+  return [b.degree, b.department, b.specialisation, b.section && `Sec ${b.section}`].filter(Boolean).join(" · ");
+}
+function yearLine(b: BatchDto) {
+  return [b.academicYear, b.studyYear && `Year ${b.studyYear}`, b.semester && `Sem ${b.semester}`, b.graduationYear && `Grad ${b.graduationYear}`].filter(Boolean).join(" · ");
 }
 
+/** Batches: academic groups of students, within the plan's active-batch limit. */
 export default function InstituteBatchesPage() {
-  const params = useParams();
+  const { institutionId } = useParams() as { institutionId: string };
+  const params = useSearchParams();
   const router = useRouter();
-  const institutionId = params.institutionId as string;
-  const [profile, setProfile] = useState<any>(null);
-  const [batches, setBatches] = useState<BatchRow[]>([]);
+  const pathname = usePathname();
+  const caps = instituteCaps(useActiveRole()?.profile);
+
+  const filters = useMemo(
+    () => ({
+      q: params.get("q") ?? "",
+      status: params.get("status") ?? "active",
+      department: params.get("department") ?? "",
+      academicYear: params.get("academicYear") ?? "",
+      studyYear: params.get("studyYear") ?? "",
+      page: Number(params.get("page") ?? 1) || 1,
+    }),
+    [params],
+  );
+  const setFilter = (patch: Partial<Record<keyof typeof filters, string | number | null>>) => {
+    const next = new URLSearchParams(params.toString());
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === null || v === "" || (k === "status" && v === "active") || (k === "page" && v === 1)) next.delete(k);
+      else next.set(k, String(v));
+    }
+    if (!("page" in patch)) next.delete("page");
+    const qs = next.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
+
+  const [data, setData] = useState<BatchListDto | null>(null);
+  const [academic, setAcademic] = useState<AcademicConfig | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [createOpen, setCreateOpen] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [maxStudents, setMaxStudents] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [totalMembers, setTotalMembers] = useState<number | null>(null);
+  const [search, setSearch] = useState(filters.q);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<BatchDto | null>(null);
+  const [archiving, setArchiving] = useState<BatchDto | null>(null);
 
-  useEffect(() => {
-    userApi.getMyProfile().then(setProfile).catch(() => {});
-  }, []);
+  const query = { q: filters.q, status: filters.status, department: filters.department, academicYear: filters.academicYear, studyYear: filters.studyYear };
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      setLoading(true);
-      const [list, stats] = await Promise.all([
-        adminApi.listBatches(institutionId),
-        adminApi.getInstitutionBatchStats(institutionId).catch(() => null),
-      ]);
-      setBatches(Array.isArray(list) ? list : []);
-      setTotalMembers(
-        stats && typeof stats.totalMembers === "number" ? stats.totalMembers : null,
-      );
+      setData(await rosterApi.batches(institutionId, { ...query, page: filters.page, pageSize: PAGE_SIZE }));
     } catch (e) {
-      console.error(e);
+      setError(e instanceof B2BApiError ? e.message : "Couldn't load batches");
     } finally {
       setLoading(false);
     }
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [institutionId, filters.q, filters.status, filters.department, filters.academicYear, filters.studyYear, filters.page]);
 
   useEffect(() => {
-    if (!profile) return;
-    if (!canViewInstitutePage(profile, institutionId, "batches")) {
-      router.replace("/dashboard");
-      return;
-    }
-    load();
-  }, [profile, institutionId, router]);
+    void load();
+  }, [load]);
+  useEffect(() => {
+    rosterApi.academicConfig(institutionId).then(setAcademic).catch(() => setAcademic(null));
+  }, [institutionId]);
+  useEffect(() => setSearch(filters.q), [filters.q]);
+  // Search as you type (debounced).
+  useEffect(() => {
+    if (search === filters.q) return;
+    const t = setTimeout(() => setFilter({ q: search.trim() || null }), 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
 
-  const filteredBatches = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const sorted = [...batches].sort((a, b) =>
-      (a.name || "").localeCompare(b.name || "", undefined, { sensitivity: "base" }),
-    );
-    if (!q) return sorted;
-    return sorted.filter((b) => (b.name || "").toLowerCase().includes(q));
-  }, [batches, search]);
+  const s = data?.summary;
+  const atLimit = s?.limit != null && s.active >= s.limit;
+  const openCreate = () => {
+    setEditing(null);
+    setFormOpen(true);
+  };
 
-  const handleCreate = async () => {
-    const n = newName.trim();
-    if (!n) return;
+  const restore = async (b: BatchDto) => {
     try {
-      setCreating(true);
-      const b = await adminApi.createBatch(institutionId, {
-        name: n,
-        maxStudents: maxStudents.trim()
-          ? Number.parseInt(maxStudents, 10)
-          : null,
-        startDate: startDate || null,
-        endDate: endDate || null,
-      });
-      setCreateOpen(false);
-      setNewName("");
-      setMaxStudents("");
-      setStartDate("");
-      setEndDate("");
-      router.push(`/dashboard/institute/${institutionId}/batches/${b._id}`);
-    } catch (err: unknown) {
-      const msg = apiErrorMessage(err, "Failed to create batch");
-      if (isConflictError(err)) {
-        toast.error("Name already in use", {
-          description: msg,
-          duration: 6000,
-        });
-      } else {
-        toast.error("Couldn’t create batch", {
-          description: msg,
-          duration: 6000,
-        });
-      }
-    } finally {
-      setCreating(false);
+      await rosterApi.restoreBatch(institutionId, b.id);
+      toast.success(`${b.name} restored`);
+      void load();
+    } catch (e) {
+      toast.error(e instanceof B2BApiError ? e.message : "Couldn't restore the batch");
     }
   };
 
-  if (!profile) {
-    return <InstituteLoader />;
-  }
+  const columns: Column<BatchDto>[] = [
+    {
+      key: "name",
+      header: "Batch",
+      cell: (b) => (
+        <div className="min-w-0">
+          <Link href={`/dashboard/institute/${institutionId}/batches/${b.id}`} className="font-semibold text-foreground hover:text-primary hover:underline">
+            {b.name}
+          </Link>
+          {b.code ? <span className="ml-2 font-mono text-[11.5px] text-muted-foreground">{b.code}</span> : null}
+          <p className="mt-0.5 truncate text-[12.5px] text-muted-foreground">{academicLine(b) || "No academic details yet"}</p>
+        </div>
+      ),
+    },
+    { key: "year", header: "Year", cell: (b) => <span className="text-[13px] text-muted-foreground">{yearLine(b) || "—"}</span>, hideOnMobile: true },
+    {
+      key: "students",
+      header: "Students",
+      align: "right",
+      cell: (b) => (
+        <span className="tabular-nums">
+          {b.memberCount}
+          {b.maxStudents ? <span className="text-muted-foreground"> / {b.maxStudents}</span> : null}
+        </span>
+      ),
+    },
+    { key: "coordinators", header: "Coordinators", cell: (b) => <span className="text-[13px] text-muted-foreground">{b.coordinators.map((c) => c.name || c.email).join(", ") || "—"}</span>, hideOnMobile: true },
+    { key: "status", header: "Status", cell: (b) => <StatusBadge status={b.status} /> },
+    {
+      key: "actions",
+      header: "",
+      align: "right",
+      cell: (b) => (caps.manageBatches ? <RowActions batch={b} onEdit={() => (setEditing(b), setFormOpen(true))} onArchive={() => setArchiving(b)} onRestore={() => void restore(b)} /> : null),
+    },
+  ];
 
-  const batchCount = batches.length;
-  const hasSearch = Boolean(search.trim());
+  const filterSelect = (label: string, key: "department" | "academicYear" | "studyYear" | "status", options: { value: string; label: string }[], allLabel?: string) => (
+    <label className="flex min-w-0 flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:w-44">
+      {label}
+      <select className={cn(controlClass, "h-10")} value={filters[key]} onChange={(e) => setFilter({ [key]: e.target.value || null })}>
+        {allLabel ? <option value="">{allLabel}</option> : null}
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-4 lg:space-y-6">
-      <InstituteBatchesHero
-        batchCount={batchCount}
-        totalMembers={totalMembers}
-        loading={loading}
-      />
-
-      <Card className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-card">
-        <CardHeader className="border-b border-border/60 px-5 py-4">
-          <div className="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-center">
-            <div className="min-w-0">
-              <CardTitle className="text-lg font-semibold text-foreground">
-                Batch directory
-              </CardTitle>
-              <CardDescription className="mt-1 text-sm">
-                {!loading && batchCount > 0
-                  ? hasSearch
-                    ? `${filteredBatches.length} of ${batchCount} batch${batchCount === 1 ? "" : "es"} match your search.`
-                    : `Open a batch to manage members, runs, and bulk schedules.`
-                  : "Create your first batch to group candidates."}
-              </CardDescription>
-            </div>
-            <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto lg:min-w-[min(100%,28rem)] lg:flex-1 lg:max-w-xl">
-              <SearchInput
-                id="batch-list-search"
-                placeholder="Search batch name…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                containerClassName="max-w-none w-full min-w-0 flex-1 border-border bg-card shadow-sm"
-              />
-              <Button
-                type="button"
-                onClick={() => setCreateOpen(true)}
-                className={cn(institutePrimaryClass, "h-11 shrink-0 gap-2 sm:w-auto")}
-              >
-                <Plus className="h-4 w-4" />
+    <B2BPage>
+      <PageHero
+        eyebrow="Batches"
+        title="Your"
+        accent="batches"
+        description="Group students by department, year and section. Schedule interviews and read reports by batch."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {caps.export ? <ExportButton run={() => rosterApi.exportBatches(institutionId, query)} /> : null}
+            {caps.manageBatches ? (
+              <Button onClick={openCreate} disabled={atLimit} title={atLimit ? "Your plan's batch limit is reached" : undefined}>
+                <Plus className="mr-2 size-4" aria-hidden />
                 New batch
               </Button>
-            </div>
+            ) : null}
           </div>
-        </CardHeader>
-        <CardContent className="p-0 sm:p-0">
-          {loading ? (
-            <div className="flex justify-center py-16">
-              <Loader2 className="h-9 w-9 animate-spin text-[#7367F0]" />
-            </div>
-          ) : batchCount === 0 ? (
-            <div className="px-4 py-6 sm:px-6">
-              <InstituteEmptyState
-                icon={Layers}
-                title="No batches yet"
-                description="Create a batch to group candidates and schedule interviews in one step."
-                action={
-                  <Button
-                    onClick={() => setCreateOpen(true)}
-                    className={cn(institutePrimaryClass, "gap-2")}
-                  >
-                    <Plus className="h-4 w-4" />
-                    Create batch
-                  </Button>
-                }
-              />
-            </div>
-          ) : filteredBatches.length === 0 ? (
-            <div className="px-4 py-6 sm:px-6">
-              <InstituteEmptyState
-                icon={Layers}
-                title="No matches"
-                description="Try a different batch name or clear the search."
-                action={
-                  <Button
-                    variant="outline"
-                    className={instituteSecondaryClass}
-                    onClick={() => setSearch("")}
-                  >
-                    Clear search
-                  </Button>
-                }
-              />
-            </div>
-          ) : (
-            <InstituteTableShell>
-              <Table className="w-full min-w-[760px]">
-                <TableHeader>
-                  <TableRow className="border-b border-border/80 bg-muted/30 hover:bg-muted/30">
-                    <TableHead className="pl-6 text-left align-middle font-semibold text-foreground">
-                      Batch
-                    </TableHead>
-                    <TableHead className="align-middle font-semibold text-foreground">
-                      Members
-                    </TableHead>
-                    <TableHead className="align-middle font-semibold text-foreground">
-                      Scheduled
-                    </TableHead>
-                    <TableHead className="align-middle font-semibold text-foreground">
-                      Avg. score
-                    </TableHead>
-                    <TableHead className="align-middle font-semibold text-foreground">
-                      Updated
-                    </TableHead>
-                    <TableHead className="w-[88px] min-w-[88px] pr-6 text-right align-middle font-semibold text-foreground">
-                      Open
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredBatches.map((b) => {
-                    const memberCount = Array.isArray(b.memberClerkIds)
-                      ? b.memberClerkIds.length
-                      : 0;
-                    return (
-                      <TableRow
-                        key={b._id}
-                        className="group border-border align-middle transition-colors hover:bg-muted/40"
-                      >
-                        <TableCell className="pl-6 align-middle">
-                          <div className="flex items-center gap-3 py-2">
-                            <div
-                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-indigo-600 text-sm font-bold text-white shadow-md shadow-primary/15 ring-2 ring-white"
-                              aria-hidden
-                            >
-                              {batchInitials(b.name)}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="truncate font-semibold text-foreground">
-                                {b.name?.trim() || "Untitled batch"}
-                              </p>
-                              {b.startDate || b.endDate ? (
-                                <p className="truncate text-sm text-muted-foreground">
-                                  {b.startDate ? formatDate(b.startDate) : "—"}
-                                  {b.endDate ? ` → ${formatDate(b.endDate)}` : ""}
-                                </p>
-                              ) : (
-                                <p className="text-sm text-muted-foreground">Cohort roster</p>
-                              )}
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell className="align-middle">
-                          <span className="inline-flex items-center gap-1.5 text-sm font-semibold tabular-nums text-foreground">
-                            <Users className="h-3.5 w-3.5 text-muted-foreground" />
-                            {memberCount}
-                          </span>
-                        </TableCell>
-                        <TableCell className="align-middle text-sm font-semibold tabular-nums text-foreground">
-                          {b.scheduledInterviewCount ?? 0}
-                        </TableCell>
-                        <TableCell className="align-middle text-sm tabular-nums text-foreground">
-                          {b.averageBatchScore != null ? (
-                            <span>{Math.round(b.averageBatchScore)}/100</span>
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="align-middle text-sm text-muted-foreground whitespace-nowrap">
-                          {b.updatedAt ? formatDate(b.updatedAt) : "—"}
-                        </TableCell>
-                        <TableCell className="w-[88px] min-w-[88px] pr-6 text-right align-middle">
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            className={cn(instituteSecondaryClass, "h-8 w-8 shrink-0 p-0")}
-                            asChild
-                            title="Open batch"
-                            aria-label={`Open ${b.name}`}
-                          >
-                            <Link
-                              href={`/dashboard/institute/${institutionId}/batches/${b._id}`}
-                            >
-                              <ChevronRight className="h-4 w-4" />
-                            </Link>
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </InstituteTableShell>
-          )}
-        </CardContent>
-      </Card>
+        }
+        kpis={[
+          { label: "Active batches", value: s ? (s.limit != null ? `${s.active} / ${s.limit}` : String(s.active)) : "—", hint: s?.limit != null ? "Plan limit" : "No limit on your plan" },
+          { label: "Students in batches", value: s ? String(s.studentsInActiveBatches) : "—", definition: "Distinct students in at least one active batch." },
+          { label: "Archived", value: s ? String(s.archived) : "—", hint: "Kept for reports" },
+        ]}
+      />
+      {atLimit && caps.manageBatches ? (
+        <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[13.5px] text-foreground">
+          You&apos;re using all {s?.limit} active batches on your plan. Archive a batch you no longer need, or ask InterviewTrix to raise the limit.
+        </p>
+      ) : null}
+      <SectionCard bodyClassName="p-0">
+        <Toolbar className="flex-col items-stretch gap-3 border-b border-border p-4 sm:flex-row sm:flex-wrap sm:items-end">
+          <label className="flex min-w-0 flex-1 flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:min-w-[220px]">
+            Search
+            <span className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, code, department or section" className={cn(controlClass, "h-10 pl-9")} aria-label="Search batches" />
+            </span>
+          </label>
+          {filterSelect("Status", "status", STATUS_OPTIONS)}
+          {filterSelect("Department", "department", (academic?.departments ?? []).map((d) => ({ value: d, label: d })), "All departments")}
+          {filterSelect("Year of study", "studyYear", ["1", "2", "3", "4", "5", "6"].map((y) => ({ value: y, label: `Year ${y}` })), "All years")}
+        </Toolbar>
+        <DataTable
+          rows={data?.items ?? []}
+          columns={columns}
+          rowKey={(b) => b.id}
+          loading={loading && !data}
+          error={error}
+          onRetry={() => void load()}
+          caption="Batches"
+          page={data ? { index: data.page - 1, total: data.total, size: PAGE_SIZE, onChange: (i) => setFilter({ page: i + 1 }) } : undefined}
+          empty={
+            <EmptyState
+              icon={Layers}
+              title={filters.q || filters.department || filters.studyYear || filters.status !== "active" ? "No batches match these filters" : "No batches yet"}
+              description={caps.manageBatches ? "Create a batch for each class or section, then add students to it." : "Your placement team hasn't created batches yet."}
+              action={caps.manageBatches && !atLimit ? <Button onClick={openCreate}>New batch</Button> : undefined}
+            />
+          }
+        />
+      </SectionCard>
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="border-border/80 sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-xl">Create batch</DialogTitle>
-            <DialogDescription>
-              Choose a name you will recognize (e.g. &quot;CS 2026 — Spring&quot;). Names must be
-              unique within your institution (same spelling with different capitalization counts as
-              the same name).
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-2 sm:grid-cols-2">
-            <FormField label="Batch name" htmlFor="batch-name" required className="sm:col-span-2">
-              <Input
-                id="batch-name"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="e.g. Placement batch Jan 2026"
-                className="h-11 border-border shadow-sm"
-                onKeyDown={(e) => e.key === "Enter" && handleCreate()}
-              />
-            </FormField>
-            <FormField label="Max students" htmlFor="batch-max" hint="Optional cap for roster size">
-              <Input
-                id="batch-max"
-                type="number"
-                min={1}
-                value={maxStudents}
-                onChange={(e) => setMaxStudents(e.target.value)}
-                className="h-11 border-border shadow-sm"
-              />
-            </FormField>
-            <FormField label="Start date" htmlFor="batch-start">
-              <Input
-                id="batch-start"
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="h-11 border-border shadow-sm"
-              />
-            </FormField>
-            <FormField label="End date" htmlFor="batch-end">
-              <Input
-                id="batch-end"
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="h-11 border-border shadow-sm"
-              />
-            </FormField>
-          </div>
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button
-              variant="outline"
-              className={instituteSecondaryClass}
-              onClick={() => setCreateOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleCreate}
-              disabled={creating || !newName.trim()}
-              className={institutePrimaryClass}
-            >
-              {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : "Create & open"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <BatchForm institutionId={institutionId} open={formOpen} onOpenChange={setFormOpen} batch={editing} academic={academic} onSaved={() => void load()} />
+      <ConfirmDialog
+        open={!!archiving}
+        onOpenChange={(o) => !o && setArchiving(null)}
+        title={`Archive ${archiving?.name ?? "batch"}?`}
+        description="The batch leaves your active list and frees a batch slot. Students stay in the institute, and its reports stay available. You can restore it later if a slot is free."
+        confirmLabel="Archive batch"
+        onConfirm={async () => {
+          if (!archiving) return;
+          try {
+            await rosterApi.archiveBatch(institutionId, archiving.id);
+            toast.success(`${archiving.name} archived`);
+            setArchiving(null);
+            void load();
+          } catch (e) {
+            toast.error(e instanceof B2BApiError ? e.message : "Couldn't archive the batch");
+          }
+        }}
+      />
+    </B2BPage>
+  );
+}
+
+function RowActions({ batch, onEdit, onArchive, onRestore }: { batch: BatchDto; onEdit: () => void; onArchive: () => void; onRestore: () => void }) {
+  return (
+    <div className="flex justify-end gap-1">
+      <Button type="button" variant="ghost" size="icon" onClick={onEdit} aria-label={`Edit ${batch.name}`}>
+        <Pencil className="size-4" aria-hidden />
+      </Button>
+      {batch.status === "archived" ? (
+        <Button type="button" variant="ghost" size="icon" onClick={onRestore} aria-label={`Restore ${batch.name}`}>
+          <ArchiveRestore className="size-4" aria-hidden />
+        </Button>
+      ) : (
+        <Button type="button" variant="ghost" size="icon" onClick={onArchive} aria-label={`Archive ${batch.name}`}>
+          <Archive className="size-4" aria-hidden />
+        </Button>
+      )}
     </div>
   );
 }
