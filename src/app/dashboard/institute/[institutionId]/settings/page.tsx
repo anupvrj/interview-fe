@@ -1,398 +1,283 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Loader2, Plus, Trash2, UserPlus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
-import { userApi, adminApi } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { B2BPage, BlockedState, DataTable, EmptyState, ErrorState, FormActions, FormSection, PageHero, SectionCard, SkeletonRows, ToggleRow, controlClass, type Column } from "@/components/b2b";
+import { STAFF_ROLE_LABEL, StaffManager } from "@/components/b2b/StaffManager";
+import { useActiveRole } from "@/components/roles/ActiveRoleProvider";
+import { instituteApi, PRODUCT_KEYS, PRODUCT_LABELS, WINDOW_LABELS, type AuditEventDto, type InstitutePolicyDto, type InstitutionSettings } from "@/lib/b2b/api";
 import { cn } from "@/lib/utils";
-import {
-  InstituteEmptyState,
-  InstituteTableShell,
-  institutePrimaryClass,
-  instituteSecondaryClass,
-} from "@/components/institute/InstituteChrome";
-import { InstituteSettingsHero } from "@/components/institute/InstituteSettingsHero";
-import { FormField } from "@/components/app/FormField";
 
-const instituteCardClass =
-  "overflow-hidden rounded-xl border border-border/60 bg-card shadow-card";
+const TABS = [
+  { key: "practice", label: "Practice rules" },
+  { key: "team", label: "Team" },
+  { key: "activity", label: "Activity" },
+] as const;
+type TabKey = (typeof TABS)[number]["key"];
 
-const STAFF_ROLE_OPTIONS = [
-  { value: "institution_admin", label: "Admin" },
-  { value: "institution_interview_manager", label: "Interview manager" },
-  { value: "institution_moderator", label: "Moderator" },
-];
+const TIMEZONES = ["Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Europe/London", "America/New_York", "UTC"];
 
-function staffInitials(name: string | undefined, email: string | undefined): string {
-  const n = (name || "").trim();
-  if (n) {
-    const parts = n.split(/\s+/).filter(Boolean);
-    if (parts.length >= 2) {
-      return `${parts[0]?.[0] ?? ""}${parts.at(-1)?.[0] ?? ""}`.toUpperCase();
-    }
-    return n.slice(0, 2).toUpperCase();
-  }
-  const local = (email || "").split("@")[0] || "?";
-  return local.slice(0, 2).toUpperCase();
-}
+const ACTION_TEXT: Record<string, string> = {
+  "institution.created": "Institute set up by InterviewTrix",
+  "institution.profile_updated": "Institute profile updated",
+  "institution.contract_updated": "Plan changed by InterviewTrix",
+  "institution.settings_updated": "Practice rules changed",
+  "institution.go_live": "Went live",
+  "institution.mark_demo": "Moved to setup",
+  "institution.suspend": "Access suspended",
+  "institution.reactivate": "Access restored",
+};
 
+/** Institute settings: practice rules within the plan, team, and activity log. */
 export default function InstituteSettingsPage() {
-  const params = useParams();
-  const institutionId = params.institutionId as string;
-  const [profile, setProfile] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [domain, setDomain] = useState("");
-  const [contactEmail, setContactEmail] = useState("");
-  const [staff, setStaff] = useState<
-    Array<{ clerkId: string; name: string; email: string; accessRole: string }>
-  >([]);
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState("institution_moderator");
-  const [inviteSubmitting, setInviteSubmitting] = useState(false);
-
-  const isAdmin =
-    profile?.accessRole === "institution_admin" ||
-    profile?.accessRole === "super_admin";
-
-  const loadStaff = async () => {
-    const rows = await adminApi.listInstitutionStaff(institutionId);
-    setStaff(rows);
-  };
-
-  useEffect(() => {
-    userApi.getMyProfile().then(setProfile).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (!profile) return;
-    setLoading(true);
-    adminApi
-      .getInstitutionDashboard(institutionId)
-      .then(async (d) => {
-        const inst = d.institution as {
-          name?: string;
-          slug?: string;
-          domain?: string | null;
-          contactEmail?: string | null;
-        };
-        setName(inst.name ?? "");
-        setSlug(inst.slug ?? "");
-        setDomain(inst.domain ?? "");
-        setContactEmail(inst.contactEmail ?? "");
-        if (isAdmin) await loadStaff();
-      })
-      .catch(() => toast.error("Failed to load institution"))
-      .finally(() => setLoading(false));
-  }, [profile, institutionId, isAdmin]);
-
-  const handleInviteStaff = async () => {
-    if (!inviteEmail.trim()) return;
-    try {
-      setInviteSubmitting(true);
-      const res = await adminApi.inviteInstitutionStaff(institutionId, {
-        email: inviteEmail.trim(),
-        staffRole: inviteRole,
-      });
-      toast.success(res.message);
-      setInviteOpen(false);
-      setInviteEmail("");
-      await loadStaff();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Invite failed");
-    } finally {
-      setInviteSubmitting(false);
-    }
-  };
-
-  if (!profile) {
-    return (
-      <div className="mx-auto w-full max-w-7xl space-y-4">
-        <div className="h-[8.5rem] animate-pulse rounded-2xl bg-muted/60" />
-        <div className="h-64 animate-pulse rounded-xl bg-muted/40" />
-      </div>
-    );
-  }
+  const { institutionId } = useParams() as { institutionId: string };
+  const search = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const profile = useActiveRole()?.profile;
+  const isHead = profile?.accessRole === "institution_admin" || profile?.accessRole === "super_admin";
+  const tab = (TABS.find((t) => t.key === search.get("tab"))?.key ?? "practice") as TabKey;
+  const setTab = (t: TabKey) => router.replace(t === "practice" ? pathname : `${pathname}?tab=${t}`, { scroll: false });
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-4 lg:space-y-6">
-      <InstituteSettingsHero
-        institutionName={name}
-        staffCount={isAdmin ? staff.length : undefined}
-        isAdmin={isAdmin}
-        loading={loading}
-      />
+    <B2BPage>
+      <PageHero eyebrow="Settings" title="Institute" accent="settings" description="Decide how students practise, manage your team, and see what changed." />
+      <div role="tablist" aria-label="Settings sections" className="flex gap-1 overflow-x-auto rounded-xl border border-border bg-background p-1">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            role="tab"
+            type="button"
+            aria-selected={tab === t.key}
+            onClick={() => setTab(t.key)}
+            className={cn("h-10 shrink-0 rounded-lg px-4 text-[13.5px] font-medium transition-colors", tab === t.key ? "bg-primary text-white" : "text-muted-foreground hover:text-foreground")}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel">
+        {tab === "practice" ? <PracticeRules institutionId={institutionId} canEdit={isHead} /> : null}
+        {tab === "team" ? (
+          isHead ? <StaffManager institutionId={institutionId} /> : <BlockedState title="Only the placement head manages the team" who="Ask your placement head to add or remove staff." />
+        ) : null}
+        {tab === "activity" ? <Activity institutionId={institutionId} /> : null}
+      </div>
+    </B2BPage>
+  );
+}
 
-      <Card className={instituteCardClass}>
-        <CardHeader className="border-b border-border/60 px-5 py-4">
-          <div className="min-w-0">
-            <CardTitle className="text-lg font-semibold text-foreground">
-              Institution profile
-            </CardTitle>
-            <CardDescription className="mt-1 text-sm">
-              Name, slug, domain, and contact email are managed by a super admin.
-            </CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent className="px-5 py-5 sm:px-6 sm:py-6">
-          {loading ? (
-            <div className="flex justify-center py-12">
-              <Loader2 className="h-9 w-9 animate-spin text-[#7367F0]" />
-            </div>
-          ) : (
-            <dl className="grid max-w-2xl gap-5 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <dt className="text-sm font-medium text-foreground">Name</dt>
-                <dd className="mt-1.5 rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5 text-sm text-foreground">
-                  {name.trim() || "—"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-sm font-medium text-foreground">Slug</dt>
-                <dd className="mt-1.5 rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5 text-sm text-foreground">
-                  {slug.trim() || "—"}
-                </dd>
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  Used in URLs — lowercase, hyphens only
-                </p>
-              </div>
-              <div>
-                <dt className="text-sm font-medium text-foreground">Custom domain</dt>
-                <dd className="mt-1.5 rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5 text-sm text-foreground">
-                  {domain.trim() || "—"}
-                </dd>
-              </div>
-              <div className="sm:col-span-2">
-                <dt className="text-sm font-medium text-foreground">Contact email</dt>
-                <dd className="mt-1.5 rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5 text-sm text-foreground">
-                  {contactEmail.trim() || "—"}
-                </dd>
-              </div>
-            </dl>
-          )}
-        </CardContent>
-      </Card>
+function PracticeRules({ institutionId, canEdit }: { institutionId: string; canEdit: boolean }) {
+  const [data, setData] = useState<InstitutePolicyDto | null>(null);
+  const [draft, setDraft] = useState<InstitutionSettings | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
-      {isAdmin ? (
-        <Card className={instituteCardClass}>
-          <CardHeader className="border-b border-border/60 px-5 py-4">
-            <div className="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-center">
-              <div className="min-w-0">
-                <CardTitle className="text-lg font-semibold text-foreground">
-                  Team &amp; roles
-                </CardTitle>
-                <CardDescription className="mt-1 text-sm">
-                  Invite interview managers and moderators with scoped permissions.
-                </CardDescription>
-              </div>
-              <Button
-                size="sm"
-                className={cn(institutePrimaryClass, "h-10 shrink-0 gap-2")}
-                onClick={() => setInviteOpen(true)}
-              >
-                <Plus className="h-4 w-4" />
-                Invite member
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="p-0 sm:p-0">
-            {staff.length === 0 ? (
-              <div className="px-4 py-6 sm:px-6">
-                <InstituteEmptyState
-                  icon={UserPlus}
-                  title="No team members yet"
-                  description="Invite colleagues as admins, interview managers, or moderators."
-                  action={
-                    <Button
-                      size="sm"
-                      className={cn(institutePrimaryClass, "gap-2")}
-                      onClick={() => setInviteOpen(true)}
-                    >
-                      <Plus className="h-4 w-4" />
-                      Invite member
-                    </Button>
-                  }
-                />
-              </div>
-            ) : (
-              <InstituteTableShell>
-                <Table className="w-full min-w-[640px]">
-                  <TableHeader>
-                    <TableRow className="border-b border-border/80 bg-muted/30 hover:bg-muted/30">
-                      <TableHead className="pl-6 font-semibold text-foreground">Member</TableHead>
-                      <TableHead className="font-semibold text-foreground">Role</TableHead>
-                      <TableHead className="w-[88px] min-w-[88px] pr-6 text-right font-semibold text-foreground">
-                        Remove
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {staff.map((s) => (
-                      <TableRow
-                        key={s.clerkId}
-                        className="border-border transition-colors hover:bg-muted/40"
-                      >
-                        <TableCell className="pl-6 align-middle">
-                          <div className="flex items-center gap-3 py-1">
-                            <div
-                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-indigo-600 text-sm font-bold text-white shadow-md shadow-primary/15 ring-2 ring-white"
-                              aria-hidden
-                            >
-                              {staffInitials(s.name, s.email)}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="truncate font-semibold text-foreground">
-                                {s.name || "—"}
-                              </p>
-                              <p className="truncate text-xs text-muted-foreground">{s.email}</p>
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell className="align-middle">
-                          <select
-                            className={cn(
-                              "app-control h-10 max-w-[220px] rounded-lg border-border text-sm shadow-sm",
-                            )}
-                            value={s.accessRole}
-                            aria-label={`Role for ${s.email}`}
-                            onChange={async (e) => {
-                              try {
-                                await adminApi.updateInstitutionStaffRole(
-                                  institutionId,
-                                  s.clerkId,
-                                  e.target.value,
-                                );
-                                await loadStaff();
-                                toast.success("Role updated");
-                              } catch (err: any) {
-                                toast.error(err?.response?.data?.message || "Update failed");
-                              }
-                            }}
-                          >
-                            {STAFF_ROLE_OPTIONS.map((o) => (
-                              <option key={o.value} value={o.value}>
-                                {o.label}
-                              </option>
-                            ))}
-                          </select>
-                        </TableCell>
-                        <TableCell className="w-[88px] min-w-[88px] pr-6 text-right align-middle">
-                          <Button
-                            variant="outline"
-                            size="icon"
-                            className="h-8 w-8 shrink-0 border-red-200/80 text-red-600 hover:bg-red-50"
-                            title="Remove from institution"
-                            aria-label={`Remove ${s.email}`}
-                            onClick={async () => {
-                              try {
-                                await adminApi.removeInstitutionStaff(
-                                  institutionId,
-                                  s.clerkId,
-                                );
-                                await loadStaff();
-                                toast.success("Staff removed");
-                              } catch (err: any) {
-                                toast.error(err?.response?.data?.message || "Remove failed");
-                              }
-                            }}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </InstituteTableShell>
-            )}
-          </CardContent>
-        </Card>
-      ) : null}
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const d = await instituteApi.policy(institutionId);
+      setData(d);
+      setDraft(d.settings);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [institutionId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
-        <DialogContent className="border-border/80 sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-xl">Invite team member</DialogTitle>
-            <DialogDescription>
-              They must sign in with this email to accept institution access.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-2">
-            <FormField label="Email" htmlFor="staff-email" required>
-              <Input
-                id="staff-email"
-                type="email"
-                value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
-                className="h-11 border-border shadow-sm"
-                placeholder="colleague@college.edu"
+  const dirty = useMemo(() => !!data && !!draft && JSON.stringify(draft) !== JSON.stringify(data.settings), [data, draft]);
+
+  if (error) return <SectionCard><ErrorState message={error} onRetry={() => void load()} /></SectionCard>;
+  if (!data || !draft) return <SkeletonRows rows={6} />;
+
+  const { contract, effective } = data;
+  const set = (patch: Partial<InstitutionSettings>) => setDraft({ ...draft, ...patch });
+  const enabledTypes = effective.catalogue.filter((t) => contract.interviewTypes[t.key]?.enabled);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const next = await instituteApi.updateSettings(institutionId, draft);
+      setData(next);
+      setDraft(next.settings);
+      toast.success(next.clamped?.length ? "Saved. Some values were lowered to fit your plan." : "Practice rules saved.");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+      className="space-y-5"
+    >
+      {!canEdit ? <BlockedState tone="neutral" title="Read only" description="Only the placement head can change these rules." /> : null}
+
+      <SectionCard title="Practising on their own" description="Scheduled interviews are always available. This decides whether students can also start practice interviews themselves.">
+        {!contract.selfPracticeAllowed ? (
+          <BlockedState title="Your plan includes scheduled interviews only" who="Contact InterviewTrix if you want students to practise on their own." />
+        ) : (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-border px-4">
+              <ToggleRow
+                label="Students can start practice interviews"
+                description="When off, students only see the interviews you schedule."
+                checked={draft.selfPracticeEnabled}
+                disabled={!canEdit}
+                onChange={(on) => set({ selfPracticeEnabled: on })}
               />
-            </FormField>
-            <FormField label="Role" htmlFor="staff-role">
-              <select
-                id="staff-role"
-                className="app-control h-11 w-full rounded-lg border-border shadow-sm"
-                value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value)}
-              >
-                {STAFF_ROLE_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </FormField>
+            </div>
+            {draft.selfPracticeEnabled ? (
+              <ul className="space-y-2" aria-label="Practice limit per interview type">
+                {enabledTypes.map((t) => {
+                  const cap = contract.interviewTypes[t.key].selfPractice;
+                  const own = draft.interviewLimits[t.key];
+                  const capText = cap.window === "unlimited" ? "No limit in your plan" : `Plan allows up to ${cap.limit} ${WINDOW_LABELS[cap.window]}`;
+                  return (
+                    <li key={t.key} className="grid gap-2 rounded-[14px] border border-border p-3 sm:grid-cols-[minmax(0,1fr)_200px] sm:items-center">
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-medium text-foreground">{t.label}</p>
+                        <p className="text-[12px] text-muted-foreground">{capText}</p>
+                      </div>
+                      {cap.window === "unlimited" ? (
+                        <p className="text-[13px] text-muted-foreground sm:text-right">No limit</p>
+                      ) : (
+                        <label className="block text-[12px] text-muted-foreground">
+                          Your limit ({WINDOW_LABELS[cap.window]})
+                          <input
+                            type="number"
+                            min={0}
+                            max={cap.limit ?? undefined}
+                            disabled={!canEdit}
+                            value={own ?? cap.limit ?? 0}
+                            onChange={(e) => {
+                              const v = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                              set({ interviewLimits: { ...draft.interviewLimits, [t.key]: v } });
+                            }}
+                            className={cn(controlClass, "mt-1")}
+                            aria-label={`${t.label} practice limit ${WINDOW_LABELS[cap.window]}`}
+                          />
+                        </label>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
           </div>
-          <DialogFooter className="gap-2 sm:justify-end">
-            <Button
-              variant="outline"
-              className={instituteSecondaryClass}
-              onClick={() => setInviteOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              className={cn(institutePrimaryClass, "gap-2")}
-              disabled={inviteSubmitting || !inviteEmail.trim()}
-              onClick={() => void handleInviteStaff()}
-            >
-              {inviteSubmitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                "Send invite"
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+        )}
+      </SectionCard>
+
+      <SectionCard title="Resume builder" description="Applies in your institute's workspace. Students' personal accounts aren't affected.">
+        {contract.resume.mode === "off" ? (
+          <BlockedState title="The resume builder isn't in your plan" who="Contact InterviewTrix to add it." />
+        ) : (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-border px-4">
+              <ToggleRow label="Students can build resumes" checked={draft.resumeEnabled} disabled={!canEdit} onChange={(on) => set({ resumeEnabled: on })} />
+            </div>
+            {draft.resumeEnabled ? (
+              <FormSection>
+                <label className="block text-[13px] font-medium text-foreground">
+                  Resumes per student
+                  <input
+                    type="number"
+                    min={0}
+                    disabled={!canEdit}
+                    placeholder={contract.resume.mode === "unlimited" ? "No limit" : String(contract.resume.limit)}
+                    value={draft.resumeLimit ?? ""}
+                    onChange={(e) => set({ resumeLimit: e.target.value === "" ? null : Math.max(0, Math.floor(Number(e.target.value))) })}
+                    className={cn(controlClass, "mt-1.5")}
+                  />
+                  <span className="mt-1 block text-[12px] font-normal text-muted-foreground">
+                    {contract.resume.mode === "unlimited" ? "Leave empty for no limit." : `Your plan allows up to ${contract.resume.limit}.`}
+                  </span>
+                </label>
+              </FormSection>
+            ) : null}
+          </div>
+        )}
+      </SectionCard>
+
+      <SectionCard title="What students can see" description="Hide a product from your students without changing your plan.">
+        <div className="grid gap-x-6 rounded-xl border border-border px-4 sm:grid-cols-2">
+          {PRODUCT_KEYS.filter((k) => contract.products[k]).map((k) => (
+            <ToggleRow
+              key={k}
+              label={PRODUCT_LABELS[k]}
+              checked={!draft.hiddenProducts.includes(k)}
+              disabled={!canEdit}
+              onChange={(on) => set({ hiddenProducts: on ? draft.hiddenProducts.filter((p) => p !== k) : [...draft.hiddenProducts, k] })}
+            />
+          ))}
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Time zone" description="Used for practice limits (they reset at midnight), deadlines and reports.">
+        <label className="block max-w-sm text-[13px] font-medium text-foreground">
+          Time zone
+          <select disabled={!canEdit} value={draft.timezone} onChange={(e) => set({ timezone: e.target.value })} className={cn(controlClass, "mt-1.5")}>
+            {[...new Set([draft.timezone, ...TIMEZONES])].map((tz) => (
+              <option key={tz} value={tz}>
+                {tz === "Asia/Kolkata" ? "India (IST)" : tz}
+              </option>
+            ))}
+          </select>
+        </label>
+      </SectionCard>
+
+      {canEdit ? (
+        <FormActions className="sticky bottom-0 rounded-b-[18px] bg-background/95 pb-2 backdrop-blur">
+          <Button type="button" variant="outline" className="h-11 rounded-xl" disabled={!dirty || saving} onClick={() => setDraft(data.settings)}>
+            Discard changes
+          </Button>
+          <Button type="submit" className="h-11 rounded-xl px-5" disabled={!dirty || saving}>
+            {saving ? <Loader2 className="mr-2 size-4 animate-spin" aria-hidden /> : <Save className="mr-2 size-4" aria-hidden />} Save rules
+          </Button>
+        </FormActions>
+      ) : null}
+    </form>
+  );
+}
+
+function Activity({ institutionId }: { institutionId: string }) {
+  const [rows, setRows] = useState<AuditEventDto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setRows(await instituteApi.audit(institutionId));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [institutionId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const columns: Column<AuditEventDto>[] = [
+    { key: "when", header: "When", cell: (r) => <span className="whitespace-nowrap">{new Date(r.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span> },
+    { key: "action", header: "What happened", cell: (r) => <span className="font-medium">{ACTION_TEXT[r.action] ?? r.action}</span> },
+    { key: "by", header: "By", cell: (r) => (r.actorRole === "super_admin" ? "InterviewTrix" : STAFF_ROLE_LABEL[r.actorRole] ?? r.actorRole) },
+    { key: "note", header: "Note", cell: (r) => <span className="text-muted-foreground">{r.note || "—"}</span> },
+  ];
+  return (
+    <SectionCard title="Activity" description="Changes to your institute, newest first. Only the placement head can see this.">
+      <DataTable rows={rows} columns={columns} rowKey={(r) => r._id} loading={loading} error={error} onRetry={() => void load()} caption="Institute activity" empty={<EmptyState title="No activity yet" />} />
+    </SectionCard>
   );
 }

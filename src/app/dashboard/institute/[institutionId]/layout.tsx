@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Settings2, ShieldCheck } from "lucide-react";
 import { userApi, adminApi } from "@/lib/api";
 import { canAccessInstituteShell } from "@/lib/institute-access";
 import { dash2026Scope } from "@/components/dashboard-2026/ui";
@@ -95,7 +95,10 @@ export default function InstituteLayout({ children }: { children: React.ReactNod
             </span>
           </span>
           <span className="flex shrink-0 items-center gap-3">
-            <Link href="/super-admin/institutions" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+            <Link href={`/super-admin/institutions/${institutionId}`} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+              <Settings2 className="size-3.5" aria-hidden /> Contract and access
+            </Link>
+            <Link href="/super-admin/institutions" className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
               <ArrowLeft className="size-3.5" aria-hidden /> All institutes
             </Link>
           </span>

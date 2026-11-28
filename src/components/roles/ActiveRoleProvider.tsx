@@ -125,6 +125,16 @@ export function ActiveRoleProvider({ children }: Readonly<{ children: ReactNode 
     if (!profile || profile.onboardingCompleted || pathname.startsWith("/onboarding")) {
       return;
     }
+    // InterviewTrix admins and institute staff are given their role when their account is set
+    // up; the candidate / interviewer / recruiter chooser isn't for them.
+    if (
+      profile.accessRole === "super_admin" ||
+      profile.accessRole === "institution_admin" ||
+      profile.accessRole === "institution_interview_manager" ||
+      profile.accessRole === "institution_moderator"
+    ) {
+      return;
+    }
     if (isGuestATSFlowPath(pathname) || hasUnclaimedGuestCheck()) return;
     // Signed up from the resume builder: they finish their resume first, onboarding later.
     if (builderFlowSkipsOnboarding(pathname)) return;

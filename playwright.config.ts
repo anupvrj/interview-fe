@@ -50,7 +50,7 @@ export default defineConfig({
     {
       name: "desktop",
       use: { ...devices["Desktop Chrome"] },
-      testIgnore: [/auth\.setup\.ts/, /\.signed-in\.spec\.ts/],
+      testIgnore: [/auth\.setup\.ts/, /\.signed-in\.spec\.ts/, /b2b\//],
     },
     {
       // Signed in as the dummy test user (QA database). Runs the setup first.
@@ -59,10 +59,19 @@ export default defineConfig({
       testMatch: /\.signed-in\.spec\.ts/,
       dependencies: ["setup-auth"],
     },
+    // B2B institute portal (docs/b2b/TEST_STRATEGY.md): one setup signs in every seeded role,
+    // then one project per role, picked by file suffix, e.g. foo.head-a.spec.ts.
+    { name: "b2b-setup", testMatch: /b2b\/b2b\.setup\.ts/, retries: 1 },
+    ...(["super", "head-a", "coord-a", "faculty-a", "student-a1", "student-a2", "head-b"] as const).map((role) => ({
+      name: `b2b-${role}`,
+      use: { ...devices["Desktop Chrome"], storageState: `e2e/.auth/b2b-${role}.json` },
+      testMatch: new RegExp(`b2b/.*\\.${role}\\.spec\\.ts$`),
+      dependencies: ["b2b-setup"],
+    })),
     {
       name: "mobile",
       use: { ...devices["Pixel 7"] },
-      testIgnore: [/auth\.setup\.ts/, /\.signed-in\.spec\.ts/],
+      testIgnore: [/auth\.setup\.ts/, /\.signed-in\.spec\.ts/, /b2b\//],
       grep: /@mobile/,
     },
   ],
