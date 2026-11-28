@@ -57,6 +57,8 @@ import {
 import { UpgradeUpsellDialog } from "@/components/upsell/UpgradeUpsellDialog";
 import { TrialUpsellDialog } from "@/components/upsell/TrialUpsellDialog";
 import { useUpsellState } from "@/components/upsell/useUpsellState";
+import { PracticeLimitNotice } from "@/components/b2b/student/PracticeLimitNotice";
+import { usePracticeGuard } from "@/components/b2b/student/usePracticeGuard";
 
 const disciplineOptionsByDepartment: Record<
   string,
@@ -224,6 +226,9 @@ export default function NewCodingInterviewPage() {
   const [upgradeUpsellOpen, setUpgradeUpsellOpen] = useState(false);
   const [trialUpsellOpen, setTrialUpsellOpen] = useState(false);
   const { showTrialUpsell, data: entitlements } = useUpsellState();
+  // Institute workspace: the self-practice allowance for coding rounds (null when it can start).
+  const practiceGuard = usePracticeGuard("coding_practice");
+  const practiceNotice = practiceGuard.notice;
 
   const filledForm = useMemo(
     () =>
@@ -389,6 +394,8 @@ export default function NewCodingInterviewPage() {
       return;
     }
 
+    if (practiceNotice) return;
+
     const limitResult = await paymentApi.checkInterviewLimit("codingRound");
     if (!limitResult.allowed) {
       setLimitCheck(limitResult);
@@ -430,12 +437,13 @@ export default function NewCodingInterviewPage() {
           return jd.length >= MIN_JOB_DESCRIPTION_CHARS ? jd : undefined;
         })(),
       });
-      await invalidate(["codingInterviews", "entitlements", "interviewSetup"]);
+      await Promise.all([invalidate(["codingInterviews", "entitlements", "interviewSetup"]), practiceGuard.refreshAllowance()]);
       router.push(
         `/dashboard/coding-interviews/${res.data.interviewId}?autostart=1`,
       );
     } catch (err: unknown) {
       console.error("Error creating coding session:", err);
+      if (practiceGuard.handleRefusal(err)) return;
       const data = (err as { response?: { data?: { code?: string; message?: string } } })
         ?.response?.data;
       if (data?.code === "BIOMETRIC_REQUIRED") {
@@ -479,6 +487,7 @@ export default function NewCodingInterviewPage() {
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px] xl:items-stretch">
       <div className={cn(resumeBuilderCard, "flex flex-col")}>
         <form onSubmit={handleSubmit} className="flex flex-1 flex-col p-5 sm:p-7">
+          {practiceNotice ? <PracticeLimitNotice className="mb-5" notice={practiceNotice} timeZone={practiceGuard.timeZone} /> : null}
           {currentStep === 1 ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start min-[1400px]:grid-cols-3">
               <FormField label="Role you're preparing for" htmlFor="role">
@@ -726,7 +735,7 @@ export default function NewCodingInterviewPage() {
             <Button
               type="submit"
               className={cn(resumeBuilderPrimaryButton, "w-full sm:ml-auto sm:w-auto")}
-              disabled={loading || (limitCheck && !limitCheck.allowed)}
+              disabled={loading || (limitCheck && !limitCheck.allowed) || Boolean(practiceNotice)}
             >
               {loading ? (
                 <>

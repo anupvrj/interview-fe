@@ -5,20 +5,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useUser } from "@clerk/nextjs";
 import { motion, useReducedMotion } from "motion/react";
-import { ArrowRight, ArrowUpRight, CalendarClock, Loader2, PlayCircle, Plus, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, CalendarClock, Loader2, Plus, X } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
-import { interviewScheduleApi } from "@/lib/api";
 import { readStoredRole } from "@/lib/roles";
-import { cn, getInterviewCreditsUsed, scheduledInterviewCanStartNow } from "@/lib/utils";
-import { instituteScheduleRoundLabel, routeAfterScheduledStart } from "@/lib/institute-schedule-round";
+import { cn, getInterviewCreditsUsed } from "@/lib/utils";
 import { buildDashboardRecentSessions, type DashboardRecentSessionRow } from "@/lib/dashboard-recent-sessions";
 import { useActiveRole } from "@/components/roles/ActiveRoleProvider";
 import { useInterviewsQuery } from "@/hooks/queries/useInterviewsQuery";
 import { useSystemDesignSessionsQuery } from "@/hooks/queries/useSystemDesignSessionsQuery";
 import { usePeerBookingsQuery } from "@/hooks/queries/usePeerBookingsQuery";
 import { useInterviewSchedulesQuery } from "@/hooks/queries/useInterviewSchedulesQuery";
-import { useDashboardInvalidation } from "@/hooks/useDashboardInvalidation";
+import { usePracticeLimitsQuery } from "@/hooks/queries/usePracticeLimitsQuery";
 import { usePlatformFeatures } from "@/hooks/usePlatformFeatures";
 import { useDashboardTheme } from "@/components/dashboard-theme";
 import { dashboardChartPrimaryFill } from "@/lib/dashboard-stat-themes";
@@ -28,7 +26,12 @@ import { usePracticeSessionGate } from "@/components/upsell/usePracticeSessionGa
 import { Emblem, Mono, type EmblemKind } from "@/components/marketing-2026/primitives";
 import { InterviewCategoryPicker, type ExtraRoundCard } from "./InterviewCategoryPicker";
 import { useInterviewCategoriesQuery } from "@/hooks/queries/useInterviewCategoriesQuery";
-import { allRoundAvailable, visibleInterviewCategories } from "@/lib/interviewCategories";
+import { visibleInterviewCategories } from "@/lib/interviewCategories";
+import { BlockedState } from "@/components/b2b/states";
+import { ScheduledInterviewList } from "@/components/b2b/student/ScheduledInterviewList";
+import { visibleScheduleCount } from "@/components/b2b/student/scheduleDisplay";
+import { aiRoundCards, allRoundOffered, institutePractice, selfPracticeOff, withPracticeAllowance, type RoundCard } from "@/components/b2b/student/practiceDisplay";
+import type { InterviewTypeKey } from "@/lib/b2b/api";
 import { dash2026Scope, EASE, Eyebrow, ScoreRing } from "./ui";
 
 const ONBOARDING_BANNER_DISMISSED_KEY = "dashboard-onboarding-banner-dismissed";
@@ -46,10 +49,10 @@ const KIND_LABEL: Record<DashboardRecentSessionRow["kind"], string> = {
  * Interview formats besides the AI rounds, shown in the same grid. Hidden per platform feature flags.
  * Their icons differ from the rounds' (Technical Screening has "code", Culture Fit "peers").
  */
-const OTHER_ROUNDS: { href: string; featureKey: string; emblem: EmblemKind; title: string; d: string; meta: string }[] = [
-  { href: "/dashboard/coding-interviews/new", featureKey: "coding_practice", emblem: "layers", title: "Coding round", d: "Timed rounds on curated problem sets, then a voice discussion of your code.", meta: "60 MIN" },
-  { href: "/dashboard/system-design/new", featureKey: "system_design", emblem: "whiteboard", title: "System design", d: "Whiteboard and a voice interviewer on one canvas.", meta: "60 MIN" },
-  { href: "/dashboard/peer-interviews/book", featureKey: "peer_booking", emblem: "calendar", title: "Peer interview", d: "Live mock sessions with verified interviewers.", meta: "LIVE · BOOK A SLOT" },
+const OTHER_ROUNDS: { href: string; featureKey: string; typeKey: InterviewTypeKey | null; emblem: EmblemKind; title: string; d: string; meta: string }[] = [
+  { href: "/dashboard/coding-interviews/new", featureKey: "coding_practice", typeKey: "coding_practice", emblem: "layers", title: "Coding round", d: "Timed rounds on curated problem sets, then a voice discussion of your code.", meta: "60 MIN" },
+  { href: "/dashboard/system-design/new", featureKey: "system_design", typeKey: "system_design", emblem: "whiteboard", title: "System design", d: "Whiteboard and a voice interviewer on one canvas.", meta: "60 MIN" },
+  { href: "/dashboard/peer-interviews/book", featureKey: "peer_booking", typeKey: null, emblem: "calendar", title: "Peer interview", d: "Live mock sessions with verified interviewers.", meta: "LIVE · BOOK A SLOT" },
 ];
 
 function greeting(d: Date) {
@@ -69,12 +72,11 @@ export function CandidateHome() {
   const { data: systemDesignSessions = [] } = useSystemDesignSessionsQuery();
   const { data: peerBookings = [] } = usePeerBookingsQuery();
   const { data: scheduledInterviews = [] } = useInterviewSchedulesQuery();
-  const { invalidate } = useDashboardInvalidation();
+  const { data: practice } = usePracticeLimitsQuery();
   const { isNavHrefVisible } = usePlatformFeatures();
   const { startPracticeSession, checkingSubscription, ...practiceGate } = usePracticeSessionGate();
   const profileCompletion = profile?.profileCompletionPercentage ?? 0;
 
-  const [startingScheduleId, setStartingScheduleId] = useState<string | null>(null);
   /** null = not read yet (avoid flash); false = show banner; true = dismissed */
   const [bannerDismissed, setBannerDismissed] = useState<boolean | null>(null);
 
@@ -84,17 +86,24 @@ export function CandidateHome() {
   );
   const { data: categoryCatalog } = useInterviewCategoriesQuery();
   // Every interview format in one grid: the all-in-one round (when it's on), the AI rounds, then the rest.
-  const allRound = allRoundAvailable(categoryCatalog);
+  // In the institute workspace the grid follows the institute's plan and shows what's left to practise.
+  const institute = institutePractice(practice);
+  const allRound = allRoundOffered(categoryCatalog, practice);
   const aiVisible = isNavHrefVisible("/dashboard/interviews/new", "ai_interview");
-  const extraRounds: ExtraRoundCard[] = [
+  const pickCategory = (id: string) => startPracticeSession("ai", { path: `/dashboard/interviews/new?category=${id}` });
+  const roundCards: RoundCard[] = [
     ...(allRound && aiVisible
-      ? [{ key: "all-round", emblem: "voice" as const, title: "All-in-one round", description: "Screening, technical and behavioural questions in one session.", meta: "15–30 MIN", first: true, onClick: () => startPracticeSession("ai", { path: "/dashboard/interviews/new" }) }]
+      ? [{ key: "all-round", typeKey: "all_round" as const, emblem: "voice" as const, title: "All-in-one round", description: "Screening, technical and behavioural questions in one session.", meta: "15–30 MIN", first: true, onClick: () => startPracticeSession("ai", { path: "/dashboard/interviews/new" }) }]
       : []),
+    ...(institute && aiVisible ? aiRoundCards(visibleInterviewCategories(categoryCatalog), pickCategory) : []),
     ...OTHER_ROUNDS.filter((r) => isNavHrefVisible(r.href, r.featureKey)).map((r) => ({
-      key: r.href, emblem: r.emblem, title: r.title, description: r.d, meta: r.meta, onClick: () => router.push(r.href),
+      key: r.href, typeKey: r.typeKey, emblem: r.emblem, title: r.title, description: r.d, meta: r.meta, onClick: () => router.push(r.href),
     })),
   ];
-  const showRoundGrid = (aiVisible && visibleInterviewCategories(categoryCatalog).length > 0) || extraRounds.length > 0;
+  const extraRounds: ExtraRoundCard[] = withPracticeAllowance(roundCards, practice);
+  // Personal workspace: the picker draws the AI rounds itself; institute: they're already in extraRounds.
+  const showAiRounds = aiVisible && !institute;
+  const showRoundGrid = (showAiRounds && visibleInterviewCategories(categoryCatalog).length > 0) || extraRounds.length > 0;
   const resumeVisible = isNavHrefVisible("/dashboard/resumes/new", "resume_builder");
   // With the all-in-one round off, "Start a mock interview" goes to the rounds instead of starting one.
   const startInterview = () => {
@@ -167,24 +176,6 @@ export function CandidateHome() {
       </div>
     );
   }
-
-  const handleStartScheduled = async (scheduleId: string) => {
-    try {
-      setStartingScheduleId(scheduleId);
-      const payload = await interviewScheduleApi.start(scheduleId);
-      await invalidate(["interviewSchedules", "interviews", "entitlements"]);
-      const path = routeAfterScheduledStart(payload);
-      if (!path) throw new Error("Could not open this scheduled interview.");
-      router.push(path);
-    } catch (e: any) {
-      alert(
-        e?.response?.data?.message ||
-          "Could not start interview. You may need a saved resume, or the scheduled time is not open yet (starts 24 hours before).",
-      );
-    } finally {
-      setStartingScheduleId(null);
-    }
-  };
 
   const rise = (delay: number) => ({
     initial: reduce ? false : { opacity: 0, y: 12 },
@@ -296,43 +287,27 @@ export function CandidateHome() {
 
       <IxOptInNotice />
 
+      {selfPracticeOff(practice) ? (
+        <BlockedState
+          tone="neutral"
+          title="Self-practice is off"
+          description="Your institute has switched off self-practice. Scheduled interviews still appear below."
+        />
+      ) : null}
+
       {/* ── Scheduled by an institution */}
-      {scheduledInterviews.length > 0 && (
+      {visibleScheduleCount(scheduledInterviews) > 0 && (
         <section className="rounded-[18px] border border-amber-300/60 bg-card p-5 dark:border-amber-500/30 md:p-6">
           <div className="flex items-start gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300"><CalendarClock className="h-5 w-5" /></span>
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300"><CalendarClock className="h-5 w-5" aria-hidden /></span>
             <div>
               <h2 className="text-[18px] font-bold tracking-tight text-foreground">Scheduled interviews</h2>
               <p className="mt-0.5 text-[13.5px] text-muted-foreground">
-                Your institution scheduled these for you. You can start from 24 hours before the scheduled time until the expire deadline (if set). A saved resume is required.
+                Your institution scheduled these for you. Start any time while the window is open. A saved resume is required.
               </p>
             </div>
           </div>
-          <div className="mt-4 grid gap-3">
-            {scheduledInterviews.map((s) => {
-              const { canStart, reason } = scheduledInterviewCanStartNow(s.scheduledAt, s.expiresAt);
-              const busy = startingScheduleId === String(s._id);
-              return (
-                <div key={s._id} className="flex flex-col gap-3 rounded-xl border border-border bg-background/60 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-foreground">{s.role}</p>
-                    <Mono className="text-[11px] text-primary">{instituteScheduleRoundLabel(s.roundType).toUpperCase()}</Mono>
-                    <p className="text-[13px] text-muted-foreground">{new Date(s.scheduledAt).toLocaleString()}{s.targetCompany ? ` · ${s.targetCompany}` : ""}</p>
-                    {s.expiresAt && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">Start by {new Date(s.expiresAt).toLocaleString()}</p>}
-                    {s.notes && <p className="mt-1 text-xs text-muted-foreground">{s.notes}</p>}
-                    {!canStart && reason === "too_early" && (
-                      <p className="mt-1 text-xs text-muted-foreground">Opens {new Date(new Date(s.scheduledAt).getTime() - 24 * 60 * 60 * 1000).toLocaleString()}</p>
-                    )}
-                    {!canStart && reason === "expired" && <p className="mt-1 text-xs text-red-600">Past expire deadline</p>}
-                  </div>
-                  <Button className="shrink-0 gap-2 rounded-xl bg-amber-600 hover:bg-amber-700" onClick={() => handleStartScheduled(String(s._id))} disabled={busy || !canStart}>
-                    {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-                    Start interview
-                  </Button>
-                </div>
-              );
-            })}
-          </div>
+          <ScheduledInterviewList className="mt-4" schedules={scheduledInterviews} timeZone={institute?.timezone} buttonClassName="bg-amber-600 hover:bg-amber-700" />
         </section>
       )}
 
@@ -368,10 +343,10 @@ export function CandidateHome() {
         <InterviewCategoryPicker
           id={ROUND_GRID_ID}
           layout="rows-of-4"
-          showAiRounds={aiVisible}
+          showAiRounds={showAiRounds}
           disabled={checkingSubscription}
           extraRounds={extraRounds}
-          onPick={(id) => startPracticeSession("ai", { path: `/dashboard/interviews/new?category=${id}` })}
+          onPick={pickCategory}
         />
       ) : null}
 

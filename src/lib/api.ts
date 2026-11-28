@@ -4541,10 +4541,40 @@ export const adminApi = {
   },
 };
 
+/** One scheduled interview as the candidate sees it (GET /interview-schedules/me). */
+export interface CandidateInterviewSchedule {
+  _id: string;
+  scheduledAt: string;
+  /** Last moment to start; older rows may not have one. */
+  expiresAt?: string | null;
+  role: string;
+  experience?: number;
+  language?: "en" | "hi";
+  targetCompany?: string | null;
+  interviewDuration?: number;
+  notes?: string | null;
+  roundType?: import("@/lib/institute-schedule-round").InstituteScheduleRoundType;
+  status: "scheduled" | "started" | "completed" | "missed" | "cancelled";
+  interviewId?: string | null;
+  systemDesignSessionId?: string | null;
+  // Phase 7 fields. Optional: older servers and older rows don't send them.
+  assignmentId?: string | null;
+  title?: string | null;
+  interviewType?: import("@/lib/b2b/api").InterviewTypeKey;
+  interviewTypeLabel?: string;
+  displayStatus?: import("@/lib/b2b/api").ScheduleDisplayStatus;
+  opensAt?: string;
+  closesAt?: string | null;
+  durationMinutes?: number;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  missedAt?: string | null;
+}
+
 /** Scheduled interviews (candidate: list mine, start). */
 export const interviewScheduleApi = {
-  listMine: async (): Promise<any[]> => {
-    const response = await apiClient.get<{ success: boolean; data: any[] }>(
+  listMine: async (): Promise<CandidateInterviewSchedule[]> => {
+    const response = await apiClient.get<{ success: boolean; data: CandidateInterviewSchedule[] }>(
       "/interview-schedules/me"
     );
     return response.data.data;

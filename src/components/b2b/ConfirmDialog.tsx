@@ -26,6 +26,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
   destructive,
   confirmText,
   onConfirm,
@@ -35,6 +36,8 @@ export function ConfirmDialog({
   title: string;
   description: React.ReactNode;
   confirmLabel?: string;
+  /** Text on the button that closes without acting (e.g. "Keep it"). */
+  cancelLabel?: string;
   destructive?: boolean;
   confirmText?: string;
   onConfirm: () => Promise<void> | void;
@@ -64,7 +67,7 @@ export function ConfirmDialog({
           </label>
         ) : null}
         <AlertDialogFooter className="gap-2 max-sm:flex-col-reverse">
-          <AlertDialogCancel className="h-11 rounded-xl max-sm:w-full">Cancel</AlertDialogCancel>
+          <AlertDialogCancel className="h-11 rounded-xl max-sm:w-full">{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
             disabled={blocked || busy}
             variant={destructive ? "destructive" : "default"}

@@ -37,6 +37,10 @@ import {
   pdfResumeFileValidator,
 } from "@/lib/pdf-dropzone";
 import { PracticeLockedGate } from "@/components/upsell/PracticeLockedGate";
+import { PracticeLimitNotice } from "@/components/b2b/student/PracticeLimitNotice";
+import { usePracticeGuard } from "@/components/b2b/student/usePracticeGuard";
+import { PracticeRoundPicker } from "@/components/b2b/student/PracticeRoundPicker";
+import { allRoundOffered, interviewSetupView } from "@/components/b2b/student/practiceDisplay";
 import { clearMockFocusLines, readMockFocusLines, type MockFocusLine } from "@/lib/mockFocusLines";
 import { useUpsellState } from "@/components/upsell/useUpsellState";
 import { JobRoleSelect } from "@/components/career/JobRoleSelect";
@@ -67,9 +71,7 @@ import {
 import { trimJobDescriptionForSend } from "@/lib/job-description-limits";
 import { voiceApi } from "@/lib/voiceApi";
 import { useInterviewCategoriesQuery } from "@/hooks/queries/useInterviewCategoriesQuery";
-import { InterviewCategoryPicker } from "@/components/dashboard-2026/InterviewCategoryPicker";
 import {
-  allRoundAvailable,
   interviewCategoryEmblem,
   visibleInterviewCategories,
   type InterviewCategory,
@@ -338,8 +340,13 @@ export default function NewInterviewPage() {
   const category = categories.find((c) => c.id === categoryId) ?? null;
   // Set once the ?category= round (if any) has been applied.
   const [categoryResolved, setCategoryResolved] = useState(false);
-  // All-in-one interview switched off: pick a round before the form.
-  const needsRound = categoriesFetched && categoryResolved && !category && !allRoundAvailable(categoryCatalog);
+  // Institute workspace: the self-practice allowance for the chosen round (null when it can start).
+  const practiceGuard = usePracticeGuard(category?.id ?? "all_round");
+  // All-in-one interview off (for the platform, or not in the institute's plan): pick a round before the form.
+  const allRound = allRoundOffered(categoryCatalog, practiceGuard.data);
+  const setupView = interviewSetupView({ ready: categoryResolved && practiceGuard.loaded, roundChosen: Boolean(category), allRound });
+  const needsRound = setupView === "pick-round";
+  const practiceNotice = needsRound ? null : practiceGuard.notice;
   const {
     canUse,
     showTrialUpsell,
@@ -650,6 +657,8 @@ export default function NewInterviewPage() {
       return;
     }
 
+    if (practiceNotice) return;
+
     const limitResult = await paymentApi.checkInterviewLimit("aiMockInterview");
     if (!limitResult.allowed) {
       setLimitCheck(limitResult);
@@ -691,10 +700,11 @@ export default function NewInterviewPage() {
       clearPendingJobCapture();
       jobCaptureRef.current = null;
       setJobCapture(null);
-      await invalidate(["interviews", "entitlements", "interviewSetup"]);
+      await Promise.all([invalidate(["interviews", "entitlements", "interviewSetup"]), practiceGuard.refreshAllowance()]);
       router.push(`/interview/${response.data.interviewId}/realtime`);
     } catch (error: any) {
       console.error("Error creating interview:", error);
+      if (practiceGuard.handleRefusal(error)) return;
       const errorMessage =
         error.response?.data?.message ||
         "Failed to create interview. Please try again.";
@@ -749,6 +759,7 @@ export default function NewInterviewPage() {
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px] xl:items-stretch">
       <div className={cn(resumeBuilderCard, "relative flex flex-col")}>
         <form onSubmit={handleSubmit} className="flex flex-1 flex-col p-5 sm:p-7">
+          {practiceNotice ? <PracticeLimitNotice className="mb-5" notice={practiceNotice} timeZone={practiceGuard.timeZone} /> : null}
           {jobCapture && currentStep === 1 ? (
             <JobCaptureBanner
               capture={jobCapture}
@@ -872,7 +883,7 @@ export default function NewInterviewPage() {
             <div className="space-y-6">
               {/* A category round has a fixed length: show the round instead of a length picker. */}
               {category ? (
-                <RoundBanner category={category} onChange={allRoundAvailable(categoryCatalog) ? undefined : changeRound} />
+                <RoundBanner category={category} onChange={allRound ? undefined : changeRound} />
               ) : (
               <div>
                 <p className="mb-2.5 text-xs font-medium text-muted-foreground">Session length</p>
@@ -1056,7 +1067,7 @@ export default function NewInterviewPage() {
                 <ArrowLeft className="mr-2 h-4 w-4" />
                 Back
               </Button>
-            ) : category && !allRoundAvailable(categoryCatalog) ? (
+            ) : category && !allRound ? (
               <Button
                 type="button"
                 variant="outline"
@@ -1074,7 +1085,7 @@ export default function NewInterviewPage() {
             <Button
               type="submit"
               className={cn(resumeBuilderPrimaryButton, "w-full sm:ml-auto sm:w-auto")}
-              disabled={loading || (limitCheck && !limitCheck.allowed)}
+              disabled={loading || (limitCheck && !limitCheck.allowed) || Boolean(practiceNotice)}
             >
               {loading ? (
                 <>
@@ -1124,18 +1135,23 @@ export default function NewInterviewPage() {
   );
 
   // With the all-in-one interview off, the round comes first; the form follows the pick.
-  const setupBody = !categoryResolved ? (
+  const setupBody = setupView === "loading" ? (
     <div className={cn(resumeBuilderCard, "flex min-h-[240px] items-center justify-center")}>
       <Loader2 className="h-6 w-6 animate-spin text-primary" aria-label="Loading interview rounds" />
     </div>
   ) : needsRound ? (
-    categories.length ? (
-      <InterviewCategoryPicker hideHeading onPick={pickRound} />
-    ) : (
-      <div className={cn(resumeBuilderCard, "p-5 text-[14px] text-muted-foreground sm:p-7")}>
-        No interview rounds are available right now. Please check back soon.
-      </div>
-    )
+    <PracticeRoundPicker
+      categories={categories}
+      practice={practiceGuard.data}
+      onPick={pickRound}
+      fallback={practiceGuard.notice ? (
+        <PracticeLimitNotice notice={practiceGuard.notice} timeZone={practiceGuard.timeZone} />
+      ) : (
+        <div className={cn(resumeBuilderCard, "p-5 text-[14px] text-muted-foreground sm:p-7")}>
+          No interview rounds are available right now. Please check back soon.
+        </div>
+      )}
+    />
   ) : (
     interviewForm
   );
