@@ -67,7 +67,13 @@ export function deriveAvailableRoles(
     roles.push("super_admin");
     if (profile.institutionId) roles.push("institution_admin");
   }
-  if (profile?.accessRole === "institution_admin")
+  // Every institute staff role (placement head, coordinator, faculty) works in the institute
+  // workspace; what each can see inside it is decided by its permissions.
+  if (
+    profile?.accessRole === "institution_admin" ||
+    profile?.accessRole === "institution_interview_manager" ||
+    profile?.accessRole === "institution_moderator"
+  )
     roles.push("institution_admin");
   if (profile?.peer?.interviewerStatus === "approved")
     roles.push("interviewer");

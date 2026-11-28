@@ -1,3 +1,5 @@
+import { INSTITUTE_NAV_ITEMS } from "@/lib/institute-nav";
+import { canAccessInstituteNav, type InstituteNavSegment } from "@/lib/institute-access";
 import type { LucideIcon } from "lucide-react";
 import {
   LayoutDashboard,
@@ -219,67 +221,31 @@ export function getDashboardNavItems(
   institutionId: string | null,
   activeRole?: ActiveRole | null,
 ): DashboardNavItem[] {
+  const isStaff =
+    accessRole === "institution_admin" ||
+    accessRole === "institution_interview_manager" ||
+    accessRole === "institution_moderator";
   const isInstitutionAdmin =
-    activeRole === "institution_admin" ||
-    (!activeRole && accessRole === "institution_admin");
+    activeRole === "institution_admin" || (!activeRole && isStaff);
 
   if (isInstitutionAdmin && institutionId) {
+    // One institute menu (src/lib/institute-nav.ts), filtered by what this role may open.
     const base = `/dashboard/institute/${institutionId}`;
+    const items: DashboardNavItem[] = INSTITUTE_NAV_ITEMS.filter((item) =>
+      canAccessInstituteNav(accessRole, (item.segment || "overview") as InstituteNavSegment),
+    ).map((item) => ({
+      title: item.title,
+      href: item.segment ? `${base}/${item.segment}` : base,
+      icon: item.icon,
+      accent: item.accent,
+    }));
     return [
-      {
-        title: "Overview",
-        href: base,
-        icon: LayoutDashboard,
-        accent: accent.purple,
-      },
-      {
-        title: "Candidates",
-        href: `${base}/candidates`,
-        icon: Users,
-        accent: accent.blue,
-      },
-      {
-        title: "Batches",
-        href: `${base}/batches`,
-        icon: Layers,
-        accent: accent.emerald,
-      },
-      {
-        title: "Schedules",
-        href: `${base}/schedules`,
-        icon: CalendarClock,
-        accent: accent.cyan,
-      },
-      {
-        title: "Analytics",
-        href: `${base}/analytics`,
-        icon: BarChart2,
-        accent: accent.amber,
-      },
-      {
-        title: "Institution",
-        href: `${base}/settings`,
-        icon: Settings,
-        accent: accent.indigo,
-      },
-      {
-        title: "Plans & Payments",
-        href: `${base}/billing`,
-        icon: Receipt,
-        accent: accent.orange,
-      },
+      ...items,
       {
         title: "Your Profile",
         href: "/dashboard/profile",
         icon: User,
         accent: accent.slate,
-      },
-      {
-        title: "AI Connectors",
-        href: "/dashboard/profile/connectors",
-        icon: Plug,
-        accent: accent.violet,
-        featureKey: "api_connector",
       },
     ];
   }

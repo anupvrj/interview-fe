@@ -68,11 +68,11 @@ export const INSTITUTE_NAV_ITEMS: InstituteNavItem[] = [
   },
   {
     segment: "candidates",
-    title: "Candidates",
+    title: "Students",
     icon: Users,
     accent: accent.emerald,
     description:
-      "Invite learners, assign plans, schedule interviews, and review identity.",
+      "Invite students, see their progress, and manage access.",
     group: "Institution",
   },
   {
@@ -101,7 +101,7 @@ export const INSTITUTE_NAV_ITEMS: InstituteNavItem[] = [
   },
   {
     segment: "settings",
-    title: "Institution settings",
+    title: "Settings",
     icon: Settings,
     accent: accent.amber,
     description: "Profile, team roles, and organization details.",
@@ -109,7 +109,7 @@ export const INSTITUTE_NAV_ITEMS: InstituteNavItem[] = [
   },
   {
     segment: "billing",
-    title: "Plans & payments",
+    title: "Plan & usage",
     icon: Receipt,
     accent: accent.emerald,
     description: "Seat quotas, plan usage, and payment history.",

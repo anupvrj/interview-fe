@@ -273,7 +273,13 @@ apiClient.interceptors.response.use(
 );
 
 // API Types
-export type AccessRole = "super_admin" | "institution_admin" | "user";
+/** Stored platform role. The three institution_* values are institute staff (head, coordinator, faculty). */
+export type AccessRole =
+  | "super_admin"
+  | "institution_admin"
+  | "institution_interview_manager"
+  | "institution_moderator"
+  | "user";
 
 export interface User {
   _id: string;

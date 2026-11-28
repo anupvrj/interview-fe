@@ -1,151 +1,107 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, usePathname } from "next/navigation";
-import {
-  ArrowLeft,
-  Building2,
-  LayoutDashboard,
-  Users,
-  CalendarClock,
-  Settings,
-  Receipt,
-  Layers,
-  BarChart2,
-  Loader2,
-} from "lucide-react";
+import { useParams, useRouter } from "next/navigation";
+import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { userApi, adminApi } from "@/lib/api";
+import { canAccessInstituteShell } from "@/lib/institute-access";
+import { dash2026Scope } from "@/components/dashboard-2026/ui";
+import { ErrorState, Skeleton } from "@/components/b2b";
 import { cn } from "@/lib/utils";
-import {
-  canAccessInstituteNav,
-  canAccessInstituteShell,
-  type InstituteNavSegment,
-} from "@/lib/institute-access";
 
-const nav = (base: string) =>
-  [
-    { segment: "overview" as const, href: base, label: "Overview", icon: LayoutDashboard },
-    { segment: "candidates" as const, href: `${base}/candidates`, label: "Candidates", icon: Users },
-    { segment: "batches" as const, href: `${base}/batches`, label: "Batches", icon: Layers },
-    { segment: "schedules" as const, href: `${base}/schedules`, label: "Schedules", icon: CalendarClock },
-    { segment: "analytics" as const, href: `${base}/analytics`, label: "Analytics", icon: BarChart2 },
-    { segment: "settings" as const, href: `${base}/settings`, label: "Institution", icon: Settings },
-    { segment: "billing" as const, href: `${base}/billing`, label: "Plans & payments", icon: Receipt },
-  ] as const;
+type ShellState =
+  | { kind: "loading" }
+  | { kind: "ready"; name: string; superAdmin: boolean }
+  | { kind: "error"; message: string };
 
-export default function InstituteDashboardLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+/**
+ * B2B shell for every institute page. Navigation lives in the main app sidebar (built from
+ * src/lib/institute-nav.ts and filtered by role), so this layout only:
+ * - checks the viewer may open this institute (staff of this institute, or InterviewTrix admin);
+ * - shows a slim bar when an InterviewTrix admin is viewing an institute;
+ * - shows a skeleton while loading and a retry on failure (never a redirect loop).
+ * The server checks access on every API call; this is only the page-level guard.
+ */
+export default function InstituteLayout({ children }: { children: React.ReactNode }) {
   const params = useParams();
-  const pathname = usePathname();
+  const router = useRouter();
   const institutionId = params.institutionId as string;
-  const base = `/dashboard/institute/${institutionId}`;
+  const [state, setState] = useState<ShellState>({ kind: "loading" });
 
-  const [ready, setReady] = useState(false);
-  const [title, setTitle] = useState("");
-  const [accessRole, setAccessRole] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    setState({ kind: "loading" });
+    let profile: Awaited<ReturnType<typeof userApi.getMyProfile>>;
+    try {
+      profile = await userApi.getMyProfile();
+    } catch {
+      setState({ kind: "error", message: "We couldn't check your access. Please try again." });
+      return;
+    }
+    const role = profile.accessRole || "user";
+    const superAdmin = role === "super_admin";
+    const ownInstitute = profile.institutionId ? String(profile.institutionId) === institutionId : false;
+    if (!canAccessInstituteShell(role) || (!superAdmin && !ownInstitute)) {
+      router.replace("/dashboard");
+      return;
+    }
+    let name = "Your institute";
+    try {
+      const dash = await adminApi.getInstitutionDashboard(institutionId);
+      name = String((dash.institution as { name?: string } | undefined)?.name || name);
+    } catch {
+      // The name is only a label; pages show their own errors if the institute can't load.
+    }
+    setState({ kind: "ready", name, superAdmin });
+  }, [institutionId, router]);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const p = await userApi.getMyProfile();
-        if (cancelled) return;
-        setAccessRole(p.accessRole || "user");
-        if (canAccessInstituteShell(p.accessRole)) {
-          if (p.accessRole !== "super_admin") {
-            const mine = p.institutionId ? String(p.institutionId) : "";
-            if (mine !== institutionId) {
-              globalThis.location.replace("/dashboard");
-              return;
-            }
-          }
-        } else {
-          globalThis.location.replace("/dashboard");
-          return;
-        }
+    void load();
+  }, [load]);
 
-        const dash = await adminApi.getInstitutionDashboard(institutionId);
-        if (!cancelled) {
-          setTitle(String((dash.institution as { name?: string }).name || "Institution"));
-        }
-      } catch {
-        if (!cancelled) globalThis.location.replace("/dashboard");
-      } finally {
-        if (!cancelled) setReady(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [institutionId]);
-
-  if (!ready) {
+  if (state.kind === "loading") {
     return (
-      <div className="flex min-h-[320px] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className={cn(dash2026Scope, "mx-auto w-full max-w-7xl space-y-5")} aria-busy="true" aria-label="Loading institute">
+        <Skeleton className="h-[220px] w-full rounded-[22px]" />
+        <div className="grid gap-4 md:grid-cols-2">
+          <Skeleton className="h-[180px] rounded-[18px]" />
+          <Skeleton className="h-[180px] rounded-[18px]" />
+        </div>
       </div>
     );
   }
 
-  /** Institution staff use the main app sidebar only; avoid duplicate nav. */
-  if (accessRole && canAccessInstituteShell(accessRole) && accessRole !== "super_admin") {
+  if (state.kind === "error") {
     return (
-      <div className="min-w-0 w-full max-w-7xl mx-auto space-y-6">{children}</div>
+      <div className={cn(dash2026Scope, "mx-auto w-full max-w-3xl rounded-[18px] border border-border bg-card")}>
+        <ErrorState message={state.message} onRetry={() => void load()} />
+      </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-6 lg:flex-row lg:gap-8">
-      <aside className="w-full shrink-0 rounded-xl border border-border bg-card p-4 shadow-sm lg:w-56">
-        {accessRole === "super_admin" && (
-          <Link
-            href="/super-admin"
-            className="mb-4 flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Super Admin
-          </Link>
-        )}
-        <div className="mb-4 flex items-start gap-2 border-b border-border pb-4">
-          <Building2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-          <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Institution
-            </p>
-            <p className="font-semibold leading-tight text-foreground">{title || "…"}</p>
-          </div>
+    <div className="min-w-0">
+      {state.superAdmin ? (
+        <div
+          className={cn(
+            dash2026Scope,
+            "mx-auto mb-4 flex w-full max-w-7xl flex-col gap-2 rounded-[14px] border border-primary/30 bg-primary/5 px-4 py-2.5 text-[13px] sm:flex-row sm:items-center sm:justify-between",
+          )}
+        >
+          <span className="flex min-w-0 items-center gap-2 text-foreground">
+            <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden />
+            <span className="truncate">
+              Viewing <span className="font-semibold">{state.name}</span> as InterviewTrix admin
+            </span>
+          </span>
+          <span className="flex shrink-0 items-center gap-3">
+            <Link href="/super-admin/institutions" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+              <ArrowLeft className="size-3.5" aria-hidden /> All institutes
+            </Link>
+          </span>
         </div>
-        <nav className="flex flex-row flex-wrap gap-1 lg:flex-col">
-          {nav(base)
-            .filter((item) => canAccessInstituteNav(accessRole, item.segment))
-            .map((item) => {
-            const active =
-              item.href === base
-                ? pathname === base
-                : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-                  active
-                    ? "bg-primary/15 text-primary"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                )}
-              >
-                <item.icon className="h-4 w-4 shrink-0" />
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-      </aside>
-      <div className="min-w-0 flex-1">{children}</div>
+      ) : null}
+      <div className="min-w-0">{children}</div>
     </div>
   );
 }
