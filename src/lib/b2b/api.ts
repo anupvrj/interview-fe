@@ -30,6 +30,8 @@ export const PRODUCT_LABELS: Record<ProductKey, string> = {
   ix_report: "iX Report",
 };
 
+import type { StudentMenuKey } from "./studentMenu";
+
 export const PORTAL_TABS = ["overview", "students", "batches", "schedules", "analytics", "reports", "settings"] as const;
 export type PortalTab = (typeof PORTAL_TABS)[number];
 export const PORTAL_TAB_LABELS: Record<PortalTab, string> = {
@@ -60,6 +62,8 @@ export interface InstitutionContract {
   interviewTypes: Record<InterviewTypeKey, InterviewTypePolicy>;
   selfPracticeAllowed: boolean;
   portalTabs: Record<PortalTab, boolean>;
+  /** Personal-account items students see in the institute workspace (default off). */
+  studentMenu: Record<StudentMenuKey, boolean>;
   maxScheduledPerMonth: number | null;
   startsAt?: string | null;
   endsAt?: string | null;
@@ -102,6 +106,7 @@ export type EffectivePolicy = {
   maxScheduledPerMonth: number | null;
   products: Record<ProductKey, boolean>;
   portalTabs: Record<PortalTab, boolean>;
+  studentMenu: Record<StudentMenuKey, boolean>;
   selfPractice: boolean;
   interviewTypes: Record<InterviewTypeKey, { key: InterviewTypeKey; enabled: boolean; selfPractice: { allowed: boolean; window: UsageWindow; limit: number | null } }>;
   resume: { enabled: boolean; unlimited: boolean; limit: number | null; features: Record<ResumeFeatureKey, boolean> };

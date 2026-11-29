@@ -17,8 +17,9 @@ import {
   type ResumeMode,
   type UsageWindow,
 } from "@/lib/b2b/api";
+import { STUDENT_MENU_KEYS, STUDENT_MENU_LABELS } from "@/lib/b2b/studentMenu";
 
-export type ContractSection = "capacity" | "products" | "interviews" | "resumes" | "portal" | "period";
+export type ContractSection = "capacity" | "products" | "studentMenu" | "interviews" | "resumes" | "portal" | "period";
 
 const numOrNull = (v: string): number | null => (v.trim() === "" ? null : Math.max(0, Math.floor(Number(v))));
 
@@ -31,7 +32,7 @@ export function ContractEditor({
   value,
   onChange,
   catalogue,
-  sections = ["capacity", "products", "interviews", "resumes", "portal", "period"],
+  sections = ["capacity", "products", "studentMenu", "interviews", "resumes", "portal", "period"],
   errors = {},
 }: {
   value: InstitutionContract;
@@ -247,6 +248,25 @@ export function ContractEditor({
         </FormSection>
       ) : null}
 
+      {show("studentMenu") ? (
+        <FormSection
+          title="Personal-account items for students"
+          description="Extras from the personal account. Off by default: most institutes don't want students to see them in the institute workspace. Students who also have a personal account still have them there."
+          columns={1}
+        >
+          <div className="grid gap-x-6 rounded-xl border border-border px-4 sm:grid-cols-2">
+            {STUDENT_MENU_KEYS.map((k) => (
+              <ToggleRow
+                key={k}
+                label={STUDENT_MENU_LABELS[k]}
+                checked={value.studentMenu?.[k] === true}
+                onChange={(on) => set({ studentMenu: { ...value.studentMenu, [k]: on } })}
+              />
+            ))}
+          </div>
+        </FormSection>
+      ) : null}
+
       {show("portal") ? (
         <FormSection title="Portal pages for the institute" description="Which pages the institute's staff see. Overview and Settings are always on." columns={1}>
           <div className="grid gap-x-6 rounded-xl border border-border px-4 sm:grid-cols-2">
@@ -289,6 +309,10 @@ export function contractSummary(c: InstitutionContract, catalogue: InterviewType
     { label: "Seats", value: String(c.seats) },
     { label: "Active batches", value: c.maxActiveBatches == null ? "No limit" : String(c.maxActiveBatches) },
     { label: "Products", value: PRODUCT_KEYS.filter((k) => c.products[k]).map((k) => PRODUCT_LABELS[k]).join(", ") || "None" },
+    {
+      label: "Personal-account items",
+      value: STUDENT_MENU_KEYS.filter((k) => c.studentMenu?.[k]).map((k) => STUDENT_MENU_LABELS[k]).join(", ") || "All hidden",
+    },
     { label: "Interview types", value: types.join(", ") || "None" },
     { label: "Practice", value: practice || "—" },
     { label: "Resumes", value: c.resume.mode === "off" ? "Off" : c.resume.mode === "unlimited" ? "Unlimited" : `${c.resume.limit} per student` },

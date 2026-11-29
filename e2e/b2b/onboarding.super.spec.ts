@@ -46,6 +46,12 @@ test("onboard an institute with a reviewed contract", async ({ page }) => {
   // Step 2: seats and batch limit
   await page.getByLabel(/Student seats/).fill("75");
   await page.getByLabel(/Active batches allowed/).fill("4");
+  // Personal-account items for students start off; switch the affiliate programme on.
+  await expect(page.getByText("Personal-account items for students")).toBeVisible();
+  for (const name of [/Peer interviews/, /Become an interviewer/, /Become a recruiter/]) {
+    await expect(page.getByRole("switch", { name })).toHaveAttribute("aria-checked", "false");
+  }
+  await page.getByRole("switch", { name: /Affiliate programme/ }).click();
   await page.getByRole("button", { name: /^Next/ }).click();
   // Step 3: switch salary negotiation off; 3 technical screening practices a week
   await page.getByRole("switch", { name: /Salary negotiation.* allowed/i }).click();
@@ -62,6 +68,7 @@ test("onboard an institute with a reviewed contract", async ({ page }) => {
   await expect(page.getByText("75").first()).toBeVisible();
   await expect(page.getByText(/4 per student/)).toBeVisible();
   await expect(page.getByText(/Technical screening.*3 per week/i)).toBeVisible();
+  await expect(page.getByText("Affiliate programme", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Create institute" }).click();
   await page.waitForURL(/\/super-admin\/institutions\/[a-f0-9]{24}/, { timeout: 30_000 });
   institutionId = page.url().split("/").pop()!.split("?")[0];
@@ -76,6 +83,7 @@ test("onboard an institute with a reviewed contract", async ({ page }) => {
   expect(c.interviewTypes.salary_negotiation.enabled).toBe(false);
   expect(c.interviewTypes.technical_screening.selfPractice).toEqual({ window: "week", limit: 3 });
   expect(c.resume).toEqual({ mode: "limit", limit: 4 });
+  expect(c.studentMenu).toEqual({ peer_interviews: false, become_interviewer: false, affiliate: true, become_recruiter: false });
 });
 
 test("edit the contract, then move through go-live, suspend and reactivate", async ({ page }) => {
@@ -87,6 +95,9 @@ test("edit the contract, then move through go-live, suspend and reactivate", asy
   await expect(page.getByText("Contract saved.").first()).toBeVisible();
   await page.reload();
   await expect(page.getByLabel(/Student seats/)).toHaveValue("90");
+  // The institute page has the same student-menu switches, kept as saved.
+  await expect(page.getByRole("switch", { name: /Affiliate programme/ })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("switch", { name: /Peer interviews/ })).toHaveAttribute("aria-checked", "false");
 
   await page.getByRole("tab", { name: "Overview" }).click();
   await page.getByRole("button", { name: "Go live" }).click();

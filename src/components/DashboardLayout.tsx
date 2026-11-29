@@ -35,6 +35,7 @@ import { SubscriptionPendingBanner } from "@/components/SubscriptionPendingBanne
 import { TrialUpsellDialog, type TrialUpsellVariant } from "@/components/upsell/TrialUpsellDialog";
 import { useUpsellState } from "@/components/upsell/useUpsellState";
 import { useEntitlements } from "@/hooks/useEntitlements";
+import { studentMenuAllows } from "@/lib/b2b/studentMenu";
 import { usePlatformFeatures } from "@/hooks/usePlatformFeatures";
 import { FeatureRouteGuard } from "@/components/features/FeatureRouteGuard";
 import { LiveChip } from "@/components/LiveChip";
@@ -229,8 +230,14 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [trialPromoVariant, setTrialPromoVariant] =
     useState<TrialUpsellVariant>("dashboard_promo");
   const [skipDelayedTrialPromo, setSkipDelayedTrialPromo] = useState(false);
-  const { canUse, canUsePlatformFeature, refresh: refreshEntitlements } =
-    useEntitlements();
+  const {
+    data: entitlementsData,
+    canUse,
+    canUsePlatformFeature,
+    refresh: refreshEntitlements,
+  } = useEntitlements();
+  // Institute workspace (students): personal-account items the institute hasn't switched on.
+  const studentMenu = entitlementsData?.workspace?.studentMenu ?? null;
   const { isNavHrefVisible, matchPath, byKey } = usePlatformFeatures();
   const {
     shouldShowTrialPromo,
@@ -371,6 +378,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
     if (!isPathAllowedForRole(activeRole, pathname, profile)) {
       router.replace(roleHome(activeRole, profile));
+      return;
+    }
+
+    if (!studentMenuAllows(studentMenu, pathname)) {
+      router.replace("/dashboard");
     }
   }, [
     roleReady,
@@ -380,6 +392,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     router,
     availableRoles,
     roleCtx,
+    studentMenu,
   ]);
 
   const menuItems = useMemo(() => {
@@ -422,6 +435,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       if (item.href === "/dashboard/identity-verification") {
         return isIdentitySurfaceEnabled(profile);
       }
+      if (!studentMenuAllows(studentMenu, item.href)) return false;
       if (
         profile?.institutionId &&
         profile.accessRole === "user" &&
@@ -468,6 +482,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     activeRole,
     profile,
     canUse,
+    studentMenu,
     canUsePlatformFeature,
     isNavHrefVisible,
     matchPath,

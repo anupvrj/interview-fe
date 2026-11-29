@@ -32,9 +32,9 @@ test("when the institute's plan allows none, the start page explains and the ser
     await settle(page);
     const p = (await api(page, "get", "/b2b/me/practice")).body.data as Practice;
     expect(p.types.find((t) => t.key === "technical_screening")).toMatchObject({ allowed: false });
-    // The institute's notice is shown. (Known gap, Phase 12: the personal-plan paywall still overlays it for
-    // institute students without a personal plan — entitlement must come from the institute contract.)
-    await expect(page.getByText("Self-practice is switched off").first()).toBeAttached({ timeout: 30_000 });
+    // The institute's notice is shown, and never the personal paywall.
+    await expect(page.getByText("Self-practice is switched off").first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("Unlock AI Interview Practice")).toHaveCount(0);
     // The server refuses too (no interview is created).
     const userId = await page.evaluate(() => (window as unknown as { Clerk: { user: { id: string } } }).Clerk.user.id);
     const res = await page.request.post(`${process.env.E2E_API_URL}/interviews?userId=${encodeURIComponent(userId)}`, {

@@ -39,6 +39,7 @@ function startingContract(catalogue: InterviewTypeCatalogItem[]): InstitutionCon
     interviewTypes,
     selfPracticeAllowed: true,
     portalTabs: { overview: true, students: true, batches: true, schedules: true, analytics: true, reports: true, settings: true },
+    studentMenu: { peer_interviews: false, become_interviewer: false, affiliate: false, become_recruiter: false },
     maxScheduledPerMonth: null,
     startsAt: null,
     endsAt: null,
@@ -184,7 +185,7 @@ export default function NewInstitutionPage() {
               </>
             ) : null}
 
-            {step === 1 ? <ContractEditor value={contract} onChange={setContract} catalogue={catalogue} sections={["capacity", "products"]} errors={errors} /> : null}
+            {step === 1 ? <ContractEditor value={contract} onChange={setContract} catalogue={catalogue} sections={["capacity", "products", "studentMenu"]} errors={errors} /> : null}
             {step === 2 ? <ContractEditor value={contract} onChange={setContract} catalogue={catalogue} sections={["interviews"]} errors={errors} /> : null}
             {step === 3 ? <ContractEditor value={contract} onChange={setContract} catalogue={catalogue} sections={["resumes", "portal", "period"]} errors={errors} /> : null}
 

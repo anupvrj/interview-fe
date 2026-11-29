@@ -1838,6 +1838,20 @@ export type ResolvedEntitlements = {
   hasActiveTrial: boolean;
   canPurchaseTrial: boolean;
   showTrialUpsell: boolean;
+  /**
+   * Set when the request runs in the institute workspace: the institute's contract decides access
+   * (students) and no trial or upgrade is offered (everyone). Null in personal context.
+   */
+  workspace?: InstituteWorkspace | null;
+};
+
+export type InstituteWorkspace = {
+  context: "institute";
+  role: "student" | "staff";
+  institution: { id: string; name: string };
+  products: { aiMockInterview: boolean; codingRound: boolean; systemDesign: boolean } | null;
+  /** Students only: personal-account menu items this institute shows (null for staff). */
+  studentMenu: Record<import("@/lib/b2b/studentMenu").StudentMenuKey, boolean> | null;
 };
 
 export const entitlementApi = {
