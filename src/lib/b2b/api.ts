@@ -413,6 +413,8 @@ export type ScheduleOptionsDto = {
   timezone: string;
   maxScheduledPerMonth: number | null;
   usedThisMonth: number;
+  /** Phase 8: active rubrics that can be picked (AI interview types only). */
+  rubrics?: { familyId: string; name: string; interviewTypes: RubricInterviewType[] }[];
 };
 
 export type AssignmentInput = {
@@ -433,6 +435,8 @@ export type AssignmentInput = {
   opensAt: string;
   closesAt: string;
   notes?: string | null;
+  /** Phase 8: scoring rubric (AI interview types only); null clears it. */
+  rubricFamilyId?: string | null;
 };
 
 export type AssignmentListItem = {
@@ -461,6 +465,8 @@ export type AssignmentDto = AssignmentListItem &
     cancelledAt: string | null;
     notes: string | null;
     createdBy: { clerkId: string; name: string | null };
+    /** Phase 8: version is the frozen one once published, null for a draft. */
+    rubric: { familyId: string; version: number | null; name: string } | null;
   };
 
 export type AssignmentListDto = {
@@ -539,3 +545,129 @@ export function practiceBlockFrom(err: unknown): { code: PracticeBlockReason; me
   if (code !== "SELF_PRACTICE_OFF" && code !== "TYPE_DISABLED" && code !== "SELF_PRACTICE_LIMIT") return null;
   return { code, message: data?.message ?? (err as Error).message ?? "Not available in your institute workspace", details: data?.details ?? null };
 }
+
+// ---------- Phase 8: rubrics (API-R), results and coverage (API-S) ----------
+// Contract: interview-core/docs/b2b/phase8/CONTRACT.md. Shapes mirror BE src/services/institution/assessmentTypes.ts.
+
+export const RUBRIC_LIMITS = { nameMax: 80, descriptionMax: 500, criterionLabelMax: 80, criterionDescriptionMax: 400, criteriaMin: 1, criteriaMax: 12, activePerInstitute: 50 } as const;
+export const RUBRIC_INTERVIEW_TYPES = ["general_screening", "technical_screening", "managerial", "salary_negotiation", "culture_fit_hr", "all_round"] as const;
+export type RubricInterviewType = (typeof RUBRIC_INTERVIEW_TYPES)[number];
+export const isRubricInterviewType = (t: unknown): t is RubricInterviewType => (RUBRIC_INTERVIEW_TYPES as readonly string[]).includes(String(t));
+
+export type RubricWeight = 1 | 2 | 3 | 4 | 5;
+export type RubricCriterion = { key: string; label: string; description: string; weight: RubricWeight };
+export type RubricCriterionInput = { key?: string; label: string; description: string; weight: RubricWeight };
+export type RubricStatus = "active" | "archived";
+export type RubricDto = {
+  familyId: string;
+  version: number;
+  name: string;
+  description: string;
+  interviewTypes: RubricInterviewType[];
+  criteria: RubricCriterion[];
+  status: RubricStatus;
+  usedBy: number;
+  createdAt: string;
+  updatedAt: string;
+};
+export type RubricDetailDto = RubricDto & { versions: { version: number; createdAt: string; updatedByName: string | null }[] };
+export type RubricInput = { name: string; description?: string; interviewTypes?: RubricInterviewType[]; criteria: RubricCriterionInput[] };
+
+export const COVERAGE_STATUSES = ["covered", "partial", "not_covered", "not_asked", "insufficient_evidence", "not_applicable"] as const;
+export type CoverageStatus = (typeof COVERAGE_STATUSES)[number];
+export const COVERAGE_LABELS: Record<CoverageStatus, string> = {
+  covered: "Covered",
+  partial: "Partly covered",
+  not_covered: "Not covered by student",
+  not_asked: "Not asked by interviewer",
+  insufficient_evidence: "Not enough evidence",
+  not_applicable: "Not applicable",
+};
+
+export type Evidence = { speaker: "candidate" | "interviewer"; quote: string; turnIndex: number };
+export type CriterionAssessment = { key: string; label: string; weight: RubricWeight; score: number | null; status: "scored" | "insufficient_evidence"; reason: string; evidence: Evidence[] };
+export type TopicCoverage = { name: string; weight: number; depth: "basic" | "intermediate" | "advanced"; status: CoverageStatus; note: string; evidence: Evidence[] };
+export type QuestionCoverage = { text: string; required: boolean; status: CoverageStatus; note: string; evidence: Evidence[] };
+export type InstitutionAssessment = {
+  version: 1;
+  status: "complete" | "failed";
+  error?: string;
+  generatedAt: string;
+  model: string;
+  rubric: { familyId: string; version: number; name: string } | null;
+  overall: number | null;
+  passingScore: number | null;
+  passed: boolean | null;
+  criteria: CriterionAssessment[];
+  topics: TopicCoverage[];
+  questions: QuestionCoverage[];
+  missed: { requiredNotAsked: number; notCovered: number; partial: number };
+};
+
+export type AssessmentRowStatus = "none" | "pending" | "complete" | "failed";
+export type AssignmentResultsDto = {
+  assignment: {
+    id: string;
+    title: string;
+    interviewType: InterviewTypeKey;
+    interviewTypeLabel: string;
+    rubric: { familyId: string; version: number; name: string; criteria: RubricCriterion[] } | null;
+    passingScore: number | null;
+    topics: { name: string; weight: number; depth: string }[];
+    questions: { text: string; required: boolean }[];
+  };
+  summary: {
+    recipients: number;
+    completed: number;
+    assessed: number;
+    averageOverall: number | null;
+    averageReportScore: number | null;
+    passRate: number | null;
+    criteria: { key: string; label: string; weight: number; average: number | null; scored: number }[];
+    questions: { text: string; required: boolean; counts: Record<CoverageStatus, number> }[];
+    topics: { name: string; counts: Record<CoverageStatus, number> }[];
+  };
+  rows: {
+    clerkId: string;
+    name: string;
+    email: string;
+    batchName: string | null;
+    displayStatus: ScheduleDisplayStatus;
+    interviewId: string | null;
+    completedAt: string | null;
+    reportScore: number | null;
+    overall: number | null;
+    passed: boolean | null;
+    assessmentStatus: AssessmentRowStatus;
+    missedCount: number;
+  }[];
+};
+export type StudentAssessmentDto = {
+  student: { clerkId: string; name: string; email: string };
+  interviewId: string | null;
+  reportId: string | null;
+  reportScore: number | null;
+  completedAt: string | null;
+  assessment: InstitutionAssessment | null;
+};
+
+export const rubricApi = {
+  list: (id: string, q: { status?: RubricStatus | "all"; interviewType?: InterviewTypeKey } = {}) =>
+    call<{ items: RubricDto[] }>(apiClient.get(`/institute/${id}/rubrics`, { params: clean(q) })),
+  get: (id: string, familyId: string) => call<RubricDetailDto>(apiClient.get(`/institute/${id}/rubrics/${familyId}`)),
+  create: (id: string, body: RubricInput) => call<RubricDto>(apiClient.post(`/institute/${id}/rubrics`, body)),
+  update: (id: string, familyId: string, body: RubricInput & { expectedVersion: number }) => call<RubricDto>(apiClient.put(`/institute/${id}/rubrics/${familyId}`, body)),
+  archive: (id: string, familyId: string) => call<RubricDto>(apiClient.post(`/institute/${id}/rubrics/${familyId}/archive`)),
+  restore: (id: string, familyId: string) => call<RubricDto>(apiClient.post(`/institute/${id}/rubrics/${familyId}/restore`)),
+};
+
+export const resultsApi = {
+  results: (id: string, assignmentId: string) => call<AssignmentResultsDto>(apiClient.get(`/institute/${id}/assignments/${assignmentId}/results`)),
+  student: (id: string, assignmentId: string, clerkId: string) =>
+    call<StudentAssessmentDto>(apiClient.get(`/institute/${id}/assignments/${assignmentId}/students/${clerkId}/assessment`)),
+  regenerate: (id: string, assignmentId: string, clerkId: string) =>
+    call<{ status: "complete" | "failed" }>(apiClient.post(`/institute/${id}/assignments/${assignmentId}/students/${clerkId}/assessment/regenerate`)),
+  exportResults: (id: string, assignmentId: string) => downloadCsv(`/institute/${id}/exports/assignments/${assignmentId}/results.csv`),
+  exportCoverage: (id: string, assignmentId: string) => downloadCsv(`/institute/${id}/exports/assignments/${assignmentId}/coverage.csv`),
+};
+

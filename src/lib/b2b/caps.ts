@@ -9,6 +9,8 @@ export type InstituteCaps = {
   manageBatches: boolean;
   manageStudents: boolean;
   manageSchedules: boolean;
+  /** Phase 8: create and edit scoring rubrics. */
+  manageRubrics: boolean;
   export: boolean;
 };
 
@@ -16,5 +18,5 @@ export function instituteCaps(profile: Pick<User, "accessRole"> | null | undefin
   const role = profile?.accessRole;
   const head = role === "institution_admin" || role === "super_admin";
   const manager = head || role === "institution_interview_manager";
-  return { manageSettings: head, manageBatches: manager, manageStudents: manager, manageSchedules: manager, export: manager };
+  return { manageSettings: head, manageBatches: manager, manageStudents: manager, manageSchedules: manager, manageRubrics: manager, export: manager };
 }

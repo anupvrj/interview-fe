@@ -98,6 +98,7 @@ const draft: AssignmentDto = {
   cancelledAt: null,
   notes: null,
   createdBy: { clerkId: "staff1", name: "Meera" },
+  rubric: null,
 };
 const preview = { recipients: [{ clerkId: "u1", name: "Asha", email: "asha@x.in", batchNames: ["CSE A"] }, { clerkId: "u2", name: "Ravi", email: "ravi@x.in", batchNames: ["CSE A"] }], skipped: [], count: 2 };
 

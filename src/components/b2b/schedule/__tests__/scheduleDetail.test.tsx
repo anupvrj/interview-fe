@@ -60,6 +60,7 @@ const published: AssignmentDto = {
   cancelledAt: null,
   notes: null,
   createdBy: { clerkId: "staff1", name: "Meera" },
+  rubric: null,
 };
 const students = {
   items: [{ scheduleId: "s1", clerkId: "u1", name: "Asha", email: "asha@x.in", batchName: "CSE A", displayStatus: "completed", startedAt: null, completedAt: null, interviewId: "sd-session-1", score: 72 }],
