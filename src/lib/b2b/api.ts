@@ -761,3 +761,156 @@ export const studentProfileApi = {
   get: (id: string, clerkId: string) => call<StudentProfileDto>(apiClient.get(`/institute/${id}/students/${clerkId}/profile`)),
   exportActivity: (id: string, clerkId: string) => downloadCsv(`/institute/${id}/exports/students/${clerkId}/activity.csv`),
 };
+
+// ---------- Phase 10: analytics, toppers, drill-down, super-admin usage ----------
+// Contract: interview-core/docs/b2b/phase10/CONTRACT.md. Shapes mirror BE services/institution/analyticsTypes.ts.
+
+export const SCORE_BUCKETS = ["0-39", "40-59", "60-74", "75-89", "90-100"] as const;
+export type ScoreBucketKey = (typeof SCORE_BUCKETS)[number];
+export const DRILL_METRICS = [
+  "active_students",
+  "activated_students",
+  "participating_students",
+  "scheduled",
+  "started",
+  "completed",
+  "missed",
+  "self_practice",
+  "resumes_created",
+  "score_bucket",
+] as const;
+export type DrillMetric = (typeof DRILL_METRICS)[number];
+export const ANALYTICS_DATASETS = ["summary", "trend", "by_type", "distribution", "batches", "departments", "toppers", "records"] as const;
+export type AnalyticsDataset = (typeof ANALYTICS_DATASETS)[number];
+export const TOPPER_MIN_COMPLETED = 2;
+
+export type AnalyticsFiltersInput = {
+  from?: string;
+  to?: string;
+  batchId?: string;
+  department?: string;
+  programme?: string;
+  graduationYear?: number;
+  studyYear?: number;
+  semester?: number;
+  interviewType?: InterviewTypeKey;
+  source?: "scheduled" | "practice";
+};
+export type AnalyticsFiltersApplied = AnalyticsFiltersInput & { from: string; to: string };
+
+export type AnalyticsNum = { value: number | null; drill?: { metric: DrillMetric; bucket?: ScoreBucketKey } };
+export type AnalyticsOverviewDto = {
+  generatedAt: string;
+  timezone: string;
+  filters: AnalyticsFiltersApplied;
+  granularity: "day" | "week";
+  adoption: {
+    students: number;
+    invited: AnalyticsNum;
+    activated: AnalyticsNum;
+    active: AnalyticsNum;
+    activationRate: number | null;
+    seats: { total: number; used: number; reserved: number; available: number };
+    activeBatches: { count: number; limit: number | null };
+  };
+  interviews: {
+    scheduled: AnalyticsNum;
+    started: AnalyticsNum;
+    completed: AnalyticsNum;
+    missed: AnalyticsNum;
+    selfPractice: AnalyticsNum;
+    participating: AnalyticsNum;
+    completionRate: number | null;
+    averageScore: number | null;
+    medianScore: number | null;
+    improvement: number | null;
+  };
+  resumes: { created: AnalyticsNum; atsChecked: number | null; averageAts: number | null };
+  trend: { period: string; started: number; completed: number; averageScore: number | null }[];
+  byType: { interviewType: InterviewTypeKey; label: string; started: number; completed: number; averageScore: number | null }[];
+  distribution: { bucket: ScoreBucketKey; count: number }[];
+  batches: { batchId: string; name: string; status: "active" | "archived"; students: number; participating: number; completed: number; completionRate: number | null; averageScore: number | null }[];
+  departments: { department: string; students: number; participating: number; completed: number; averageScore: number | null }[];
+};
+export type ToppersDto = {
+  generatedAt: string;
+  timezone: string;
+  filters: AnalyticsFiltersApplied;
+  period: "week" | "month";
+  start: string;
+  end: string;
+  ranked: { rank: number; clerkId: string; name: string; email: string; batchName: string | null; completed: number; average: number; best: number; lastCompletedAt: string }[];
+  notEnough: { clerkId: string; name: string; email: string; completed: number }[];
+};
+export type AnalyticsRecordsDto = {
+  generatedAt: string;
+  timezone: string;
+  filters: AnalyticsFiltersApplied;
+  metric: DrillMetric;
+  total: number;
+  page: number;
+  pageSize: number;
+  kind: "students" | "interviews" | "resumes" | "schedules";
+  rows: {
+    clerkId: string;
+    name: string;
+    email: string;
+    batchName: string | null;
+    interviewId?: string | null;
+    assignmentId?: string | null;
+    title?: string | null;
+    interviewType?: InterviewTypeKey | null;
+    source?: "scheduled" | "practice";
+    status?: string | null;
+    at?: string | null;
+    score?: number | null;
+    resumeId?: string | null;
+    resumeTitle?: string | null;
+  }[];
+};
+export type AnalyticsFilterOptionsDto = {
+  batches: { id: string; name: string; status: "active" | "archived" }[];
+  departments: string[];
+  programmes: string[];
+  graduationYears: number[];
+  studyYears: number[];
+  semesters: number[];
+  interviewTypes: { key: InterviewTypeKey; label: string }[];
+};
+export type PlatformUsageDto = {
+  generatedAt: string;
+  from: string;
+  to: string;
+  institutes: {
+    id: string;
+    name: string;
+    accountStatus: string;
+    seats: number;
+    studentsActive: number;
+    studentsTotal: number;
+    interviewsCompleted: number;
+    scheduledRecipients: number;
+    practiceCompleted: number;
+    resumesCreated: number;
+    averageScore: number | null;
+    lastActivityAt: string | null;
+  }[];
+};
+
+const analyticsParams = (f: AnalyticsFiltersInput & Record<string, string | number | undefined>) => clean(f as Query);
+
+export const analyticsApi = {
+  overview: (id: string, f: AnalyticsFiltersInput = {}) => call<AnalyticsOverviewDto>(apiClient.get(`/institute/${id}/analytics/overview`, { params: analyticsParams(f) })),
+  toppers: (id: string, f: AnalyticsFiltersInput & { period?: "week" | "month"; at?: string } = {}) =>
+    call<ToppersDto>(apiClient.get(`/institute/${id}/analytics/toppers`, { params: analyticsParams(f) })),
+  records: (id: string, f: AnalyticsFiltersInput & { metric: DrillMetric; bucket?: ScoreBucketKey; page?: number; pageSize?: number }) =>
+    call<AnalyticsRecordsDto>(apiClient.get(`/institute/${id}/analytics/records`, { params: analyticsParams(f) })),
+  filterOptions: (id: string) => call<AnalyticsFilterOptionsDto>(apiClient.get(`/institute/${id}/analytics/filter-options`)),
+  exportDataset: (id: string, dataset: AnalyticsDataset, f: AnalyticsFiltersInput & { period?: "week" | "month"; at?: string; metric?: DrillMetric; bucket?: ScoreBucketKey } = {}) =>
+    downloadCsv(`/institute/${id}/exports/analytics/${dataset}.csv`, analyticsParams(f)),
+};
+
+export const platformUsageApi = {
+  get: (q: { from?: string; to?: string } = {}) => call<PlatformUsageDto>(apiClient.get(`/admin/b2b/analytics/usage`, { params: clean(q) })),
+  export: (q: { from?: string; to?: string } = {}) => downloadCsv(`/admin/b2b/exports/usage.csv`, clean(q)),
+};
