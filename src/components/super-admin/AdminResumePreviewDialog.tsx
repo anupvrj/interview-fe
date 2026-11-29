@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import {
   Dialog,
@@ -8,28 +9,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ResumePreview } from "@/components/ResumePreview";
+import { resumeApi, type Resume, type ResumeTemplate } from "@/lib/api";
 
-type ResumePreview = {
-  title?: string;
-  templateId?: string;
-  profileSummary?: string;
-  content?: {
-    personalInfo?: { fullName?: string; email?: string; phone?: string };
-    experience?: Array<{
-      id?: string;
-      position?: string;
-      company?: string;
-      startDate?: string;
-      endDate?: string;
-    }>;
-    education?: Array<{
-      id?: string;
-      degree?: string;
-      institution?: string;
-    }>;
-  };
-};
-
+/**
+ * Staff / super-admin read-only view of a candidate's resume.
+ *
+ * Renders the candidate's actual designed resume (its template, layout and styling)
+ * via the shared {@link ResumePreview} — the same renderer the resume editor uses —
+ * rather than a hand-built text summary. `resume` is the lean document returned by
+ * `adminApi.getResumeForAdmin` (content, templateId, sectionOrder, layout). The
+ * template design is resolved client-side from its id.
+ */
 export function AdminResumePreviewDialog({
   open,
   loading,
@@ -38,77 +29,64 @@ export function AdminResumePreviewDialog({
 }: {
   open: boolean;
   loading: boolean;
-  resume: ResumePreview | null;
+  resume: (Resume & Record<string, unknown>) | null;
   onOpenChange: (open: boolean) => void;
 }) {
+  const templateId = resume?.templateId ?? null;
+  const [template, setTemplate] = useState<ResumeTemplate | null>(null);
+  const [templateLoading, setTemplateLoading] = useState(false);
+
+  useEffect(() => {
+    if (!templateId) {
+      setTemplate(null);
+      return;
+    }
+    let cancelled = false;
+    setTemplateLoading(true);
+    resumeApi
+      .getTemplates()
+      .then((list) => {
+        if (!cancelled) setTemplate(list.find((t) => t.id === templateId) ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setTemplate(null);
+      })
+      .finally(() => {
+        if (!cancelled) setTemplateLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [templateId]);
+
+  const showLoading = loading || (!!resume && templateLoading && !template);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] max-w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>{resume?.title ?? "Resume"}</DialogTitle>
-          <DialogDescription>
-            Read-only preview · Template {resume?.templateId ?? ""}
-          </DialogDescription>
+      <DialogContent className="flex h-[85vh] max-h-[85vh] w-[calc(100vw-2rem)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+        <DialogHeader className="border-b px-6 py-4">
+          <DialogTitle className="truncate">{resume?.title ?? "Resume"}</DialogTitle>
+          <DialogDescription>Read-only preview</DialogDescription>
         </DialogHeader>
-        {loading && (
-          <div className="flex justify-center py-8">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          </div>
-        )}
-        {resume && !loading && (
-          <div className="space-y-4 text-sm">
-            <div className="rounded-lg border bg-muted/20 p-3">
-              <p className="font-semibold text-foreground">
-                {resume.content?.personalInfo?.fullName ?? "—"}
-              </p>
-              <p className="break-words text-muted-foreground">
-                {resume.content?.personalInfo?.email ?? ""}{" "}
-                {resume.content?.personalInfo?.phone
-                  ? ` · ${resume.content.personalInfo.phone}`
-                  : ""}
-              </p>
+        <div className="min-h-0 flex-1">
+          {showLoading ? (
+            <div className="flex h-full items-center justify-center">
+              <Loader2 className="h-8 w-8 animate-spin text-primary" />
             </div>
-            {resume.profileSummary && (
-              <div>
-                <h5 className="mb-1 font-medium text-foreground">Summary</h5>
-                <p className="whitespace-pre-wrap text-foreground">
-                  {typeof resume.profileSummary === "string"
-                    ? resume.profileSummary.replace(/<[^>]+>/g, " ")
-                    : ""}
-                </p>
-              </div>
-            )}
-            {Array.isArray(resume.content?.experience) &&
-              resume.content.experience.length > 0 && (
-                <div>
-                  <h5 className="mb-1 font-medium text-foreground">Experience</h5>
-                  <ul className="list-inside list-disc space-y-1 text-foreground">
-                    {resume.content.experience.slice(0, 8).map((ex, index) => (
-                      <li key={ex.id || `${ex.company}-${index}`}>
-                        {ex.position} at {ex.company}{" "}
-                        {ex.startDate
-                          ? `(${ex.startDate}${ex.endDate ? ` – ${ex.endDate}` : ""})`
-                          : ""}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            {Array.isArray(resume.content?.education) &&
-              resume.content.education.length > 0 && (
-                <div>
-                  <h5 className="mb-1 font-medium text-foreground">Education</h5>
-                  <ul className="list-inside list-disc text-foreground">
-                    {resume.content.education.slice(0, 5).map((ed, index) => (
-                      <li key={ed.id || `${ed.institution}-${index}`}>
-                        {ed.degree} — {ed.institution}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-          </div>
-        )}
+          ) : resume && template ? (
+            <ResumePreview
+              resume={resume as Resume}
+              template={template}
+              sections={(resume.sectionOrder as never) ?? undefined}
+              layout={(resume.layout as never) ?? undefined}
+              compact
+            />
+          ) : resume ? (
+            <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
+              This resume&apos;s design could not be loaded.
+            </div>
+          ) : null}
+        </div>
       </DialogContent>
     </Dialog>
   );

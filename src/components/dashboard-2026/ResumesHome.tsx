@@ -377,7 +377,7 @@ export function ResumesHome() {
                 </Button>
               )}
             </motion.div>
-            {resumePolicy.policy && (
+            {resumePolicy.policy && (resumePolicy.policy.limit !== null || createBlock) && (
               <div className="mt-4 max-w-xl space-y-3">
                 <ResumeAllowance policy={resumePolicy.policy} />
                 {createBlock && <ResumeCreateBlockedNotice id={createNoticeId} block={createBlock} />}

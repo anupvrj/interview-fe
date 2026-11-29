@@ -33,9 +33,26 @@ import { isPathAllowedForRole, type ActiveRole } from "@/lib/roles";
 /** Label of the "Subscription" item in the institute workspace (same link; the page says who manages the plan). */
 export const INSTITUTE_PLAN_NAV_LABEL = "Institute plan";
 
-/** The "Subscription" item reads "Institute plan" in the institute workspace; everything else is unchanged. */
+/**
+ * @deprecated Students in the institute workspace no longer see the Subscription item at all
+ * (see {@link withoutInstitutePlanForStudent}). Retained for the managed-surfaces contract test.
+ * The "Subscription" item reads "Institute plan" in the institute workspace; everything else is unchanged.
+ */
 export function withInstitutePlanLabel<T extends { href: string; title: string }>(item: T, inInstituteWorkspace: boolean): T {
   return inInstituteWorkspace && item.href === "/dashboard/plan" ? { ...item, title: INSTITUTE_PLAN_NAV_LABEL } : item;
+}
+
+/**
+ * A student in the institute workspace has no personal subscription — the plan is the institute's —
+ * so drop the "Subscription" nav item entirely. The /dashboard/plan page itself still shows a
+ * managed message for direct visits. Personal users and staff keep their nav unchanged.
+ */
+export function withoutInstitutePlanForStudent(
+  items: DashboardNavItem[],
+  isWorkspaceStudent: boolean,
+): DashboardNavItem[] {
+  if (!isWorkspaceStudent) return items;
+  return items.filter((item) => item.href !== "/dashboard/plan");
 }
 
 export type DashboardNavAccent = {

@@ -203,4 +203,15 @@ describe("ResumeFeatureGate and ResumeAllowance", () => {
     const { container } = render(<ResumeAllowance policy={policy()} />);
     expect(container.textContent).toBe("2 of 3 resumes used · set by ABC College");
   });
+
+  it("allowance line is hidden when unlimited", () => {
+    const { container } = render(<ResumeAllowance policy={policy({ limit: null, used: 7 })} />);
+    expect(container.textContent).toBe("");
+    expect(container.querySelector('[data-testid="resume-allowance"]')).toBeNull();
+  });
+
+  it("allowance line still shows for a real numeric limit", () => {
+    const { container } = render(<ResumeAllowance policy={policy({ limit: 1, used: 0 })} />);
+    expect(container.textContent).toBe("0 of 1 resume used · set by ABC College");
+  });
 });

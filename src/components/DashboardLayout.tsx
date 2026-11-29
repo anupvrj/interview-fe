@@ -29,11 +29,12 @@ import {
   filterNavByActiveRole,
   filterNavByFeatures,
   getDashboardNavItems,
-  withInstitutePlanLabel,
+  withoutInstitutePlanForStudent,
   withPeerNavItems,
   withRecruiterNavItems,
   type DashboardNavItem,
 } from "@/lib/dashboard-nav";
+import { InstituteWorkspaceBadge } from "@/components/InstituteWorkspaceBadge";
 import { SubscriptionExpiredBanner } from "@/components/SubscriptionExpiredBanner";
 import { SubscriptionPendingBanner } from "@/components/SubscriptionPendingBanner";
 import { TrialUpsellDialog, type TrialUpsellVariant } from "@/components/upsell/TrialUpsellDialog";
@@ -53,6 +54,32 @@ import {
 
 interface DashboardLayoutProps {
   children: ReactNode;
+}
+
+/**
+ * Shimmer placeholder shown in place of the sidebar nav until the role/entitlements
+ * that decide which items appear have settled, so the menu doesn't flash the personal
+ * list and then swap. Rows match the real item height to avoid layout shift.
+ */
+function NavSkeleton({ showLabels }: { showLabels: boolean }) {
+  return (
+    <div className="flex flex-col gap-0.5" aria-hidden>
+      {Array.from({ length: 8 }).map((_, i) => (
+        <div
+          key={i}
+          className={cn(
+            "flex items-center gap-2 rounded-[0.625rem] px-2.5 py-2 lg:py-1.5",
+            showLabels ? "justify-start" : "justify-center px-2",
+          )}
+        >
+          <span className="h-8 w-8 shrink-0 animate-pulse rounded-lg bg-muted/60" />
+          {showLabels ? (
+            <span className="h-3.5 flex-1 animate-pulse rounded bg-muted/60" />
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** Pages that take over the whole screen (no app sidebar / top bar). */
@@ -241,14 +268,22 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [skipDelayedTrialPromo, setSkipDelayedTrialPromo] = useState(false);
   const {
     data: entitlementsData,
+    loading: entitlementsLoading,
     canUse,
     canUsePlatformFeature,
     refresh: refreshEntitlements,
   } = useEntitlements();
   // Institute workspace (students): personal-account items the institute hasn't switched on.
-  const studentMenu = entitlementsData?.workspace?.studentMenu ?? null;
-  const inInstituteWorkspace = Boolean(entitlementsData?.workspace);
-  const { isNavHrefVisible, matchPath, byKey } = usePlatformFeatures();
+  const workspace = entitlementsData?.workspace ?? null;
+  const studentMenu = workspace?.studentMenu ?? null;
+  const instituteName = workspace?.institution?.name ?? null;
+  const isWorkspaceStudent = workspace?.role === "student";
+  const {
+    isNavHrefVisible,
+    matchPath,
+    byKey,
+    isLoading: platformFeaturesLoading,
+  } = usePlatformFeatures();
   const {
     shouldShowTrialPromo,
     markTrialPromoShown,
@@ -460,9 +495,13 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       return true;
     });
 
-    return withInstitutePacks.map((navItem) => {
-      // Institute workspace: the plan is the institute's; the page says who manages it.
-      const item = withInstitutePlanLabel(navItem, inInstituteWorkspace);
+    // Institute workspace students have no personal subscription — drop the Subscription item.
+    const scoped = withoutInstitutePlanForStudent(
+      withInstitutePacks,
+      isWorkspaceStudent,
+    );
+
+    return scoped.map((item) => {
       if (item.href === "/dashboard/interviews") {
         return { ...item, locked: !canUse("aiMockInterview") };
       }
@@ -495,7 +534,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     profile,
     canUse,
     studentMenu,
-    inInstituteWorkspace,
+    isWorkspaceStudent,
     canUsePlatformFeature,
     isNavHrefVisible,
     matchPath,
@@ -546,6 +585,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     isInstitutionView && institutionId
       ? `/dashboard/institute/${institutionId}`
       : null;
+
+  // Hold the nav until the role, entitlements and feature visibility that decide which items
+  // appear have all settled — otherwise the sidebar flashes the personal menu then swaps.
+  const navReady =
+    roleReady && !entitlementsLoading && !platformFeaturesLoading;
 
   if (!isLoaded) {
     return (
@@ -690,7 +734,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       {/* Mobile header */}
       <header className="sticky top-0 z-50 border-b border-border/80 bg-header shadow-header lg:hidden">
         <div className="grid h-14 grid-cols-3 items-center px-3 sm:h-16">
-          <div className="justify-self-start">
+          <div className="flex min-w-0 items-center gap-2 justify-self-start">
             <Button
               ref={mobileToggleRef}
               variant="ghost"
@@ -707,6 +751,12 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                 <Menu className="h-5 w-5" aria-hidden />
               )}
             </Button>
+            {instituteName ? (
+              <InstituteWorkspaceBadge
+                name={instituteName}
+                className="max-w-[9rem]"
+              />
+            ) : null}
           </div>
           <Link
             href="/"
@@ -773,8 +823,16 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               </Link>
             </div>
 
-            <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-y-contain px-2.5 py-3 max-lg:pt-16">
-              {menuItems.map((item) => renderNavItem(item))}
+            <nav
+              aria-label="Main"
+              aria-busy={!navReady}
+              className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-y-contain px-2.5 py-3 max-lg:pt-16"
+            >
+              {navReady ? (
+                menuItems.map((item) => renderNavItem(item))
+              ) : (
+                <NavSkeleton showLabels={sidebarOpen || mobileMenuOpen} />
+              )}
             </nav>
 
             <div className="hidden shrink-0 border-t border-sidebar-border/80 p-4 lg:block">
@@ -834,6 +892,12 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                 >
                   <Menu className="h-5 w-5" aria-hidden />
                 </Button>
+                {instituteName ? (
+                  <InstituteWorkspaceBadge
+                    name={instituteName}
+                    className="max-w-[16rem]"
+                  />
+                ) : null}
               </div>
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <ContextSwitch />

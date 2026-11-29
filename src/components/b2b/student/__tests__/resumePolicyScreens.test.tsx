@@ -138,10 +138,13 @@ describe("Resume home — institute workspace", () => {
     expect(push).toHaveBeenCalledWith("/dashboard/resumes/new");
   });
 
-  it("unlimited", async () => {
+  it("unlimited: no allowance line (nothing to report)", async () => {
     getPolicy.mockResolvedValue(policy({ limit: null, used: 9, remaining: null }));
     await mount(<ResumesHome />);
-    expect(document.querySelector("[data-testid=resume-allowance]")!.textContent).toContain("Unlimited resumes");
+    expect(document.querySelector("[data-testid=resume-allowance]")).toBeNull();
+    expect(text()).not.toContain("Unlimited resumes");
+    // Create still works for an unlimited student.
+    expect(newResume().disabled).toBe(false);
   });
 
   it("at the limit: New resume is disabled and the reason is written next to it", async () => {

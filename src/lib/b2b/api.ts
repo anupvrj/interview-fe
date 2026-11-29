@@ -17,7 +17,7 @@ export const INTERVIEW_TYPE_KEYS = [
 ] as const;
 export type InterviewTypeKey = (typeof INTERVIEW_TYPE_KEYS)[number];
 
-export const PRODUCT_KEYS = ["resume_builder", "ai_interview", "coding_practice", "system_design", "job_tracker", "analytics", "ix_report"] as const;
+export const PRODUCT_KEYS = ["resume_builder", "ai_interview", "coding_practice", "system_design", "job_tracker", "analytics", "ix_report", "api_connector"] as const;
 export type ProductKey = (typeof PRODUCT_KEYS)[number];
 
 export const PRODUCT_LABELS: Record<ProductKey, string> = {
@@ -28,6 +28,7 @@ export const PRODUCT_LABELS: Record<ProductKey, string> = {
   job_tracker: "Job tracker",
   analytics: "Student analytics",
   ix_report: "iX Report",
+  api_connector: "AI connectors (ChatGPT/API)",
 };
 
 import type { StudentMenuKey } from "./studentMenu";

@@ -13,8 +13,12 @@ import {
   type ResumeRefusal,
 } from "./ResumePolicyGuard";
 
-/** "2 of 3 resumes used" (or "Unlimited resumes"), with who sets it. Institute workspace only. */
+/**
+ * "2 of 3 resumes used · set by X". Institute workspace only.
+ * Unlimited limits render nothing — there's no allowance to report.
+ */
 export function ResumeAllowance({ policy, className }: { policy: ResumePolicyDto; className?: string }) {
+  if (policy.limit === null) return null;
   return (
     <p className={cn("text-[13.5px] text-muted-foreground", className)} data-testid="resume-allowance">
       <span className="font-semibold text-foreground">{resumeAllowanceText(policy)}</span>

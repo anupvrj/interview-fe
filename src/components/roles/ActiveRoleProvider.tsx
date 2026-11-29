@@ -132,6 +132,10 @@ export function ActiveRoleProvider({ children }: Readonly<{ children: ReactNode 
     if (!profile || profile.onboardingCompleted || pathname.startsWith("/onboarding")) {
       return;
     }
+    // A temporary password must be changed first (the gate below sends them to /change-password);
+    // onboarding comes after, once mustChangePassword clears. Guards against a redirect tug-of-war
+    // for institute-provisioned students who onboard but still need a password change.
+    if (profile.mustChangePassword) return;
     // InterviewTrix admins and institute staff are given their role when their account is set
     // up; the candidate / interviewer / recruiter chooser isn't for them.
     if (

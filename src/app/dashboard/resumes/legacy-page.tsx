@@ -921,7 +921,7 @@ export default function LegacyResumesPage() {
               {extensionSyncNotice ? (
                 <p className="mt-2 text-sm text-[#7367F0]">{extensionSyncNotice}</p>
               ) : null}
-              {resumePolicy.policy ? (
+              {resumePolicy.policy && (resumePolicy.policy.limit !== null || createBlock) ? (
                 <div className="mt-3 space-y-3">
                   <ResumeAllowance policy={resumePolicy.policy} />
                   {createBlock ? <ResumeCreateBlockedNotice id={createNoticeId} block={createBlock} /> : null}

@@ -6,6 +6,7 @@ export const INSTITUTION_PRODUCT_KEYS = [
   "job_tracker",
   "analytics",
   "ix_report",
+  "api_connector",
 ] as const;
 
 export type InstitutionProductKey = (typeof INSTITUTION_PRODUCT_KEYS)[number];
@@ -18,6 +19,7 @@ export const INSTITUTION_PRODUCT_LABELS: Record<InstitutionProductKey, string> =
   job_tracker: "Job tracker",
   analytics: "Reports & analytics",
   ix_report: "iX Report",
+  api_connector: "AI connectors (ChatGPT/API)",
 };
 
 import type { IntegritySettings } from "@/lib/integrity/settings";
@@ -37,6 +39,8 @@ export function defaultInstitutionProducts(): Record<InstitutionProductKey, bool
     job_tracker: true,
     analytics: true,
     ix_report: true,
+    // Opt-in per institute (super admin grants it in the contract); off by default.
+    api_connector: false,
   };
 }
 
