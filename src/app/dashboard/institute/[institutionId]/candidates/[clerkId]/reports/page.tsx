@@ -49,6 +49,7 @@ export default function InstitutionCandidateReportsPage() {
   const institutionId = params.institutionId as string;
   const nameQ = searchParams.get("name") || "";
   const emailQ = searchParams.get("email") || "";
+  const resumeQ = searchParams.get("resume") || "";
 
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -70,6 +71,13 @@ export default function InstitutionCandidateReportsPage() {
       loadData();
     }
   }, [profile, clerkId, institutionId, router]);
+
+  // Opened from the student profile's "Open" on a resume: show that resume's preview.
+  useEffect(() => {
+    if (profile && canViewInstitutePage(profile, institutionId, "candidates") && resumeQ) {
+      openResumePreview(resumeQ);
+    }
+  }, [profile, institutionId, resumeQ]);
 
   const loadProfile = async () => {
     if (!user) return;
@@ -160,6 +168,9 @@ export default function InstitutionCandidateReportsPage() {
             <ArrowLeft className="h-4 w-4" />
             Candidates
           </Link>
+        </Button>
+        <Button variant="outline" size="sm" asChild>
+          <Link href={`/dashboard/institute/${institutionId}/candidates/${encodeURIComponent(clerkId)}`}>Back to profile</Link>
         </Button>
       </div>
 

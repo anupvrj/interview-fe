@@ -163,3 +163,31 @@ test("results fit a phone screen", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Results" })).toBeVisible({ timeout: 30_000 });
   await expectNoHorizontalScroll(page);
 });
+
+test("the student's profile shows their institute activity and exports it", async ({ page }) => {
+  await page.goto(`${base}/candidates`);
+  const students = (await api(page, "get", `/institute/${INSTITUTE_A}/students?q=b2b-student-a1`)).body.data as { items: { clerkId: string }[] };
+  const clerkId = students.items[0].clerkId;
+  await page.goto(`${base}/candidates/${clerkId}`);
+  await settle(page);
+  await expect(page.getByText(A1).first()).toBeVisible({ timeout: 30_000 });
+  const profile = (await api(page, "get", `/institute/${INSTITUTE_A}/students/${clerkId}/profile`)).body.data as {
+    interviews: { title: string; status: string; kind: string }[];
+    summary: { scheduledCompleted: number };
+  };
+  expect(profile.interviews.find((i) => i.title === `E2E-T Rubric round ${T}`)).toMatchObject({ kind: "scheduled", status: "completed" });
+  expect(profile.summary.scheduledCompleted).toBeGreaterThanOrEqual(1);
+  await page.getByRole("tab", { name: /Interviews/ }).click();
+  await expect(page.getByText(`E2E-T Rubric round ${T}`).filter({ visible: true }).first()).toBeVisible();
+  await expectNoHorizontalScroll(page);
+
+  const { token } = await session(page);
+  const csv = await page.request.get(`${API_URL}/institute/${INSTITUTE_A}/exports/students/${clerkId}/activity.csv`, { headers: { Authorization: `Bearer ${token}` } });
+  expect(csv.status()).toBe(200);
+  expect(await csv.text()).toContain(`E2E-T Rubric round ${T}`);
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.reload();
+  await expect(page.getByText(A1).first()).toBeVisible({ timeout: 30_000 });
+  await expectNoHorizontalScroll(page);
+});

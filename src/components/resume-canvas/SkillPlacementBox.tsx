@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, EyeOff, Loader2, MapPin, Plus, RefreshCw } from "lucide-react";
+import { resumeRefusalFrom } from "@/components/b2b/student/ResumePolicyGuard";
 import { resumeApi, type SkillPlacement, type SkillPlacementEntry } from "@/lib/api";
 import type { SuggestionAt } from "@/lib/suggestionApply";
 import { cn } from "@/lib/utils";
@@ -94,8 +95,8 @@ export function SkillPlacementBox({ skills, api }: { skills: string[]; api: Skil
         const byName = new Map([...(fresh ? [] : st.placements), ...known, ...placements].map((p) => [p.skill.toLowerCase(), p]));
         return { loading: false, placements: shown.map((s) => byName.get(s.toLowerCase())).filter((p): p is SkillPlacement => !!p) };
       });
-    } catch {
-      setState((st) => ({ ...st, loading: false, error: "Couldn't work out where these fit right now. Try again." }));
+    } catch (e) {
+      setState((st) => ({ ...st, loading: false, error: resumeRefusalFrom(e)?.message ?? "Couldn't work out where these fit right now. Try again." }));
     } finally {
       asking.current = false;
     }

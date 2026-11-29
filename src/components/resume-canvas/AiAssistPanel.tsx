@@ -4,6 +4,7 @@ import { track } from "@/lib/analytics/productEvents";
 import { useEffect, useState } from "react";
 import { Loader2, MessageCircleQuestion, Sparkles, Target, Wand2 } from "lucide-react";
 import { resumeApi } from "@/lib/api";
+import { resumeRefusalFrom } from "@/components/b2b/student/ResumePolicyGuard";
 import type { SuggestionAt } from "@/lib/suggestionApply";
 import { spliceSelection, type AiSelection } from "@/lib/aiSelection";
 import { SuggestionPicker } from "./SuggestionPicker";
@@ -114,8 +115,8 @@ export function AiAssistPanel({
       });
       setSuggestions(out);
       if (out.length === 0) setError("No better wording found — try adding a little more detail first.");
-    } catch {
-      setError("Couldn't get suggestions right now. Try again in a moment.");
+    } catch (e) {
+      setError(resumeRefusalFrom(e)?.message ?? "Couldn't get suggestions right now. Try again in a moment.");
     } finally {
       setLoading(false);
     }
@@ -130,8 +131,8 @@ export function AiAssistPanel({
       const out = await resumeApi.aiDefend({ text: currentText, role: target.role, company: target.company, targetRole });
       setDefend(out);
       if (!out.length) setError("No questions for this line — add a little more detail first.");
-    } catch {
-      setError("Couldn't get questions right now. Try again in a moment.");
+    } catch (e) {
+      setError(resumeRefusalFrom(e)?.message ?? "Couldn't get questions right now. Try again in a moment.");
     } finally {
       setDefendLoading(false);
     }

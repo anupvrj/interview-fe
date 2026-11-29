@@ -91,3 +91,54 @@ test("when InterviewTrix switches peer interviews on, students see it", async ({
     expect(restored.status).toBe(200);
   }
 });
+
+// ---------- Phase 9: institute resume rules (this file edits institute A's plan) ----------
+
+type ResumePolicy = { context: string; enabled: boolean; limit: number | null; used: number; remaining: number | null; features: { aiWriter: boolean; atsCheck: boolean; coverLetter: boolean } };
+
+test("the institute's resume limit and features apply in the workspace", async ({ page, browser }) => {
+  const sup = await browser.newContext({ storageState: "e2e/.auth/b2b-super.json" });
+  const sp = await sup.newPage();
+  await sp.goto("/super-admin/institutions");
+  const setPlan = (body: Record<string, unknown>) => api(sp, "put", `/admin/b2b/institutions/${INSTITUTE_A}/contract`, body);
+  const created: string[] = [];
+  try {
+    await page.goto("/dashboard/resumes");
+    await settle(page);
+    const before = (await api(page, "get", "/b2b/me/resume-policy")).body.data as ResumePolicy;
+    expect(before.context).toBe("institute");
+    // Room for exactly one more resume, and no cover letters.
+    expect((await setPlan({ resume: { mode: "limit", limit: before.used + 1 }, resumeFeatures: { aiWriter: true, atsCheck: true, coverLetter: false } })).status).toBe(200);
+
+    const policy = (await api(page, "get", "/b2b/me/resume-policy")).body.data as ResumePolicy;
+    expect(policy).toMatchObject({ enabled: true, limit: before.used + 1, remaining: 1, features: { coverLetter: false } });
+
+    const userId = await page.evaluate(() => (window as unknown as { Clerk: { user: { id: string } } }).Clerk.user.id);
+    // A standard template (only disabled templates are refused).
+    const templateId = "classic";
+    const make = (n: number) => api(page, "post", `/users/${userId}/resumes`, { title: `E2E-T Resume ${n}`, templateId, content: {} });
+
+    const first = await make(1);
+    expect(first.status, JSON.stringify(first.body)).toBeLessThan(300);
+    created.push((first.body.data as { resumeId?: string; _id?: string }).resumeId ?? (first.body.data as { _id: string })._id);
+    const second = await make(2);
+    expect(second.status).toBe(403);
+    expect(second.body.code).toBe("RESUME_LIMIT");
+
+    const cover = await api(page, "post", "/resumes/ai-cover-letter", { resumeId: created[0] });
+    expect(cover.status).toBe(403);
+    expect(cover.body.code).toBe("RESUME_FEATURE_OFF");
+
+    // The resume page says so plainly, with no upgrade prompt.
+    await page.reload();
+    await expect(page.getByText(new RegExp(`${before.used + 1} of ${before.used + 1} resumes? used`, "i")).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("button", { name: "New resume" }).first()).toBeDisabled();
+    await expect(page.getByText(/Your institute allows \d+ resumes? per student/).first()).toBeVisible();
+    await expect(page.getByText(/upgrade|start free trial/i)).toHaveCount(0);
+  } finally {
+    for (const id of created) await api(page, "delete", `/resumes/${id}`);
+    const restored = await setPlan({ resume: { mode: "unlimited" }, resumeFeatures: { aiWriter: true, atsCheck: true, coverLetter: true } });
+    await sup.close();
+    expect(restored.status).toBe(200);
+  }
+});

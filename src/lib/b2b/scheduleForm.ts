@@ -3,7 +3,7 @@
  * that mirror the Phase 7 contract (the server always re-checks), and date-time handling in the
  * institute's timezone. No React, no network.
  */
-import { isRubricInterviewType, type AssignmentDto, type AssignmentInput, type InterviewTypeKey, type RubricInterviewType, type ScheduleOptionsDto, type ScheduleQuestion, type ScheduleTopic } from "./api";
+import { isRubricInterviewType, type AssignmentDto, type AssignmentInput, type BatchDto, type InterviewTypeKey, type RubricInterviewType, type ScheduleOptionsDto, type ScheduleQuestion, type ScheduleTopic } from "./api";
 
 // ---------- limits (CONTRACT.md §2.1) ----------
 
@@ -155,6 +155,15 @@ export function emptyForm(now: Date, timeZone: string): ScheduleFormState {
     notes: "",
     rubricFamilyId: "",
   };
+}
+
+/**
+ * A new form with one batch already chosen (from "Schedule interview for this batch", `?batch=`).
+ * Only a batch in `batches` (the institute's active ones) is picked; anything else leaves the form as it is.
+ */
+export function withPreselectedBatch(state: ScheduleFormState, batchId: string | null | undefined, batches: Pick<BatchDto, "id">[]): ScheduleFormState {
+  if (!batchId || state.batchIds.length || !batches.some((b) => b.id === batchId)) return state;
+  return { ...state, batchIds: [batchId] };
 }
 
 export function formFromAssignment(a: AssignmentDto, timeZone: string): ScheduleFormState {

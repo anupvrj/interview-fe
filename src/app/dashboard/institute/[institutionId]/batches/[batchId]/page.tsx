@@ -97,7 +97,7 @@ export default function BatchDetailPage() {
       header: "Student",
       cell: (s) => (
         <div className="min-w-0">
-          <Link href={`${base}/candidates/${encodeURIComponent(s.clerkId)}/reports`} className="font-semibold text-foreground hover:text-primary hover:underline">
+          <Link href={`${base}/candidates/${encodeURIComponent(s.clerkId)}`} className="font-semibold text-foreground hover:text-primary hover:underline">
             {s.name || s.email}
           </Link>
           <p className="truncate text-[12.5px] text-muted-foreground">{s.email}</p>
@@ -137,7 +137,7 @@ export default function BatchDetailPage() {
             <Button asChild variant="outline">
               <Link href={`${base}/batches/${batchId}/rounds`}>
                 <CalendarClock className="mr-2 size-4" aria-hidden />
-                Interview rounds
+                Interviews
               </Link>
             </Button>
             {caps.export ? <ExportButton label="Export students" run={() => rosterApi.exportBatchRoster(institutionId, batchId)} /> : null}

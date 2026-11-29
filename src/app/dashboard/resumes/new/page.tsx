@@ -100,6 +100,7 @@ import {
   pdfResumeFileValidator,
 } from "@/lib/pdf-dropzone";
 import type { FileRejection } from "react-dropzone";
+import { resumeRefusalFrom, useResumePolicyGuard, type ResumeRefusal } from "@/components/b2b/student/ResumePolicyGuard";
 
 const categoryLabels = {
   simple: "Popular",
@@ -233,6 +234,21 @@ export default function NewResumePage() {
 
   // At the plan's resume limit: say so before they spend minutes on the steps, not at the end.
   const [limitReached, setLimitReached] = useState<string | null>(null);
+  // Institute workspace: the institute's rules replace the plan limit, and nothing offers an upgrade.
+  const resumePolicy = useResumePolicyGuard();
+  // Institute plan without the AI writer: only a plain import (no LinkedIn/AI chat, no enhance, no job tailoring).
+  const aiOff = resumePolicy.featureOff.aiWriter;
+  // Judged once, when the page opens (like the plan check above): the resume made here must not
+  // bring the dialog up on the way to the editor.
+  const [instituteStop, setInstituteStop] = useState<ResumeRefusal | null | undefined>(undefined);
+  useEffect(() => {
+    if (instituteStop === undefined && resumePolicy.policy) setInstituteStop(resumePolicy.createBlock);
+  }, [instituteStop, resumePolicy.policy, resumePolicy.createBlock]);
+  const limitDialog = resumePolicy.institute
+    ? instituteStop ? { title: instituteStop.title, text: instituteStop.message } : null
+    : limitReached !== null
+      ? { title: "Resume limit reached", text: limitReached }
+      : null;
   useEffect(() => {
     if (!isLoaded || !user) return;
     let cancelled = false;
@@ -537,6 +553,10 @@ export default function NewResumePage() {
 
   const handlePdfContinue = () => {
     if (!resumeText) return;
+    if (aiOff) {
+      proceedFromPdfWithEnhance(false);
+      return;
+    }
     setEnhanceChoiceOpen(true);
   };
 
@@ -574,12 +594,12 @@ export default function NewResumePage() {
     void handleBuildResume(undefined, undefined);
   };
 
-  // Hackathon: no job-description step — build as soon as the import is ready.
+  // Hackathon (and an institute plan without the AI writer): no job-description step — build as soon as the import is ready.
   useEffect(() => {
-    if (!quickHackathon || step !== "jobDescription" || !pendingImport || creating || createError) return;
+    if (!(quickHackathon || aiOff) || step !== "jobDescription" || !pendingImport || creating || createError) return;
     handleSkipJobDescription();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quickHackathon, step, pendingImport, creating, createError]);
+  }, [quickHackathon, aiOff, step, pendingImport, creating, createError]);
 
   /** Make the resume from a finished build (also used when a reloaded page picks a build up). */
   const finishBuiltResume = async ({
@@ -729,7 +749,10 @@ export default function NewResumePage() {
         (error?.response?.data?.message || error?.message || "")
           .toLowerCase()
           .includes("resume limit");
-      if (isLimitError) {
+      const refusal = resumeRefusalFrom(error);
+      if (refusal) {
+        setCreateError(refusal.message);
+      } else if (isLimitError) {
         setShowLimitModal(true);
       } else {
         setCreateError(
@@ -900,7 +923,10 @@ export default function NewResumePage() {
         (error?.response?.data?.message || error?.message || "")
           .toLowerCase()
           .includes("resume limit");
-      if (isLimitError) {
+      const refusal = resumeRefusalFrom(error);
+      if (refusal) {
+        setCreateError(refusal.message);
+      } else if (isLimitError) {
         setShowLimitModal(true);
       } else {
         setCreateError(
@@ -956,8 +982,12 @@ export default function NewResumePage() {
             : importSource === "pdf"
               ? quickHackathon
                 ? "Any old resume PDF works — we’ll pull your details into a fresh design."
-                : "Upload a PDF to auto-fill sections, then optionally tailor to a target job."
-              : "Upload an old resume, import LinkedIn, or build it with AI. We fill the sections in for you.",
+                : aiOff
+                  ? "Upload a PDF to auto-fill sections."
+                  : "Upload a PDF to auto-fill sections, then optionally tailor to a target job."
+              : aiOff
+                ? "Upload an old resume and we fill the sections in for you."
+                : "Upload an old resume, import LinkedIn, or build it with AI. We fill the sections in for you.",
     },
     jobDescription: {
       badge: "Target job",
@@ -1019,7 +1049,7 @@ export default function NewResumePage() {
       }}
       footer={
         <div className="space-y-6">
-          {!uploadedFile && !quickHackathon ? (
+          {!uploadedFile && !quickHackathon && !aiOff ? (
             <div>
               <div className="flex items-center gap-3 text-[12.5px] font-medium text-muted-foreground">
                 <span className="h-px flex-1 bg-border" />
@@ -1123,17 +1153,19 @@ export default function NewResumePage() {
 
   return (
     <div className={cn(dash2026Scope, resumeBuilderPage)}>
-      <Dialog open={limitReached !== null} onOpenChange={(open) => { if (!open) router.push("/dashboard/resumes"); }}>
+      <Dialog open={limitDialog !== null} onOpenChange={(open) => { if (!open) router.push("/dashboard/resumes"); }}>
         <DialogContent className="border border-primary/20 bg-card shadow-xl sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold text-foreground">Resume limit reached</DialogTitle>
-            <DialogDescription className="pt-1 text-left text-muted-foreground">{limitReached}</DialogDescription>
+            <DialogTitle className="text-xl font-bold text-foreground">{limitDialog?.title}</DialogTitle>
+            <DialogDescription className="pt-1 text-left text-muted-foreground">{limitDialog?.text}</DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex flex-col-reverse gap-2 pt-4 sm:flex-row">
             <Button variant="outline" onClick={() => router.push("/dashboard/resumes")}>Back to my resumes</Button>
-            <Button onClick={() => router.push("/dashboard/plan")}>
-              Upgrade plan <ArrowRight className="ml-2 h-4 w-4" />
-            </Button>
+            {!resumePolicy.institute && (
+              <Button onClick={() => router.push("/dashboard/plan")}>
+                Upgrade plan <ArrowRight className="ml-2 h-4 w-4" />
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1476,14 +1508,14 @@ export default function NewResumePage() {
       )}
 
       <ResumeEnhanceChoiceDialog
-        open={enhanceChoiceOpen}
+        open={enhanceChoiceOpen && !aiOff}
         onOpenChange={setEnhanceChoiceOpen}
         onSkip={() => proceedFromPdfWithEnhance(false)}
         onEnhance={() => proceedFromPdfWithEnhance(true)}
       />
 
       <ResumeBuilderChatModeModal
-        open={showChatModeModal}
+        open={showChatModeModal && !aiOff}
         onOpenChange={setShowChatModeModal}
         onSelect={(mode) => {
           setChatSubMode(mode);
@@ -1493,7 +1525,7 @@ export default function NewResumePage() {
         }}
       />
 
-      <Dialog open={showLimitModal} onOpenChange={setShowLimitModal}>
+      <Dialog open={showLimitModal && !resumePolicy.institute} onOpenChange={setShowLimitModal}>
         <DialogContent className={cn(appCard, "sm:max-w-md border-primary/20")}>
           <DialogHeader>
             <DialogTitle className="text-xl font-semibold text-foreground">

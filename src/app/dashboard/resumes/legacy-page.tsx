@@ -74,6 +74,8 @@ import {
 } from "@/lib/resume-review-reminder";
 import { useEntitlements } from "@/hooks/useEntitlements";
 import { AddToChromeButton } from "@/components/chrome-extension/AddToChromeButton";
+import { useResumePolicyGuard } from "@/components/b2b/student/ResumePolicyGuard";
+import { ResumeAllowance, ResumeCreateBlockedNotice } from "@/components/b2b/student/ResumePolicyNotice";
 
 const RESUME_ITEMS_PER_PAGE = 10;
 
@@ -108,6 +110,10 @@ export default function LegacyResumesPage() {
     "synced" | "connected"
   >("synced");
   const { canUse, data: entitlements } = useEntitlements();
+  // Institute workspace (students): the institute's rules instead of the personal plan, no upsell.
+  const resumePolicy = useResumePolicyGuard();
+  const createBlock = resumePolicy.createBlock;
+  const createNoticeId = "legacy-resume-create-blocked";
 
   // Resume Builder Animation States
   const [resumeText, setResumeText] = useState("");
@@ -236,7 +242,11 @@ export default function LegacyResumesPage() {
   }, []);
 
   const handleCreateResumeClick = async () => {
-    if (!user) return;
+    if (!user || createBlock) return;
+    if (resumePolicy.institute) {
+      router.push("/dashboard/resumes/new"); // the server re-checks the institute's limit
+      return;
+    }
     try {
       setCheckingLimit(true);
       const limitCheck = await resumeApi.checkResumeLimit();
@@ -282,7 +292,7 @@ export default function LegacyResumesPage() {
       await invalidate(["resumes"]);
     } catch (error) {
       console.error("Error duplicating resume:", error);
-      alert("Failed to duplicate resume. Please try again.");
+      if (!resumePolicy.handleRefusal(error)) alert("Failed to duplicate resume. Please try again.");
     } finally {
       setDuplicatingId(null);
     }
@@ -345,7 +355,7 @@ export default function LegacyResumesPage() {
   };
 
   const handleDownload = async (resumeId: string) => {
-    if (!canUse("resumeDownload")) {
+    if (!resumePolicy.institute && !canUse("resumeDownload")) {
       setTrialUpsellOpen(true);
       return;
     }
@@ -372,7 +382,8 @@ export default function LegacyResumesPage() {
       console.error("Error downloading PDF:", error);
 
       const gate = error.response?.data?.gate;
-      if (error.response?.status === 403 && gate) {
+      if (resumePolicy.handleRefusal(error)) return;
+      if (error.response?.status === 403 && gate && !resumePolicy.institute) {
         setTrialUpsellOpen(true);
         return;
       }
@@ -516,23 +527,26 @@ export default function LegacyResumesPage() {
               </div>
 
               <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 sm:gap-4 pt-2 px-2 sm:px-0">
-                <Link href="/dashboard/ats-checker" className="w-full sm:w-auto">
-                  <Button
-                    size="lg"
-                    variant="outline"
-                    className={cn(
-                      instituteSecondaryClass,
-                      "h-auto w-full px-5 py-4 text-sm font-semibold shadow-lg transition-all hover:shadow-xl sm:w-auto sm:px-6 sm:py-5 sm:text-base",
-                    )}
-                  >
-                    <TrendingUp className="mr-2 h-4 w-4" />
-                    Check ATS Score
-                  </Button>
-                </Link>
+                {!resumePolicy.featureOff.atsCheck && (
+                  <Link href="/dashboard/ats-checker" className="w-full sm:w-auto">
+                    <Button
+                      size="lg"
+                      variant="outline"
+                      className={cn(
+                        instituteSecondaryClass,
+                        "h-auto w-full px-5 py-4 text-sm font-semibold shadow-lg transition-all hover:shadow-xl sm:w-auto sm:px-6 sm:py-5 sm:text-base",
+                      )}
+                    >
+                      <TrendingUp className="mr-2 h-4 w-4" />
+                      Check ATS Score
+                    </Button>
+                  </Link>
+                )}
                 <Button
                   size="lg"
                   onClick={handleCreateResumeClick}
-                  disabled={checkingLimit}
+                  disabled={checkingLimit || Boolean(createBlock)}
+                  aria-describedby={createBlock ? createNoticeId : undefined}
                   className={cn(
                     institutePrimaryClass,
                     "h-auto w-full px-5 py-4 text-sm font-semibold shadow-lg transition-all hover:shadow-xl sm:w-auto sm:px-6 sm:py-5 sm:text-base",
@@ -907,12 +921,19 @@ export default function LegacyResumesPage() {
               {extensionSyncNotice ? (
                 <p className="mt-2 text-sm text-[#7367F0]">{extensionSyncNotice}</p>
               ) : null}
+              {resumePolicy.policy ? (
+                <div className="mt-3 space-y-3">
+                  <ResumeAllowance policy={resumePolicy.policy} />
+                  {createBlock ? <ResumeCreateBlockedNotice id={createNoticeId} block={createBlock} /> : null}
+                </div>
+              ) : null}
             </div>
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
               <AddToChromeButton variant="outline" size="sm" />
               <Button
                 onClick={handleCreateResumeClick}
-                disabled={checkingLimit}
+                disabled={checkingLimit || Boolean(createBlock)}
+                aria-describedby={createBlock ? createNoticeId : undefined}
                 className={institutePrimaryClass}
               >
                 {checkingLimit ? (
@@ -935,7 +956,7 @@ export default function LegacyResumesPage() {
             downloadingResumeId={downloadingId}
             onSendToChrome={handleSendToChrome}
             sendingToChromeResumeId={sendingToChromeId}
-            onDuplicate={handleDuplicate}
+            onDuplicate={createBlock ? undefined : handleDuplicate}
             onDelete={handleDeleteClick}
             duplicatingResumeId={duplicatingId}
             deletingResumeId={deletingId}
@@ -959,7 +980,7 @@ export default function LegacyResumesPage() {
       />
 
       {/* Resume limit reached – upgrade plan modal */}
-      <Dialog open={showLimitModal} onOpenChange={setShowLimitModal}>
+      <Dialog open={showLimitModal && !resumePolicy.institute} onOpenChange={setShowLimitModal}>
         <DialogContent className="border border-[#7367F0]/20 bg-card shadow-xl sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold text-foreground">
@@ -1016,7 +1037,7 @@ export default function LegacyResumesPage() {
       />
 
       <TrialUpsellDialog
-        open={trialUpsellOpen}
+        open={trialUpsellOpen && !resumePolicy.institute}
         onOpenChange={setTrialUpsellOpen}
         variant="resume_download"
         hasPurchasedTrial={

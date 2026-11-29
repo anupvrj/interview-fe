@@ -24,6 +24,7 @@ import {
   emptyForm,
   firstErrorStep,
   formFromAssignment,
+  withPreselectedBatch,
   formatInZone,
   quotaMonthLabel,
   quotaShortfall,
@@ -58,6 +59,7 @@ const parseStep = (raw: string | null): WizardStep => {
  */
 export function ScheduleWizard({ institutionId, assignment }: { institutionId: string; assignment?: AssignmentDto }) {
   const { options, error: optionsError, retry, refresh } = useScheduleOptions(institutionId);
+  const search = useSearchParams();
   const [batches, setBatches] = useState<BatchDto[] | null>(null);
   const [batchesError, setBatchesError] = useState<string | null>(null);
 
@@ -87,7 +89,9 @@ export function ScheduleWizard({ institutionId, assignment }: { institutionId: s
       </SectionCard>
     );
   }
-  if (!options) return <Skeleton className="h-[480px] w-full rounded-[18px]" />;
+  // A new interview opened from a batch (`?batch=`) waits for the batch list, so that batch starts ticked.
+  const waitForBatches = !assignment && !!search.get("batch") && !batches && !batchesError;
+  if (!options || waitForBatches) return <Skeleton className="h-[480px] w-full rounded-[18px]" />;
   return <WizardForm institutionId={institutionId} assignment={assignment} options={options} batches={batches} batchesError={batchesError} onRefreshOptions={refresh} />;
 }
 
@@ -108,7 +112,7 @@ function WizardForm({ institutionId, assignment, options, batches, batchesError,
   const zone = useMemo(() => zoneLabel(tz), [tz]);
   const base = `/dashboard/institute/${institutionId}/schedules`;
 
-  const [initial] = useState<ScheduleFormState>(() => (assignment ? formFromAssignment(assignment, tz) : emptyForm(new Date(), tz)));
+  const [initial] = useState<ScheduleFormState>(() => (assignment ? formFromAssignment(assignment, tz) : withPreselectedBatch(emptyForm(new Date(), tz), search.get("batch"), batches ?? [])));
   const [state, setState] = useState(initial);
   const [step, setStep] = useState<WizardStep>(() => parseStep(search.get("step")));
   const [errors, setErrors] = useState<FieldErrors>({});

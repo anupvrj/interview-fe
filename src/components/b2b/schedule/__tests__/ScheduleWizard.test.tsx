@@ -229,6 +229,39 @@ describe("ScheduleWizard", () => {
     expect(push).toHaveBeenCalledWith("/dashboard/institute/i1/schedules");
   });
 
+  it("starts a new interview with the batch from ?batch= ticked, and leaves without asking", async () => {
+    search.value = "batch=b1";
+    render(<ScheduleWizard institutionId="i1" />);
+    await flush();
+    type(titleInput(), "Week 1 screening");
+    click(radio("technical_screening"));
+    click(button("Next"));
+    const box = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).find((c) => c.closest("label")?.textContent?.includes("CSE A"));
+    expect(box?.checked).toBe(true);
+    api.create.mockResolvedValue({ id: "a1" } as AssignmentDto);
+    click(button("Save draft"));
+    await flush();
+    expect(api.create.mock.calls[0][1].audience).toEqual({ batchIds: ["b1"], clerkIds: [] });
+  });
+
+  it("ignores ?batch= for a batch that isn't active, and when editing a saved interview", async () => {
+    search.value = "batch=gone";
+    render(<ScheduleWizard institutionId="i1" />);
+    await flush();
+    type(titleInput(), "Week 1");
+    click(radio("technical_screening"));
+    click(button("Next"));
+    const boxes = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+    expect(boxes.some((c) => c.checked)).toBe(false);
+    // Leaving an untouched form with a preselected batch doesn't count as unsaved work.
+    cleanup();
+    search.value = "batch=b1";
+    render(<ScheduleWizard institutionId="i1" />);
+    await flush();
+    click(button("Back to schedules"));
+    expect(push).toHaveBeenCalledWith("/dashboard/institute/i1/schedules");
+  });
+
   it("reads every page of batches", async () => {
     api.batches
       .mockResolvedValueOnce({ items: Array.from({ length: 100 }, (_, i) => ({ id: `b${i}`, name: `Batch ${i}`, memberCount: 1, department: null })), total: 101, page: 1, pageSize: 100, summary: {} })

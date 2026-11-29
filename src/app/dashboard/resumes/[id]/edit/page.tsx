@@ -211,6 +211,7 @@ import {
   shouldShowReviewReminder,
 } from "@/lib/resume-review-reminder";
 import { useEntitlements } from "@/hooks/useEntitlements";
+import { useDashboardInvalidation } from "@/hooks/useDashboardInvalidation";
 import { applyAtsIssueFixToResume } from "@/lib/atsIssueApply";
 import { applySuggestion, lineContaining, textAtLocation, type SuggestionAt } from "@/lib/suggestionApply";
 import { moveSectionWithinColumn, organizeSectionColumns, sectionMoveBounds } from "@/lib/sectionLayout";
@@ -250,6 +251,8 @@ import { debugResumePagination } from "@/lib/debug-resume-pagination";
 import { useResumeEditorHistory } from "@/hooks/useResumeEditorHistory";
 import { useMobileResumeEditor } from "@/hooks/useMobileResumeEditor";
 import type { ResumeEditorLayout } from "@/lib/resume-editor-history";
+import { NOT_IN_PLAN, featureOffMessage, resumeRefusalFrom, useResumePolicyGuard, type ResumeFeature } from "@/components/b2b/student/ResumePolicyGuard";
+import { ResumeFeatureGate, ResumeFeatureOffNotice } from "@/components/b2b/student/ResumePolicyNotice";
 
 interface Section {
   id: string;
@@ -389,6 +392,11 @@ export default function EditResumePage() {
   const [trialUpsellOpen, setTrialUpsellOpen] = useState(false);
   const [syncDialogOpen, setSyncDialogOpen] = useState(false);
   const { canUse, data: entitlements } = useEntitlements();
+  // Institute workspace: the institute's AI features instead of the personal plan, never an upsell.
+  const resumePolicy = useResumePolicyGuard();
+  const aiOff = resumePolicy.featureOff.aiWriter;
+  const { invalidate } = useDashboardInvalidation();
+  const atsOff = resumePolicy.featureOff.atsCheck;
   const [hasChanges, setHasChanges] = useState(false);
   const [autoSaving, setAutoSaving] = useState(false);
   const [refreshingATS, setRefreshingATS] = useState(false);
@@ -2236,13 +2244,21 @@ export default function EditResumePage() {
   /** Tailor a copy for this job: the master resume stays as it is; the copy opens. */
   const handleTailorCopy = async (jobDescription: string) => {
     if (!resume) return;
+    const stop = resumePolicy.createBlock?.message ?? (aiOff ? featureOffMessage("aiWriter") : null);
+    if (stop) {
+      showCanvasNotice(stop);
+      return;
+    }
     setLastMatchedJd(jobDescription);
+    let copyId: string | null = null;
+    let tailored = false;
     try {
       setMatchingJob(true);
       await ensureResumePersisted();
       const matchInsights = isATSReportV3(resume.atsFeedback) ? insightsFromAtsReport(resume.atsFeedback) : undefined;
       const base = (resume.title?.trim() || "Resume").replace(/ — tailored( \d+)?$/, "");
       const copy = await resumeApi.duplicate(resumeId, `${base} — tailored`);
+      copyId = copy.resumeId;
       const result = await resumeApi.tailorToJobDescription(copy.resumeId, { jobDescription, matchInsights });
       await resumeApi.update(copy.resumeId, {
         content: result.content,
@@ -2252,6 +2268,7 @@ export default function EditResumePage() {
         pdfS3Key: "",
         ...(result.aiBuildMeta ? { aiBuildMeta: result.aiBuildMeta } : {}),
       });
+      tailored = true;
       try {
         await resumeApi.recalculateATS(copy.resumeId, { jobDescription });
       } catch {
@@ -2259,11 +2276,18 @@ export default function EditResumePage() {
       }
       track("resume_duplicated", { surface: "tailor_copy" });
       setMatchJobOpen(false);
+      await invalidate(["resumes"]);
       router.push(`/dashboard/resumes/${copy.resumeId}/edit`);
     } catch (error: any) {
+      // A copy that never got tailored isn't what they asked for (and counts against a limit).
+      if (copyId && !tailored) {
+        await resumeApi.delete(copyId).catch(() => undefined);
+        void invalidate(["resumes"]);
+      }
       const serverMessage = error?.response?.data?.message;
       console.error("Error tailoring a copy:", { status: error?.response?.status, serverMessage, error });
-      alert(serverMessage ? `Couldn't make the tailored copy: ${serverMessage}` : "Couldn't make the tailored copy. Please try again.");
+      const refusal = resumeRefusalFrom(error);
+      alert(refusal ? refusal.message : serverMessage ? `Couldn't make the tailored copy: ${serverMessage}` : "Couldn't make the tailored copy. Please try again.");
     } finally {
       setMatchingJob(false);
     }
@@ -2398,6 +2422,10 @@ export default function EditResumePage() {
   /** ✦ Section AI: the section (or one entry) being written/rewritten. */
   const [sectionAi, setSectionAi] = useState<SectionAiTarget | null>(null);
   const openSectionAi = (sectionId: string, entryIndex: number | null) => {
+    if (aiOff) {
+      showCanvasNotice(featureOffMessage("aiWriter"));
+      return;
+    }
     const current = resumeRef.current;
     const section = sections.find((s) => s.id === sectionId);
     if (!current || !section) return;
@@ -2479,6 +2507,10 @@ export default function EditResumePage() {
   const handleFixAllWithAi = async () => {
     const current = resumeRef.current;
     if (!current || !resumeId || fixingAll) return;
+    if (aiOff) {
+      showCanvasNotice(featureOffMessage("aiWriter"));
+      return;
+    }
     // Nothing real to improve yet: get the facts first.
     if (resumeIsThin) {
       setTellUsOpen(true);
@@ -2486,7 +2518,7 @@ export default function EditResumePage() {
     }
     // The one-click optimizer is a plan feature (same as "Improve with AI" on the ATS page).
     if (!canUse("oneClickResumeOptimizer")) {
-      setTrialUpsellOpen(true);
+      if (!resumePolicy.institute) setTrialUpsellOpen(true);
       return;
     }
     const before = { content: current.content, profileSummary: current.profileSummary, sectionOrder: current.sectionOrder };
@@ -2514,7 +2546,7 @@ export default function EditResumePage() {
       );
     } catch (error) {
       const res = (error as { response?: { status?: number; data?: { message?: string; upgradePlan?: string } } })?.response;
-      if (res?.status === 403 && res.data?.upgradePlan) {
+      if (res?.status === 403 && res.data?.upgradePlan && !resumePolicy.institute) {
         setTrialUpsellOpen(true);
         return;
       }
@@ -2528,6 +2560,10 @@ export default function EditResumePage() {
   const handleCheckATS = async () => {
     const current = resumeRef.current;
     if (!current || !resumeId) return;
+    if (atsOff) {
+      showCanvasNotice(featureOffMessage("atsCheck"));
+      return;
+    }
 
     try {
       setRefreshingATS(true);
@@ -2558,7 +2594,7 @@ export default function EditResumePage() {
       );
     } catch (error) {
       console.error("Error checking ATS score:", error);
-      alert("Failed to check ATS score. Please try again.");
+      alert(resumeRefusalFrom(error)?.message ?? "Failed to check ATS score. Please try again.");
     } finally {
       setRefreshingATS(false);
     }
@@ -2753,7 +2789,8 @@ export default function EditResumePage() {
 
   // After each save, bring the ATS report up to date without the AI: fixed findings drop
   // off and the score moves by the formula, so "Run check again" is only for a fresh AI read.
-  const hasAtsReport = !!resume?.atsFeedback && isATSReportV3(resume.atsFeedback);
+  // (Never in an institute workspace without the ATS check: the server would refuse it.)
+  const hasAtsReport = !atsOff && !!resume?.atsFeedback && isATSReportV3(resume.atsFeedback);
   useEffect(() => {
     if (!lastSaved || !resumeId || !hasAtsReport || refreshingATS) return;
     let cancelled = false;
@@ -2804,7 +2841,7 @@ export default function EditResumePage() {
   }, [resumeId, hasAtsReport, refreshingATS, livePlaceholders.length, reportPlaceholderCount]);
 
   const handleDownload = async () => {
-    if (!canUse("resumeDownload") && !suppressHackathonTrial) {
+    if (!canUse("resumeDownload") && !suppressHackathonTrial && !resumePolicy.institute) {
       setTrialUpsellOpen(true);
       return;
     }
@@ -2842,7 +2879,7 @@ export default function EditResumePage() {
       const err = error as {
         response?: { status?: number; data?: { gate?: string } };
       };
-      if (err.response?.status === 403 && !suppressHackathonTrial) {
+      if (err.response?.status === 403 && !suppressHackathonTrial && !resumePolicy.institute) {
         setTrialUpsellOpen(true);
         return;
       }
@@ -3563,13 +3600,13 @@ export default function EditResumePage() {
   // An AI-built resume opens with its score: run the check once, on first open.
   const autoAtsRanRef = useRef(false);
   useEffect(() => {
-    if (autoAtsRanRef.current || loading || !resume?.aiBuildMeta || resume.atsFeedback || refreshingATS) return;
+    if (autoAtsRanRef.current || atsOff || loading || !resume?.aiBuildMeta || resume.atsFeedback || refreshingATS) return;
     if (!layout || sections.length === 0) return;
     autoAtsRanRef.current = true;
     void handleCheckATS();
     // handleCheckATS is re-created each render; the latest one is what we want.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, resume?.aiBuildMeta, resume?.atsFeedback, refreshingATS, layout, sections.length]);
+  }, [atsOff, loading, resume?.aiBuildMeta, resume?.atsFeedback, refreshingATS, layout, sections.length]);
   // Fit an AI-built resume to its page budget with layout first (margins, then text size), once.
   const fitRanRef = useRef(false);
   useEffect(() => {
@@ -3796,7 +3833,7 @@ export default function EditResumePage() {
       if (panel === "fix") {
         finishMobileEdit();
         setViewMode("ats");
-        if (!resume?.atsFeedback && !refreshingATS) void handleCheckATS();
+        if (!resume?.atsFeedback && !refreshingATS && !atsOff) void handleCheckATS();
       } else if (panel === "details" && sectionId) {
         setViewMode("edit");
         startSectionEdit(sectionId);
@@ -3810,7 +3847,7 @@ export default function EditResumePage() {
     },
     // handleCheckATS is re-created each render; the latest one is what we want.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canvasPanel, closeCanvasPanel, finishMobileEdit, startLayoutEdit, startSectionEdit, resume?.atsFeedback, refreshingATS],
+    [canvasPanel, closeCanvasPanel, finishMobileEdit, startLayoutEdit, startSectionEdit, resume?.atsFeedback, refreshingATS, atsOff],
   );
 
   const commitCanvasField = useCallback(
@@ -4350,7 +4387,7 @@ export default function EditResumePage() {
           compact={isMobile}
           onShow={showSampleText}
           onRemove={() => void removeSamplesNow()}
-          onTellUs={() => setTellUsOpen(true)}
+          onTellUs={aiOff ? undefined : () => setTellUsOpen(true)}
         />
       ) : null}
       {canvasOn && whatsLeftItems.length > 0 && !(isMobile && canvasPanel) && !tryOnTemplate ? (
@@ -4573,7 +4610,9 @@ export default function EditResumePage() {
                 </div>
 
                 <div className="ml-auto flex shrink-0 items-center gap-0.5 self-center">
-                  {displayAtsScore === null ? (
+                  {atsOff ? (
+                    <span className="max-w-[12rem] text-[11px] leading-tight text-muted-foreground">ATS check: {NOT_IN_PLAN.toLowerCase()}</span>
+                  ) : displayAtsScore === null ? (
                     <Button
                       type="button"
                       variant="outline"
@@ -4661,7 +4700,9 @@ export default function EditResumePage() {
 
             {/* Middle Section: ATS Score — desktop toolbar */}
             <div className="hidden shrink-0 items-center justify-center md:flex">
-              {displayAtsScore === null ? (
+              {atsOff ? (
+                    <span className="max-w-[12rem] text-[11px] leading-tight text-muted-foreground">ATS check: {NOT_IN_PLAN.toLowerCase()}</span>
+                  ) : displayAtsScore === null ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -4747,28 +4788,30 @@ export default function EditResumePage() {
                 >
                   <Upload className="h-4 w-4" />
                 </IconTooltipButton>
-                <IconTooltipButton
-                  onClick={() => setMatchJobOpen(true)}
-                  variant="outline"
-                  label={
-                    matchingJob
-                      ? "Tailoring to job…"
-                      : "Match with job description"
-                  }
-                  disabled={
-                    refreshingATS ||
-                    autoSaving ||
-                    saving ||
-                    changingTemplate ||
-                    matchingJob
-                  }
-                >
-                  {matchingJob ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Target className="h-4 w-4" />
-                  )}
-                </IconTooltipButton>
+                {!aiOff && (
+                  <IconTooltipButton
+                    onClick={() => setMatchJobOpen(true)}
+                    variant="outline"
+                    label={
+                      matchingJob
+                        ? "Tailoring to job…"
+                        : "Match with job description"
+                    }
+                    disabled={
+                      refreshingATS ||
+                      autoSaving ||
+                      saving ||
+                      changingTemplate ||
+                      matchingJob
+                    }
+                  >
+                    {matchingJob ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Target className="h-4 w-4" />
+                    )}
+                  </IconTooltipButton>
+                )}
                 <IconTooltipButton
                   onClick={() => void handleSyncResumeWithChrome()}
                   variant="outline"
@@ -4892,7 +4935,7 @@ export default function EditResumePage() {
           canRedo={editorHistory.canRedo}
           onRedo={handleRedo}
           onImport={() => setImportResumeOpen(true)}
-          onMatchJobDescription={() => setMatchJobOpen(true)}
+          onMatchJobDescription={() => (aiOff ? showCanvasNotice(featureOffMessage("aiWriter")) : setMatchJobOpen(true))}
           matchingJob={matchingJob}
           onRearrange={() => setRearrangeSectionsOpen(true)}
           rearrangeDisabled={!layout || sections.length === 0}
@@ -4994,91 +5037,94 @@ export default function EditResumePage() {
           </div>
 
           {canvasOn && viewMode === "ats" && resume.atsFeedback ? (
-            <FixMistakesPanel
-              onReplayTour={isMobile ? undefined : () => guideRef.current?.startAtsTour()}
-              liveText={resumeRawText}
-              reportText={reportPageText.current.text}
-              livePlaceholders={livePlaceholderIssues}
-              onUndo={handleUndo}
-              onApplyRewrite={(item, text, previous) => {
-                const at = applySuggestionInEditor({
-                  original: previous?.text ?? (item.quote || item.issue.excerpt || ""),
-                  improved: text,
-                  at: previous?.at ?? null,
-                  // The 2nd card for a sentence that repeats (same bullet in two jobs) is about the 2nd copy.
-                  occurrence: Number(/#(\d+)(?:~next)?$/.exec(item.id)?.[1] ?? 1),
-                });
-                if (!at) showCanvasNotice("Couldn't find that line on your resume — it may have changed. Edit it on the page instead.");
-                else recordFixedLine(item.check, item.issue, text);
-                return at;
-              }}
-              onDone={setFindingAside}
-              lineOf={(quote) => (resumeRef.current ? lineContaining(resumeRef.current, quote) : null)}
-              roleOf={(quote) => (resumeRef.current ? roleForQuote(resumeRef.current.content, quote) : null)}
-              onAddRoleLine={(role, text) => {
-                const base = resumeRef.current;
-                if (!base) return false;
-                const next = addLine(base.content, role.section, role.index, text);
-                const list = (next as Record<string, unknown>)[role.section];
-                if (list === (base.content as Record<string, unknown>)[role.section]) return false;
-                updateContent({ [role.section]: list } as Partial<Resume["content"]>);
-                flashAppliedChange({ path: `${role.section}.${role.index}.description`, index: role.lines.length }, text);
-                showCanvasNotice(`Added a line under ${role.title}. Undo takes it out.`);
-                return true;
-              }}
-              onCheckAtsParse={checkAtsParse}
-              onAddSkill={addSkillFromJob}
-              hiddenGroups={hiddenFixGroups}
-              onHiddenGroupsChange={updateHiddenFixGroups}
-              report={atsReportV3}
-              score={displayAtsScore ?? resume.atsScore ?? null}
-              checking={refreshingATS}
-              edited={displayAtsScore === null}
-              resolved={fixResolved}
-              activeId={activeMarkId}
-              onLocate={(id) => {
-                // Re-picking the same issue should scroll to it again.
-                pickMark(id);
-                // Phones: the sheet covers the page, so step aside to show the marked text,
-                // zoomed in enough to read it (the page is fitted to the screen, ~40%).
-                if (isMobile) {
-                  setPeekId(id);
-                  previewRef.current?.zoomAtLeast(MOBILE_ISSUE_ZOOM);
+            <ResumeFeatureGate feature="atsCheck" className="m-4">
+              <FixMistakesPanel
+                onReplayTour={isMobile ? undefined : () => guideRef.current?.startAtsTour()}
+                liveText={resumeRawText}
+                reportText={reportPageText.current.text}
+                livePlaceholders={livePlaceholderIssues}
+                onUndo={handleUndo}
+                onApplyRewrite={(item, text, previous) => {
+                  const at = applySuggestionInEditor({
+                    original: previous?.text ?? (item.quote || item.issue.excerpt || ""),
+                    improved: text,
+                    at: previous?.at ?? null,
+                    // The 2nd card for a sentence that repeats (same bullet in two jobs) is about the 2nd copy.
+                    occurrence: Number(/#(\d+)(?:~next)?$/.exec(item.id)?.[1] ?? 1),
+                  });
+                  if (!at) showCanvasNotice("Couldn't find that line on your resume — it may have changed. Edit it on the page instead.");
+                  else recordFixedLine(item.check, item.issue, text);
+                  return at;
+                }}
+                onDone={setFindingAside}
+                lineOf={(quote) => (resumeRef.current ? lineContaining(resumeRef.current, quote) : null)}
+                roleOf={(quote) => (resumeRef.current ? roleForQuote(resumeRef.current.content, quote) : null)}
+                onAddRoleLine={aiOff ? undefined : (role, text) => {
+                  const base = resumeRef.current;
+                  if (!base) return false;
+                  const next = addLine(base.content, role.section, role.index, text);
+                  const list = (next as Record<string, unknown>)[role.section];
+                  if (list === (base.content as Record<string, unknown>)[role.section]) return false;
+                  updateContent({ [role.section]: list } as Partial<Resume["content"]>);
+                  flashAppliedChange({ path: `${role.section}.${role.index}.description`, index: role.lines.length }, text);
+                  showCanvasNotice(`Added a line under ${role.title}. Undo takes it out.`);
+                  return true;
+                }}
+                onCheckAtsParse={checkAtsParse}
+                onAddSkill={addSkillFromJob}
+                hiddenGroups={hiddenFixGroups}
+                onHiddenGroupsChange={updateHiddenFixGroups}
+                report={atsReportV3}
+                score={displayAtsScore ?? resume.atsScore ?? null}
+                checking={refreshingATS}
+                edited={displayAtsScore === null}
+                resolved={fixResolved}
+                activeId={activeMarkId}
+                onLocate={(id) => {
+                  // Re-picking the same issue should scroll to it again.
+                  pickMark(id);
+                  // Phones: the sheet covers the page, so step aside to show the marked text,
+                  // zoomed in enough to read it (the page is fitted to the screen, ~40%).
+                  if (isMobile) {
+                    setPeekId(id);
+                    previewRef.current?.zoomAtLeast(MOBILE_ISSUE_ZOOM);
+                  }
+                }}
+                onApply={(item, improved) => {
+                  // `quote` is the exact text to replace (a typo's single word, not its whole phrase).
+                  const ok = handleApplyAtsIssueFix(item.quote || item.issue.excerpt || "", improved);
+                  if (ok) resolveFix(item);
+                  else showCanvasNotice("Couldn't find that text on your resume — it may have changed already.");
+                  return ok;
+                }}
+                onIgnore={setFindingAside}
+                onRestoreSetAside={restoreSetAside}
+                improvedFrom={resume.atsImprovementMeta?.previousScore}
+                onRecheck={handleCheckATS}
+                onFixAll={aiOff ? undefined : () => void handleFixAllWithAi()}
+                skillPlacement={aiOff ? undefined : skillPlacementApi}
+                fixingAll={fixingAll}
+                onTailor={aiOff ? undefined : () => setMatchJobOpen(true)}
+                aiOff={aiOff}
+                targetRole={resume.content.personalInfo?.portfolio}
+                extra={
+                  peerSkills ? (
+                    <PeerSkillsCard
+                      skills={peerSkills.skills}
+                      role={peerSkills.role}
+                      onDismiss={() => markWhatsLeftDone("peerskills", "dismissed")}
+                      onAdd={(skills) => {
+                        for (const s of skills) addSkillFromJob(s);
+                        markWhatsLeftDone("peerskills");
+                        showCanvasNotice(`Added ${skills.join(", ")} to Skills. The checks below show where to prove ${skills.length > 1 ? "them" : "it"} in your work.`);
+                      }}
+                    />
+                  ) : null
                 }
-              }}
-              onApply={(item, improved) => {
-                // `quote` is the exact text to replace (a typo's single word, not its whole phrase).
-                const ok = handleApplyAtsIssueFix(item.quote || item.issue.excerpt || "", improved);
-                if (ok) resolveFix(item);
-                else showCanvasNotice("Couldn't find that text on your resume — it may have changed already.");
-                return ok;
-              }}
-              onIgnore={setFindingAside}
-              onRestoreSetAside={restoreSetAside}
-              improvedFrom={resume.atsImprovementMeta?.previousScore}
-              onRecheck={handleCheckATS}
-              onFixAll={() => void handleFixAllWithAi()}
-              skillPlacement={skillPlacementApi}
-              fixingAll={fixingAll}
-              onTailor={() => setMatchJobOpen(true)}
-              targetRole={resume.content.personalInfo?.portfolio}
-              extra={
-                peerSkills ? (
-                  <PeerSkillsCard
-                    skills={peerSkills.skills}
-                    role={peerSkills.role}
-                    onDismiss={() => markWhatsLeftDone("peerskills", "dismissed")}
-                    onAdd={(skills) => {
-                      for (const s of skills) addSkillFromJob(s);
-                      markWhatsLeftDone("peerskills");
-                      showCanvasNotice(`Added ${skills.join(", ")} to Skills. The checks below show where to prove ${skills.length > 1 ? "them" : "it"} in your work.`);
-                    }}
-                  />
-                ) : null
-              }
-            />
+              />
+            </ResumeFeatureGate>
           ) : viewMode === "ats" ? (
-            resume.atsFeedback ? (
+            resume.atsFeedback && !atsOff ? (
               <div className="min-w-0 bg-card p-3 sm:p-4">
                 {showImprovedBanner && (
                   <div className="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800 break-words dark:border-green-900/40 dark:bg-green-950/25 dark:text-green-200">
@@ -5110,7 +5156,9 @@ export default function EditResumePage() {
               </div>
             ) : (
               <div className="p-6 text-center text-muted-foreground">
-                {canvasOn ? (
+                {atsOff ? (
+                  <ResumeFeatureOffNotice feature="atsCheck" className="text-left" />
+                ) : canvasOn ? (
                   refreshingATS ? (
                     <p className="flex items-center justify-center gap-2">
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -8701,45 +8749,47 @@ export default function EditResumePage() {
               />
             ) : canvasPanel === "tailor" ? (
               <div className="min-h-0 flex-1 overflow-y-auto">
-                <TailorPanel
-                  resumeText={resumeText}
-                  report={atsReportV3}
-                  onShowCheck={(checkId) => {
-                    // Jump into the ATS panel on that check's first open finding.
-                    const target = fixGroups
-                      .flatMap((g) => g.items)
-                      .find((item) => item.check.id === checkId && !item.incomplete && !fixResolved.has(item.id));
-                    openCanvasPanel("fix");
-                    setActiveMarkId(null);
-                    if (target) requestAnimationFrame(() => setActiveMarkId(target.id));
-                  }}
-                  summaryText={htmlToPlainText(resume.profileSummary ?? "")}
-                  onApplySummary={(text) => commitCanvasFieldRef.current?.("@profileSummary", `<p>${escapeHtmlText(text)}</p>`)}
-                  targetRole={resume.content.personalInfo?.portfolio}
-                  jobDescription={lastMatchedJd ?? resume.atsScoringContext?.lastJobDescription ?? ""}
-                  match={resume.jobMatchFeedback ?? null}
-                  score={resume.jobMatchScore ?? null}
-                  running={refreshingATS}
-                  tailoring={matchingJob}
-                  excluded={excludedKeywords}
-                  onToggleExclude={(keyword) =>
-                    setExcludedKeywords((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(keyword)) next.delete(keyword);
-                      else next.add(keyword);
-                      return next;
-                    })
-                  }
-                  onCheck={(jd) => {
-                    setLastMatchedJd(jd);
-                    setExcludedKeywords(new Set());
-                    void handleRunJobMatch(jd).catch(() =>
-                      showCanvasNotice("Couldn't check the match right now. Try again in a moment."),
-                    );
-                  }}
-                  onTailor={(jd) => handleRequestMatchJobDescription(jd)}
-                  onAddSkill={addSkillFromJob}
-                />
+                <ResumeFeatureGate feature="aiWriter" className="m-4">
+                  <TailorPanel
+                    resumeText={resumeText}
+                    report={atsReportV3}
+                    onShowCheck={(checkId) => {
+                      // Jump into the ATS panel on that check's first open finding.
+                      const target = fixGroups
+                        .flatMap((g) => g.items)
+                        .find((item) => item.check.id === checkId && !item.incomplete && !fixResolved.has(item.id));
+                      openCanvasPanel("fix");
+                      setActiveMarkId(null);
+                      if (target) requestAnimationFrame(() => setActiveMarkId(target.id));
+                    }}
+                    summaryText={htmlToPlainText(resume.profileSummary ?? "")}
+                    onApplySummary={(text) => commitCanvasFieldRef.current?.("@profileSummary", `<p>${escapeHtmlText(text)}</p>`)}
+                    targetRole={resume.content.personalInfo?.portfolio}
+                    jobDescription={lastMatchedJd ?? resume.atsScoringContext?.lastJobDescription ?? ""}
+                    match={resume.jobMatchFeedback ?? null}
+                    score={resume.jobMatchScore ?? null}
+                    running={refreshingATS}
+                    tailoring={matchingJob}
+                    excluded={excludedKeywords}
+                    onToggleExclude={(keyword) =>
+                      setExcludedKeywords((prev) => {
+                        const next = new Set(prev);
+                        if (next.has(keyword)) next.delete(keyword);
+                        else next.add(keyword);
+                        return next;
+                      })
+                    }
+                    onCheck={(jd) => {
+                      setLastMatchedJd(jd);
+                      setExcludedKeywords(new Set());
+                      void handleRunJobMatch(jd).catch(() =>
+                        showCanvasNotice("Couldn't check the match right now. Try again in a moment."),
+                      );
+                    }}
+                    onTailor={(jd) => handleRequestMatchJobDescription(jd)}
+                    onAddSkill={addSkillFromJob}
+                  />
+                </ResumeFeatureGate>
               </div>
             ) : canvasPanel === "templates" ? (
               <TemplatesPanel
@@ -8749,21 +8799,23 @@ export default function EditResumePage() {
                 onPreview={setTryOnTemplate}
               />
             ) : (
-              <AiAssistPanel
-                onApply={(text, at, original) => {
-                  const where = applySuggestionInEditor({ original, improved: text, at });
-                  if (!where) showCanvasNotice("Couldn't put that in — the line may have changed. Click the bullet again and retry.");
-                  return where;
-                }}
-                onUndo={handleUndo}
-                textAt={(at) => textAtLocation(resume, at)}
-                liveText={resumeText}
-                target={aiTarget}
-                targetRole={resume.content.personalInfo?.portfolio}
-                evidence={resume.aiBuildMeta?.evidence}
-                onTailor={() => setMatchJobOpen(true)}
-                onFixMistakes={() => openCanvasPanel("fix")}
-              />
+              <ResumeFeatureGate feature="aiWriter" className="m-4">
+                <AiAssistPanel
+                  onApply={(text, at, original) => {
+                    const where = applySuggestionInEditor({ original, improved: text, at });
+                    if (!where) showCanvasNotice("Couldn't put that in — the line may have changed. Click the bullet again and retry.");
+                    return where;
+                  }}
+                  onUndo={handleUndo}
+                  textAt={(at) => textAtLocation(resume, at)}
+                  liveText={resumeText}
+                  target={aiTarget}
+                  targetRole={resume.content.personalInfo?.portfolio}
+                  evidence={resume.aiBuildMeta?.evidence}
+                  onTailor={() => setMatchJobOpen(true)}
+                  onFixMistakes={() => openCanvasPanel("fix")}
+                />
+              </ResumeFeatureGate>
             )}
           </div>
         ) : null}
@@ -9169,7 +9221,7 @@ export default function EditResumePage() {
         }}
       />
       <MatchJobDescriptionDialog
-        open={matchJobOpen}
+        open={matchJobOpen && !aiOff}
         onOpenChange={setMatchJobOpen}
         onSubmit={handleRequestMatchJobDescription}
         applying={matchingJob}
@@ -9178,7 +9230,7 @@ export default function EditResumePage() {
         }
       />
       <Dialog
-        open={confirmMatchOpen}
+        open={confirmMatchOpen && !aiOff}
         onOpenChange={(open) => {
           if (matchingJob) return;
           setConfirmMatchOpen(open);
@@ -9194,6 +9246,8 @@ export default function EditResumePage() {
           </DialogHeader>
           <div className="flex flex-col gap-2 pt-1">
             <Button
+              disabled={Boolean(resumePolicy.createBlock)}
+              aria-describedby={resumePolicy.createBlock ? "tailor-copy-note" : undefined}
               onClick={() => {
                 const jd = pendingMatchJd;
                 setConfirmMatchOpen(false);
@@ -9203,7 +9257,9 @@ export default function EditResumePage() {
             >
               Make a tailored copy
             </Button>
-            <p className="-mt-0.5 text-center text-xs text-muted-foreground">Recommended: this resume stays as your master; the copy opens.</p>
+            <p id="tailor-copy-note" className="-mt-0.5 text-center text-xs text-muted-foreground">
+              {resumePolicy.createBlock?.message ?? "Recommended: this resume stays as your master; the copy opens."}
+            </p>
             <Button
               variant="outline"
               onClick={() => {
@@ -9248,13 +9304,18 @@ export default function EditResumePage() {
               const s = sectionOf(type);
               if (s) acts.splice(2, 0, { id: `ai-${type}`, label: `Rewrite ${label} with AI`, hint: "✦", keywords: `write section ${label}`, run: () => openSectionAi(s.id, null) });
             }
-            return acts;
+            // Institute workspace: tools that aren't in the plan aren't offered.
+            const needs: Record<string, ResumeFeature> = { "fix-all": "aiWriter", check: "atsCheck", "tell-us": "aiWriter", tailor: "aiWriter", cover: "coverLetter", coach: "aiWriter" };
+            return acts.filter((a) => {
+              const feature = needs[a.id] ?? (a.id.startsWith("ai-") ? "aiWriter" : undefined);
+              return !feature || !resumePolicy.featureOff[feature];
+            });
           })()}
         />
       ) : null}
       {resume ? (
         <TellUsAboutYouDialog
-          open={tellUsOpen}
+          open={tellUsOpen && !aiOff}
           onOpenChange={setTellUsOpen}
           templateId={template?.id ?? resume.templateId}
           reason={livePlaceholders.length ? "Your resume still has sample text, so there's nothing real for AI to improve." : undefined}
@@ -9397,7 +9458,7 @@ export default function EditResumePage() {
       />
 
       <TrialUpsellDialog
-        open={trialUpsellOpen}
+        open={trialUpsellOpen && !resumePolicy.institute}
         onOpenChange={setTrialUpsellOpen}
         variant="resume_download"
         hasPurchasedTrial={

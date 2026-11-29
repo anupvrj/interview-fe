@@ -5,6 +5,7 @@ import { Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { resumeApi } from "@/lib/api";
+import { resumeRefusalFrom } from "@/components/b2b/student/ResumePolicyGuard";
 import { sectionChips, type ChipContext } from "@/lib/sectionChips";
 import { cn } from "@/lib/utils";
 
@@ -60,8 +61,8 @@ export function SectionAiDialog({
         resumeText: target.resumeText,
       });
       setState({ loading: false, result: r.entries, dropped: r.dropped });
-    } catch {
-      setState({ loading: false, error: "Couldn't write this section right now. Try again." });
+    } catch (e) {
+      setState({ loading: false, error: resumeRefusalFrom(e)?.message ?? "Couldn't write this section right now. Try again." });
     }
   };
 

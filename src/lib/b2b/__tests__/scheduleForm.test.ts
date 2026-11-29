@@ -21,6 +21,7 @@ import {
   validateForm,
   validateStep,
   withInterviewType,
+  withPreselectedBatch,
   zonedLocalToIso,
   type ScheduleFormState,
   type ValidationContext,
@@ -270,5 +271,19 @@ describe("monthly limit", () => {
     expect(quotaShortfall(opts, "2026-12-02T04:30:00.000Z", 50, IST, NOW)).toBeNull();
     expect(quotaShortfall({ maxScheduledPerMonth: null, usedThisMonth: 90 }, "2026-11-30T04:30:00.000Z", 500, IST, NOW)).toBeNull();
     expect(quotaShortfall(opts, "not a date", 50, IST, NOW)).toBeNull();
+  });
+});
+
+describe("withPreselectedBatch", () => {
+  const batches = [{ id: "b1" }, { id: "b2" }];
+  it("ticks an active batch on a new form", () => {
+    expect(withPreselectedBatch(emptyForm(NOW, IST), "b2", batches).batchIds).toEqual(["b2"]);
+  });
+  it("leaves the form alone for a missing, unknown or already-chosen batch", () => {
+    const empty = emptyForm(NOW, IST);
+    expect(withPreselectedBatch(empty, null, batches)).toBe(empty);
+    expect(withPreselectedBatch(empty, "archived", batches)).toBe(empty);
+    const chosen = { ...empty, batchIds: ["b1"] };
+    expect(withPreselectedBatch(chosen, "b2", batches)).toBe(chosen);
   });
 });

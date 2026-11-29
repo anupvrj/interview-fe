@@ -32,6 +32,8 @@ import type { ATSCheckResult, ATSIssue, ATSReportV3 } from "@/types/atsReport";
 import { isAxiosError } from "axios";
 import { forgetGuestCheck, rememberGuestCheck } from "@/lib/atsGuestState";
 import { scoreBucket, track } from "@/lib/analytics/productEvents";
+import { resumeRefusalFrom, useResumePolicyGuard } from "@/components/b2b/student/ResumePolicyGuard";
+import { ResumeFeatureOffNotice } from "@/components/b2b/student/ResumePolicyNotice";
 
 /** A claim that failed for a reason other than "expired" (network, deploy) is tried again. */
 const CLAIM_ATTEMPTS = 3;
@@ -98,6 +100,8 @@ function DashboardATSCheckerContent() {
   const { needsTrial, getUpgradeTarget, data: entitlements } = useUpsellState();
   const globalOptimizerEnabled = canUse("oneClickResumeOptimizer");
   const upgradeTarget = getUpgradeTarget("oneClickResumeOptimizer");
+  // Institute workspace: the institute decides; no trial or upgrade offers.
+  const resumePolicy = useResumePolicyGuard();
 
   const loadExistingReport = useCallback(async (id: string) => {
     try {
@@ -181,7 +185,7 @@ function DashboardATSCheckerContent() {
         });
       } catch (err: unknown) {
         const message =
-          err instanceof Error ? err.message : "Failed to process resume.";
+          resumeRefusalFrom(err)?.message ?? (err instanceof Error ? err.message : "Failed to process resume.");
         const status = isAxiosError(err) ? err.response?.status : undefined;
         track("ats_analysis_failed", {
           signed_in: true,
@@ -262,6 +266,8 @@ function DashboardATSCheckerContent() {
       );
       return;
     }
+    // Institute workspace: wait for the plan; without the ATS check nothing is loaded, run or claimed.
+    if (!resumePolicy.ready || resumePolicy.featureOff.atsCheck) return;
 
     if (queryResumeId) {
       loadExistingReport(queryResumeId);
@@ -297,6 +303,8 @@ function DashboardATSCheckerContent() {
     loadExistingReport,
     executeAnalysis,
     claimGuestCheck,
+    resumePolicy.ready,
+    resumePolicy.featureOff.atsCheck,
   ]);
 
   const handleStartAnalysis = async (file: File, jd: string) => {
@@ -322,7 +330,7 @@ function DashboardATSCheckerContent() {
       setStep("results");
     } catch (err: unknown) {
       const message =
-        err instanceof Error ? err.message : "Failed to re-run ATS check.";
+        resumeRefusalFrom(err)?.message ?? (err instanceof Error ? err.message : "Failed to re-run ATS check.");
       setError(message);
       setStep("results");
     } finally {
@@ -375,7 +383,7 @@ function DashboardATSCheckerContent() {
       setStep("template");
     } catch (err: unknown) {
       const message =
-        err instanceof Error ? err.message : "Failed to improve resume.";
+        resumeRefusalFrom(err)?.message ?? (err instanceof Error ? err.message : "Failed to improve resume.");
       setError(message);
       setStep("results");
     } finally {
@@ -441,7 +449,7 @@ function DashboardATSCheckerContent() {
       setStep("results");
     } catch (err: unknown) {
       const message =
-        err instanceof Error ? err.message : "Failed to run Job Match analysis.";
+        resumeRefusalFrom(err)?.message ?? (err instanceof Error ? err.message : "Failed to run Job Match analysis.");
       setError(message);
       setStep("results");
       throw err instanceof Error ? err : new Error(message);
@@ -462,12 +470,17 @@ function DashboardATSCheckerContent() {
     router.replace("/dashboard/ats-checker", { scroll: false });
   };
 
-  if (!isLoaded || !user) {
+  if (!isLoaded || !user || !resumePolicy.ready) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
     );
+  }
+
+  // Institute plan without the ATS check: no upload, report, re-run or claim here.
+  if (resumePolicy.featureOff.atsCheck) {
+    return <ResumeFeatureOffNotice feature="atsCheck" className="mx-auto mt-6 max-w-2xl" />;
   }
 
   return (
@@ -558,7 +571,7 @@ function DashboardATSCheckerContent() {
       )}
 
       <TrialUpsellDialog
-        open={trialUpsellOpen}
+        open={trialUpsellOpen && !resumePolicy.institute}
         onOpenChange={setTrialUpsellOpen}
         variant="feature_locked"
         hasPurchasedTrial={
@@ -566,7 +579,7 @@ function DashboardATSCheckerContent() {
         }
       />
       <UpgradeUpsellDialog
-        open={upgradeUpsellOpen}
+        open={upgradeUpsellOpen && !resumePolicy.institute}
         onOpenChange={setUpgradeUpsellOpen}
         title="One-click optimizer"
         description="Apply AI fixes to your entire resume in one click. Included in trial and paid plans."
