@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { B2BPage, ErrorState, ExportButton, PageHero, PageTabs, SectionCard, Skeleton, usePageTab } from "@/components/b2b";
+import { B2BPage, ErrorState, ExportButton, PageHero, SectionCard, Skeleton, usePageTab } from "@/components/b2b";
+import { ScheduleSectionTabs } from "@/components/b2b/rubrics/RubricNav";
 import { AssignmentsTab, assignmentQuery, useAssignmentFilters } from "@/components/b2b/schedule/AssignmentsTab";
 import { EarlierSchedulesTab } from "@/components/b2b/schedule/EarlierSchedulesTab";
 import { fetchAllPages } from "@/components/b2b/schedule/paging";
@@ -20,7 +21,7 @@ const TABS = ["interviews", "earlier"] as const;
 export default function InstituteSchedulesPage() {
   const { institutionId } = useParams() as { institutionId: string };
   const { caps } = useScheduleCaps();
-  const [tab, setTab] = usePageTab(TABS, "interviews");
+  const [tab] = usePageTab(TABS, "interviews");
   const { filters } = useAssignmentFilters();
   const { options, error: optionsError, retry } = useScheduleOptions(institutionId);
   const [batches, setBatches] = useState<BatchDto[]>([]);
@@ -77,15 +78,7 @@ export default function InstituteSchedulesPage() {
           },
         ]}
       />
-      <PageTabs
-        tabs={[
-          { key: "interviews", label: "Interviews" },
-          { key: "earlier", label: "Earlier schedules" },
-        ]}
-        value={tab}
-        onChange={setTab}
-        label="Schedule sections"
-      />
+      <ScheduleSectionTabs institutionId={institutionId} value={tab} />
       <SectionCard bodyClassName="p-0">
         {optionsError ? (
           <div className="p-4">

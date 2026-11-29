@@ -25,8 +25,8 @@ describe("academic year suggestion", () => {
 
 describe("what each staff role can do", () => {
   it("matches the server's permission table", () => {
-    expect(instituteCaps({ accessRole: "institution_admin" })).toEqual({ manageSettings: true, manageBatches: true, manageStudents: true, manageSchedules: true, export: true });
+    expect(instituteCaps({ accessRole: "institution_admin" })).toEqual({ manageSettings: true, manageBatches: true, manageStudents: true, manageSchedules: true, manageRubrics: true, export: true });
     expect(instituteCaps({ accessRole: "institution_interview_manager" })).toMatchObject({ manageSettings: false, manageBatches: true, export: true });
-    expect(instituteCaps({ accessRole: "institution_moderator" })).toEqual({ manageSettings: false, manageBatches: false, manageStudents: false, manageSchedules: false, export: false });
+    expect(instituteCaps({ accessRole: "institution_moderator" })).toEqual({ manageSettings: false, manageBatches: false, manageStudents: false, manageSchedules: false, manageRubrics: false, export: false });
   });
 });

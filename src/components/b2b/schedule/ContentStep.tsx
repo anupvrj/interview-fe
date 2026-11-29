@@ -2,12 +2,19 @@
 
 import { FormSection, SelectField, TextAreaField, TextField } from "@/components/b2b/form";
 import { InstituteScheduleRoundFields } from "@/components/institute/InstituteScheduleRoundFields";
-import { LIMITS, isAiType, type FieldErrors, type ScheduleFormState } from "@/lib/b2b/scheduleForm";
+import { RubricPicker } from "@/components/b2b/rubrics/RubricPicker";
+import type { RubricDetailState } from "@/components/b2b/rubrics/useRubricDetail";
+import { LIMITS, isAiType, type FieldErrors, type ScheduleFormState, type ScheduleRubric } from "@/lib/b2b/scheduleForm";
 import { QuestionsEditor, TopicsEditor } from "./GuidanceEditors";
 
 type Props = {
+  institutionId: string;
   state: ScheduleFormState;
   errors: FieldErrors;
+  /** Active rubrics from schedule options. */
+  rubrics: ScheduleRubric[] | undefined;
+  rubricDetail: RubricDetailState;
+  onRefreshRubrics: () => Promise<void>;
   onChange: (patch: Partial<ScheduleFormState>) => void;
 };
 
@@ -17,7 +24,7 @@ const LANGUAGE_OPTIONS = [
 ];
 
 /** Step 3: what the interview is about. AI types get topics and questions; coding and system design get a problem picker. */
-export function ContentStep({ state, errors, onChange }: Props) {
+export function ContentStep({ institutionId, state, errors, rubrics, rubricDetail, onRefreshRubrics, onChange }: Props) {
   const ai = isAiType(state.interviewType);
   const problemRound = state.interviewType === "coding_practice" || state.interviewType === "system_design" ? state.interviewType : null;
   return (
@@ -69,6 +76,16 @@ export function ContentStep({ state, errors, onChange }: Props) {
         <div className="grid gap-6">
           <TopicsEditor topics={state.topics} onChange={(topics) => onChange({ topics })} error={errors.topics} />
           <QuestionsEditor questions={state.questions} onChange={(questions) => onChange({ questions })} error={errors.questions} />
+          <RubricPicker
+            institutionId={institutionId}
+            interviewType={state.interviewType}
+            value={state.rubricFamilyId}
+            rubrics={rubrics}
+            detail={rubricDetail}
+            onRefresh={onRefreshRubrics}
+            error={errors.rubricFamilyId}
+            onChange={(rubricFamilyId) => onChange({ rubricFamilyId })}
+          />
         </div>
       ) : null}
 

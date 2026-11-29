@@ -18,3 +18,8 @@ export function resetLinks() {
 export function unlinkStudentA2() {
   seed("--unlink-student-a2");
 }
+
+/** Marks student A1's interview of a published "E2E-T" assignment as finished, with a report and an institute assessment. */
+export function seedPhase8Result(assignmentId: string) {
+  execFileSync("npx", ["tsx", "src/scripts/b2b/seedE2E.ts", "--phase8-result", assignmentId], { cwd: core(), stdio: "pipe", timeout: 120_000 });
+}

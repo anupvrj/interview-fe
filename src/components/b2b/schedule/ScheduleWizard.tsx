@@ -38,6 +38,7 @@ import {
   type WizardStep,
 } from "@/lib/b2b/scheduleForm";
 import { cn } from "@/lib/utils";
+import { useRubricDetail } from "@/components/b2b/rubrics/useRubricDetail";
 import { AudienceStep } from "./AudienceStep";
 import { ContentStep } from "./ContentStep";
 import { useLeaveGuard } from "./leaveGuard";
@@ -56,7 +57,7 @@ const parseStep = (raw: string | null): WizardStep => {
  * institute's batches, then hands a ready form to the inner component.
  */
 export function ScheduleWizard({ institutionId, assignment }: { institutionId: string; assignment?: AssignmentDto }) {
-  const { options, error: optionsError, retry } = useScheduleOptions(institutionId);
+  const { options, error: optionsError, retry, refresh } = useScheduleOptions(institutionId);
   const [batches, setBatches] = useState<BatchDto[] | null>(null);
   const [batchesError, setBatchesError] = useState<string | null>(null);
 
@@ -66,6 +67,19 @@ export function ScheduleWizard({ institutionId, assignment }: { institutionId: s
       .catch((e) => setBatchesError(e instanceof B2BApiError ? e.message : "Couldn't load batches"));
   }, [institutionId]);
 
+  // Rubrics are often written in another tab ("Manage rubrics"); pick them up when staff come back.
+  useEffect(() => {
+    const onBack = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    window.addEventListener("focus", onBack);
+    document.addEventListener("visibilitychange", onBack);
+    return () => {
+      window.removeEventListener("focus", onBack);
+      document.removeEventListener("visibilitychange", onBack);
+    };
+  }, [refresh]);
+
   if (optionsError) {
     return (
       <SectionCard>
@@ -74,7 +88,7 @@ export function ScheduleWizard({ institutionId, assignment }: { institutionId: s
     );
   }
   if (!options) return <Skeleton className="h-[480px] w-full rounded-[18px]" />;
-  return <WizardForm institutionId={institutionId} assignment={assignment} options={options} batches={batches} batchesError={batchesError} />;
+  return <WizardForm institutionId={institutionId} assignment={assignment} options={options} batches={batches} batchesError={batchesError} onRefreshOptions={refresh} />;
 }
 
 type FormProps = {
@@ -83,9 +97,11 @@ type FormProps = {
   options: ScheduleOptionsDto;
   batches: BatchDto[] | null;
   batchesError: string | null;
+  /** Re-reads schedule options (e.g. the rubric list) without losing the form. */
+  onRefreshOptions: () => Promise<void>;
 };
 
-function WizardForm({ institutionId, assignment, options, batches, batchesError }: FormProps) {
+function WizardForm({ institutionId, assignment, options, batches, batchesError, onRefreshOptions }: FormProps) {
   const router = useRouter();
   const search = useSearchParams();
   const tz = options.timezone;
@@ -109,7 +125,8 @@ function WizardForm({ institutionId, assignment, options, batches, batchesError 
   const json = useMemo(() => JSON.stringify(input), [input]);
   const dirty = json !== savedJson;
   const typeLabel = options.types.find((t) => t.key === state.interviewType)?.label ?? "Interview";
-  const ctx = (mode: "save" | "publish") => ({ types: options.types, timeZone: tz, now: new Date(), mode });
+  const ctx = (mode: "save" | "publish") => ({ types: options.types, timeZone: tz, now: new Date(), mode, rubrics: options.rubrics });
+  const rubricDetail = useRubricDetail(institutionId, input.rubricFamilyId ?? "");
 
   const guard = useLeaveGuard(dirty);
   const shortfall = preview ? quotaShortfall(options, input.opensAt, preview.data.count, tz, new Date()) : null;
@@ -124,8 +141,8 @@ function WizardForm({ institutionId, assignment, options, batches, batchesError 
     });
   };
   const changeType = (key: InterviewTypeKey) => {
-    setState((s) => withInterviewType(s, key, options.types));
-    setErrors((e) => ({ ...e, interviewType: undefined, durationMinutes: undefined }));
+    setState((s) => withInterviewType(s, key, options.types, options.rubrics));
+    setErrors((e) => ({ ...e, interviewType: undefined, durationMinutes: undefined, rubricFamilyId: undefined }));
   };
 
   const goTo = (s: WizardStep) => {
@@ -136,7 +153,7 @@ function WizardForm({ institutionId, assignment, options, batches, batchesError 
   /** Shows a server error on its field (and opens that step), or as a banner. */
   const showServerError = (e: unknown, fallback: string) => {
     const err = e instanceof B2BApiError ? e : null;
-    const field = err?.code === "NO_RECIPIENTS" ? "audience" : baseField(err?.field);
+    const field = err?.code === "NO_RECIPIENTS" ? "audience" : err?.code?.startsWith("RUBRIC_") ? "rubricFamilyId" : baseField(err?.field);
     if (err && field) {
       setErrors((prev) => ({ ...prev, [field]: err.message }));
       goTo(stepOfField(field));
@@ -257,10 +274,11 @@ function WizardForm({ institutionId, assignment, options, batches, batchesError 
       <div>
         {step === 1 ? <TypeTimingStep state={state} options={options} errors={errors} zone={zone} onChange={patch} onTypeChange={changeType} /> : null}
         {step === 2 ? <AudienceStep institutionId={institutionId} state={state} batches={batches} batchesError={batchesError} errors={errors} onChange={patch} /> : null}
-        {step === 3 ? <ContentStep state={state} errors={errors} onChange={patch} /> : null}
+        {step === 3 ? <ContentStep institutionId={institutionId} state={state} errors={errors} rubrics={options.rubrics} rubricDetail={rubricDetail} onRefreshRubrics={onRefreshOptions} onChange={patch} /> : null}
         {step === 4 ? (
           <ReviewStep
             input={input}
+            rubric={input.rubricFamilyId ? { name: rubricDetail.rubric?.name ?? options.rubrics?.find((r) => r.familyId === input.rubricFamilyId)?.name ?? "Rubric", criteria: rubricDetail.rubric?.criteria } : null}
             typeLabel={typeLabel}
             timeZone={tz}
             zone={zone}

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { INSTITUTE_A, INSTITUTE_B, api } from "./helpers";
+import { INSTITUTE_A, api } from "./helpers";
 
-/** Wrong account, cancelled and invalid invitations; a paused institute. */
+/** Wrong account, cancelled and invalid invitations (the paused-institute journey is in institute-b.head-b). */
 test.describe.configure({ mode: "serial" });
 
 test("someone signed in with another email can't accept the invitation", async ({ page, browser }) => {
@@ -25,25 +25,4 @@ test("someone signed in with another email can't accept the invitation", async (
   await expect(page.getByRole("heading", { name: "This invitation was cancelled" })).toBeVisible();
   await page.goto("/invite/not-a-real-token-at-all-123456");
   await expect(page.getByRole("heading", { name: "This link isn't valid" })).toBeVisible();
-});
-
-test("when InterviewTrix suspends the institute, its staff are blocked until it's restored", async ({ page, browser }) => {
-  const sup = await browser.newContext({ storageState: "e2e/.auth/b2b-super.json" });
-  const sp = await sup.newPage();
-  await sp.goto("/super-admin/institutions");
-  expect((await api(sp, "post", `/admin/b2b/institutions/${INSTITUTE_B}/lifecycle`, { action: "suspend", reason: "E2E pause" })).status).toBe(200);
-  try {
-    await page.goto(`/dashboard/institute/${INSTITUTE_B}`);
-    await expect(page.getByText(/access is paused/).first()).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText("Reason: E2E pause")).toBeVisible();
-    const blocked = await api(page, "get", `/institute/${INSTITUTE_B}/policy`);
-    expect(blocked.status).toBe(403);
-    expect(blocked.body.code).toBe("INSTITUTE_SUSPENDED");
-    expect((await api(page, "get", `/admin/institutions/${INSTITUTE_B}/dashboard`)).status).toBe(403);
-  } finally {
-    await api(sp, "post", `/admin/b2b/institutions/${INSTITUTE_B}/lifecycle`, { action: "reactivate" });
-    await sup.close();
-  }
-  await page.reload();
-  expect((await api(page, "get", `/institute/${INSTITUTE_B}/policy`)).status).toBe(200);
 });

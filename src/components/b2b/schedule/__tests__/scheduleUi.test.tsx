@@ -80,7 +80,7 @@ describe("ReviewStep", () => {
     skipped: [{ email: "ravi@x.in", reason: "suspended" }],
     count: 1,
   };
-  const props = { input, typeLabel: "Technical screening", timeZone: "Asia/Kolkata", zone: "IST", batches: null, students: [], previewing: false, shortfall: null, onPreview: () => undefined };
+  const props = { input, rubric: null, typeLabel: "Technical screening", timeZone: "Asia/Kolkata", zone: "IST", batches: null, students: [], previewing: false, shortfall: null, onPreview: () => undefined };
 
   it("won't publish until recipients are checked", () => {
     render(<ReviewStep {...props} preview={null} previewStale={false} onPublish={() => undefined} />);

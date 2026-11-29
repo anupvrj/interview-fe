@@ -5,12 +5,14 @@ import { Button } from "@/components/ui/button";
 import type { AssignmentInput, AssignmentPreviewDto, BatchDto } from "@/lib/b2b/api";
 import { formatInZone, type ScheduleStudentChip } from "@/lib/b2b/scheduleForm";
 import { SKIP_REASON_LABEL } from "./display";
-import { GuidanceSummary } from "./GuidanceSummary";
+import { GuidanceSummary, type RubricSummary } from "./GuidanceSummary";
 
 const SHOW_RECIPIENTS = 50;
 
 type Props = {
   input: AssignmentInput;
+  /** The picked scoring rubric (AI types), or null. */
+  rubric: RubricSummary | null;
   typeLabel: string;
   timeZone: string;
   zone: string;
@@ -27,7 +29,7 @@ type Props = {
 };
 
 /** Step 4: everything at a glance, the exact recipient list, then publish. */
-export function ReviewStep({ input, typeLabel, timeZone, zone, batches, students, preview, previewing, previewStale, shortfall, onPreview, onPublish }: Props) {
+export function ReviewStep({ input, rubric, typeLabel, timeZone, zone, batches, students, preview, previewing, previewStale, shortfall, onPreview, onPublish }: Props) {
   const batchNames = (input.audience.batchIds ?? []).map((id) => batches?.find((b) => b.id === id)?.name ?? "A batch");
   const canPublish = !!preview && !previewStale && preview.count > 0;
   return (
@@ -56,7 +58,7 @@ export function ReviewStep({ input, typeLabel, timeZone, zone, batches, students
         <h3 id="review-content" className="text-[15px] font-semibold text-foreground">
           What students get
         </h3>
-        <GuidanceSummary content={input} typeLabel={typeLabel} />
+        <GuidanceSummary content={input} typeLabel={typeLabel} rubric={rubric} />
       </section>
 
       <section aria-labelledby="review-recipients" className="space-y-3 border-t border-border pt-5">

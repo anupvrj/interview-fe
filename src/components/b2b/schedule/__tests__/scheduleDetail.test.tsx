@@ -24,7 +24,12 @@ vi.mock("@/components/b2b/schedule/ScheduleAccess", () => ({
 const api = vi.hoisted(() => ({ options: vi.fn(), get: vi.fn(), students: vi.fn(), cancel: vi.fn() }));
 vi.mock("@/lib/b2b/api", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/b2b/api")>();
-  return { ...real, scheduleApi: { ...real.scheduleApi, options: api.options, get: api.get, students: api.students, cancel: api.cancel } };
+  return {
+    ...real,
+    scheduleApi: { ...real.scheduleApi, options: api.options, get: api.get, students: api.students, cancel: api.cancel },
+    // The Results section (Phase 8) is covered by results.test.tsx; keep it quiet here.
+    resultsApi: { ...real.resultsApi, results: () => new Promise(() => {}) },
+  };
 });
 
 import AssignmentDetailPage from "@/app/dashboard/institute/[institutionId]/schedules/[assignmentId]/page";

@@ -7,6 +7,7 @@ import { CalendarPlus, FileText, Pencil, Send, Users, XCircle } from "lucide-rea
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { B2BPage, ConfirmDialog, DataTable, EmptyState, ErrorState, ExportButton, PageHero, SectionCard, Skeleton, StatusBadge, type Column } from "@/components/b2b";
+import { AssignmentResults } from "@/components/b2b/results/AssignmentResults";
 import { ExtendCloseDialog } from "@/components/b2b/schedule/ExtendCloseDialog";
 import { GuidanceSummary } from "@/components/b2b/schedule/GuidanceSummary";
 import { useScheduleCaps } from "@/components/b2b/schedule/ScheduleAccess";
@@ -249,11 +250,13 @@ export default function AssignmentDetailPage() {
         </SectionCard>
       )}
 
+      {published ? <AssignmentResults institutionId={institutionId} assignmentId={a.id} title={a.title} /> : null}
+
       <SectionCard
         title="What students get"
         description={a.snapshot ? "Fixed when it was published." : "This draft can still change."}
       >
-        <GuidanceSummary content={content} typeLabel={a.interviewTypeLabel} />
+        <GuidanceSummary content={content} typeLabel={a.interviewTypeLabel} rubric={a.rubric} />
         {a.notes ? (
           <div className="mt-5 border-t border-border pt-4">
             <h3 className="text-[13px] font-semibold text-foreground">Staff notes</h3>

@@ -3,7 +3,7 @@
  * that mirror the Phase 7 contract (the server always re-checks), and date-time handling in the
  * institute's timezone. No React, no network.
  */
-import type { AssignmentDto, AssignmentInput, InterviewTypeKey, ScheduleOptionsDto, ScheduleQuestion, ScheduleTopic } from "./api";
+import { isRubricInterviewType, type AssignmentDto, type AssignmentInput, type InterviewTypeKey, type RubricInterviewType, type ScheduleOptionsDto, type ScheduleQuestion, type ScheduleTopic } from "./api";
 
 // ---------- limits (CONTRACT.md §2.1) ----------
 
@@ -57,6 +57,8 @@ export type ScheduleFormState = {
   opensAt: string;
   closesAt: string;
   notes: string;
+  /** Scoring rubric family id ("" = none). AI types only. */
+  rubricFamilyId: string;
 };
 
 /** Keys the server may name in `B2BApiError.field` (first path segment). */
@@ -77,7 +79,8 @@ export type ScheduleField =
   | "audience"
   | "opensAt"
   | "closesAt"
-  | "notes";
+  | "notes"
+  | "rubricFamilyId";
 
 export type FieldErrors = Partial<Record<ScheduleField, string>>;
 
@@ -107,6 +110,7 @@ const FIELD_STEP: Record<ScheduleField, WizardStep> = {
   passingScore: 3,
   codingProblemIds: 3,
   systemDesignProblemId: 3,
+  rubricFamilyId: 3,
 };
 
 /** `topics[2].name` / `audience.batchIds` -> `topics` / `audience`; null if we don't know it. */
@@ -149,6 +153,7 @@ export function emptyForm(now: Date, timeZone: string): ScheduleFormState {
     opensAt: window.opensAt,
     closesAt: window.closesAt,
     notes: "",
+    rubricFamilyId: "",
   };
 }
 
@@ -172,14 +177,34 @@ export function formFromAssignment(a: AssignmentDto, timeZone: string): Schedule
     opensAt: isoToZonedLocal(a.opensAt, timeZone),
     closesAt: isoToZonedLocal(a.closesAt, timeZone),
     notes: a.notes ?? "",
+    rubricFamilyId: a.rubricFamilyId ?? a.rubric?.familyId ?? "",
   };
 }
 
-/** Changing the type keeps the duration if the new type allows it, else picks the first allowed one. */
-export function withInterviewType(state: ScheduleFormState, key: InterviewTypeKey, types: ScheduleOptionsDto["types"]): ScheduleFormState {
+/**
+ * Changing the type keeps the duration if the new type allows it, else picks the first allowed one.
+ * The rubric is cleared when the new type can't use it (coding, system design, or not in its types).
+ */
+export function withInterviewType(state: ScheduleFormState, key: InterviewTypeKey, types: ScheduleOptionsDto["types"], rubrics: ScheduleRubric[] = []): ScheduleFormState {
   const durations = types.find((t) => t.key === key)?.durations ?? [];
   const durationMinutes = state.durationMinutes != null && durations.includes(state.durationMinutes) ? state.durationMinutes : durations[0] ?? null;
-  return { ...state, interviewType: key, durationMinutes };
+  const rubric = rubrics.find((r) => r.familyId === state.rubricFamilyId);
+  const rubricFamilyId = rubric && rubricAllowsType(rubric, key) ? state.rubricFamilyId : "";
+  return { ...state, interviewType: key, durationMinutes, rubricFamilyId };
+}
+
+// ---------- scoring rubric (Phase 8) ----------
+
+export type ScheduleRubric = NonNullable<ScheduleOptionsDto["rubrics"]>[number];
+
+/** True when a rubric may be used for this type: AI types only, and in its interview types when it lists any. */
+export function rubricAllowsType(rubric: { interviewTypes: RubricInterviewType[] }, type: InterviewTypeKey | ""): boolean {
+  return isRubricInterviewType(type) && (rubric.interviewTypes.length === 0 || rubric.interviewTypes.includes(type));
+}
+
+/** The active rubrics that can be picked for this type. */
+export function rubricsForType(rubrics: ScheduleRubric[] | undefined, type: InterviewTypeKey | ""): ScheduleRubric[] {
+  return (rubrics ?? []).filter((r) => rubricAllowsType(r, type));
 }
 
 // ---------- topics and questions ----------
@@ -246,6 +271,7 @@ export function toAssignmentInput(state: ScheduleFormState, timeZone: string): A
     opensAt: zonedLocalToIso(state.opensAt, timeZone) ?? "",
     closesAt: zonedLocalToIso(state.closesAt, timeZone) ?? "",
     notes: blankToNull(state.notes),
+    rubricFamilyId: ai && state.rubricFamilyId ? state.rubricFamilyId : null,
   };
 }
 
@@ -257,6 +283,8 @@ export type ValidationContext = {
   now: Date;
   /** "save" = what a draft needs; "publish" = everything the server checks before publishing. */
   mode: "save" | "publish";
+  /** Active rubrics from schedule options; when given, a picked rubric must be one of them and fit the type. */
+  rubrics?: ScheduleRubric[];
 };
 
 const isWholeNumber = (s: string) => /^\d+$/.test(s.trim());
@@ -330,6 +358,11 @@ function checkContent(state: ScheduleFormState, ctx: ValidationContext, errors: 
     else if (ctx.mode === "publish" && n === 0) errors.codingProblemIds = "Choose at least one coding problem.";
   }
   if (type === "system_design" && ctx.mode === "publish" && !state.systemDesignProblemId.trim()) errors.systemDesignProblemId = "Choose a system design problem.";
+  if (ai && state.rubricFamilyId && ctx.rubrics) {
+    const rubric = ctx.rubrics.find((r) => r.familyId === state.rubricFamilyId);
+    if (!rubric) errors.rubricFamilyId = "This rubric was archived or removed. Pick another, or none.";
+    else if (!rubricAllowsType(rubric, type)) errors.rubricFamilyId = "This rubric isn't set up for this interview type. Pick another, or none.";
+  }
 }
 
 /** All client-side errors, keyed by the same field names the server uses. */

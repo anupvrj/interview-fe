@@ -1,7 +1,8 @@
 "use client";
 
 import { StatusBadge } from "@/components/b2b/StatusBadge";
-import type { AssignmentInput } from "@/lib/b2b/api";
+import { CriteriaList } from "@/components/b2b/rubrics/CriteriaList";
+import type { AssignmentInput, RubricCriterion } from "@/lib/b2b/api";
 import { isAiType } from "@/lib/b2b/scheduleForm";
 import { LANGUAGE_LABEL } from "./display";
 import { useProblemTitles } from "./useProblemTitles";
@@ -11,6 +12,9 @@ export type GuidanceContent = Pick<
   AssignmentInput,
   "interviewType" | "durationMinutes" | "role" | "experience" | "language" | "targetCompany" | "jobDescription" | "topics" | "questions" | "passingScore" | "codingProblemIds" | "systemDesignProblemId"
 >;
+
+/** A scoring rubric as the summary shows it: the frozen version once published, criteria when known. */
+export type RubricSummary = { name: string; version?: number | null; criteria?: RubricCriterion[] };
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -22,7 +26,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 /** Read-only view of what each student's interview will be built from. */
-export function GuidanceSummary({ content, typeLabel }: { content: GuidanceContent; typeLabel: string }) {
+export function GuidanceSummary({ content, typeLabel, rubric }: { content: GuidanceContent; typeLabel: string; rubric?: RubricSummary | null }) {
   const ai = isAiType(content.interviewType);
   const topics = content.topics ?? [];
   const questions = content.questions ?? [];
@@ -38,6 +42,7 @@ export function GuidanceSummary({ content, typeLabel }: { content: GuidanceConte
         <Row label="Language">{LANGUAGE_LABEL[content.language === "hi" ? "hi" : "en"]}</Row>
         {content.targetCompany ? <Row label="Target company">{content.targetCompany}</Row> : null}
         {content.passingScore != null ? <Row label="Passing score">{content.passingScore} / 100</Row> : null}
+        {ai && rubric !== undefined ? <Row label="Scoring rubric">{rubric ? `${rubric.name}${rubric.version ? ` (version ${rubric.version})` : ""}` : "None"}</Row> : null}
         {content.interviewType === "system_design" ? (
           <Row label="System design problem">{content.systemDesignProblemId ? (titles[content.systemDesignProblemId] ?? content.systemDesignProblemId) : "Not chosen"}</Row>
         ) : null}
@@ -104,6 +109,17 @@ export function GuidanceSummary({ content, typeLabel }: { content: GuidanceConte
             ) : (
               <p className="mt-1 text-[13px] text-muted-foreground">No set questions.</p>
             )}
+          </div>
+        </div>
+      ) : null}
+
+      {ai && rubric?.criteria?.length ? (
+        <div className="min-w-0">
+          <h3 className="text-[14px] font-semibold text-foreground">
+            Rubric criteria <span className="font-normal text-muted-foreground">({rubric.criteria.length})</span>
+          </h3>
+          <div className="mt-2">
+            <CriteriaList criteria={rubric.criteria} showDescriptions={false} />
           </div>
         </div>
       ) : null}
