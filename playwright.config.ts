@@ -52,7 +52,7 @@ export default defineConfig({
     {
       name: "desktop",
       use: { ...devices["Desktop Chrome"] },
-      testIgnore: [/auth\.setup\.ts/, /\.signed-in\.spec\.ts/, /b2b\//],
+      testIgnore: [/auth\.setup\.ts/, /\.signed-in\.spec\.ts/, /e2e\/b2b\//],
     },
     {
       // Signed in as the dummy test user (QA database). Runs the setup first.
@@ -78,7 +78,7 @@ export default defineConfig({
     {
       name: "mobile",
       use: { ...devices["Pixel 7"] },
-      testIgnore: [/auth\.setup\.ts/, /\.signed-in\.spec\.ts/, /b2b\//],
+      testIgnore: [/auth\.setup\.ts/, /\.signed-in\.spec\.ts/, /e2e\/b2b\//],
       grep: /@mobile/,
     },
   ],

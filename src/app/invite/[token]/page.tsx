@@ -65,7 +65,7 @@ export default function InvitePage() {
 
   if (loadError) {
     return (
-      <AuthCardLayout title="We couldn't open this invitation" subtitle={loadError}>
+      <AuthCardLayout documentTitle="Accept invitation" title="We couldn't open this invitation" subtitle={loadError}>
         <Button className="h-11 w-full rounded-xl" onClick={() => void load()}>
           Try again
         </Button>
@@ -74,7 +74,7 @@ export default function InvitePage() {
   }
   if (!preview || !isLoaded) {
     return (
-      <AuthCardLayout title="Opening your invitation…">
+      <AuthCardLayout documentTitle="Accept invitation" title="Opening your invitation…">
         <div className="flex justify-center py-6">
           <Loader2 className="size-6 animate-spin text-primary" aria-label="Loading" />
         </div>
@@ -85,7 +85,7 @@ export default function InvitePage() {
   if (preview.status !== "valid") {
     const t = STATE_TEXT[preview.status];
     return (
-      <AuthCardLayout title={t.title} subtitle={t.body}>
+      <AuthCardLayout documentTitle="Accept invitation" title={t.title} subtitle={t.body}>
         <Button asChild variant="outline" className="h-11 w-full rounded-xl">
           <Link href="/sign-in">Go to sign in</Link>
         </Button>
@@ -95,7 +95,7 @@ export default function InvitePage() {
 
   if (preview.institutePaused) {
     return (
-      <AuthCardLayout title={`${preview.institutionName}'s access is paused`} subtitle="Please try again later, or contact your placement office.">
+      <AuthCardLayout documentTitle="Accept invitation" title={`${preview.institutionName}'s access is paused`} subtitle="Please try again later, or contact your placement office.">
         <span />
       </AuthCardLayout>
     );
@@ -103,7 +103,7 @@ export default function InvitePage() {
 
   const signedInEmail = user?.primaryEmailAddress?.emailAddress;
   return (
-    <AuthCardLayout title={`Join ${preview.institutionName}`} subtitle={`You've been invited as ${preview.roleLabel.toLowerCase()} on InterviewTrix.`}>
+    <AuthCardLayout documentTitle="Accept invitation" title={`Join ${preview.institutionName}`} subtitle={`You've been invited as ${preview.roleLabel.toLowerCase()} on InterviewTrix.`}>
       <div className="space-y-4">
         <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/30 p-3 text-[13.5px]">
           <Building2 className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden />

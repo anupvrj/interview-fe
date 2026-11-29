@@ -116,6 +116,38 @@ async function openReview() {
   await flush();
 }
 
+describe("ScheduleWizard accessibility", () => {
+  it("on Next with errors focuses the first invalid field and announces a summary; a step change focuses the step heading", async () => {
+    render(<ScheduleWizard institutionId="i1" />);
+    await flush();
+    click(button("Next"));
+    await flush();
+    expect(document.activeElement).toBe(titleInput());
+    const status = document.querySelector('[role="status"][aria-live="polite"]')!;
+    expect(status.textContent).toMatch(/2 fields need attention\. Give this interview a title\./);
+
+    // The radio group links its error and is labelled by its legend.
+    const group = document.querySelector('[role="radiogroup"]')!;
+    expect(group.getAttribute("aria-invalid")).toBe("true");
+    const describedBy = group.getAttribute("aria-describedby")!.split(" ");
+    expect(describedBy.map((id) => document.getElementById(id)?.textContent).join(" ")).toContain("Choose an interview type.");
+    expect(document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent).toContain("Interview type");
+
+    type(titleInput(), "Week 1 screening");
+    click(button("Next"));
+    await flush();
+    // Only the type is still missing: focus goes to its first enabled radio.
+    expect(document.activeElement).toBe(radio("technical_screening"));
+
+    click(radio("technical_screening"));
+    click(button("Next"));
+    await flush();
+    const heading = document.activeElement as HTMLElement;
+    expect(heading.tagName).toBe("H2");
+    expect(heading.textContent).toMatch(/^Step 2 of 4/);
+  });
+});
+
 describe("ScheduleWizard", () => {
   it("shows plan limits, blocks Next until step 1 is valid, then saves a draft in ISO time", async () => {
     render(<ScheduleWizard institutionId="i1" />);

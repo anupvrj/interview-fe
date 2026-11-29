@@ -41,7 +41,7 @@ export function ScheduleSectionTabs({ institutionId, value }: { institutionId: s
           aria-current={value === k ? "page" : undefined}
           className={cn(
             "inline-flex h-10 shrink-0 items-center rounded-lg px-4 text-[13.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
-            value === k ? "bg-primary text-white" : "text-muted-foreground hover:text-foreground",
+            value === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
           )}
         >
           {LABELS[k]}

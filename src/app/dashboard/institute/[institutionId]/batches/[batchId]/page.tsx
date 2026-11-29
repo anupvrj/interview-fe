@@ -7,7 +7,7 @@ import { Archive, ArchiveRestore, BarChart3, CalendarClock, Pencil, Search, User
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { B2BPage, ConfirmDialog, DataTable, EmptyState, ErrorState, ExportButton, PageHero, PageTabs, SectionCard, Skeleton, StatusBadge, controlClass, usePageTab, type Column } from "@/components/b2b";
+import { B2BPage, ConfirmDialog, DataTable, EmptyState, ErrorState, ExportButton, PageHero, PageTabPanel, PageTabs, SectionCard, Skeleton, StatusBadge, controlClass, usePageTab, type Column } from "@/components/b2b";
 import { AddStudents } from "@/components/b2b/AddStudents";
 import { BatchForm } from "@/components/b2b/BatchForm";
 import { useActiveRole } from "@/components/roles/ActiveRoleProvider";
@@ -166,105 +166,107 @@ export default function BatchDetailPage() {
           This batch is archived. Its reports stay available; restore it to add students or schedule interviews.
         </p>
       ) : null}
-      <PageTabs tabs={[{ key: "students", label: "Students", count: batch.memberCount }, { key: "details", label: "Details" }]} value={tab} onChange={setTab} label="Batch sections" />
+      <PageTabs tabs={[{ key: "students", label: "Students", count: batch.memberCount }, { key: "details", label: "Details" }]} value={tab} onChange={setTab} label="Batch sections" idBase="batch-sections" />
 
+      <PageTabPanel idBase="batch-sections" tabKey={tab} className="space-y-5 lg:space-y-6">
       {tab === "students" ? (
-        <SectionCard bodyClassName="p-0">
-          <DataTable
-            rows={students ?? []}
-            columns={columns}
-            rowKey={(s) => s.clerkId}
-            loading={!students && !studentsError}
-            error={studentsError}
-            onRetry={() => void loadStudents()}
-            caption={`Students in ${batch.name}`}
-            pageSize={25}
-            empty={
-              <EmptyState
-                icon={Users}
-                title="No students in this batch yet"
-                description={caps.manageBatches ? "Add students who are already in your institute, or invite new ones straight into this batch." : undefined}
-                action={
-                  caps.manageBatches && !archived ? (
-                    <div className="flex flex-wrap justify-center gap-2">
-                      <Button onClick={() => setPickOpen(true)}>Add existing students</Button>
-                      <Button variant="outline" onClick={() => setInviteOpen(true)}>
-                        Invite new students
-                      </Button>
-                    </div>
-                  ) : undefined
-                }
-              />
+          <SectionCard bodyClassName="p-0">
+            <DataTable
+              rows={students ?? []}
+              columns={columns}
+              rowKey={(s) => s.clerkId}
+              loading={!students && !studentsError}
+              error={studentsError}
+              onRetry={() => void loadStudents()}
+              caption={`Students in ${batch.name}`}
+              pageSize={25}
+              empty={
+                <EmptyState
+                  icon={Users}
+                  title="No students in this batch yet"
+                  description={caps.manageBatches ? "Add students who are already in your institute, or invite new ones straight into this batch." : undefined}
+                  action={
+                    caps.manageBatches && !archived ? (
+                      <div className="flex flex-wrap justify-center gap-2">
+                        <Button onClick={() => setPickOpen(true)}>Add existing students</Button>
+                        <Button variant="outline" onClick={() => setInviteOpen(true)}>
+                          Invite new students
+                        </Button>
+                      </div>
+                    ) : undefined
+                  }
+                />
+              }
+            />
+          </SectionCard>
+        ) : (
+          <SectionCard
+            title="Batch details"
+            actions={
+              caps.manageBatches ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" onClick={() => setEditOpen(true)}>
+                    <Pencil className="mr-2 size-4" aria-hidden />
+                    Edit
+                  </Button>
+                  {archived ? (
+                    <Button
+                      variant="outline"
+                      onClick={async () => {
+                        try {
+                          await rosterApi.restoreBatch(institutionId, batchId);
+                          toast.success("Batch restored");
+                          reload();
+                        } catch (e) {
+                          toast.error(e instanceof B2BApiError ? e.message : "Couldn't restore the batch");
+                        }
+                      }}
+                    >
+                      <ArchiveRestore className="mr-2 size-4" aria-hidden />
+                      Restore
+                    </Button>
+                  ) : (
+                    <Button variant="outline" onClick={() => setArchiveOpen(true)}>
+                      <Archive className="mr-2 size-4" aria-hidden />
+                      Archive
+                    </Button>
+                  )}
+                </div>
+              ) : undefined
             }
-          />
-        </SectionCard>
-      ) : (
-        <SectionCard
-          title="Batch details"
-          actions={
-            caps.manageBatches ? (
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => setEditOpen(true)}>
-                  <Pencil className="mr-2 size-4" aria-hidden />
-                  Edit
-                </Button>
-                {archived ? (
-                  <Button
-                    variant="outline"
-                    onClick={async () => {
-                      try {
-                        await rosterApi.restoreBatch(institutionId, batchId);
-                        toast.success("Batch restored");
-                        reload();
-                      } catch (e) {
-                        toast.error(e instanceof B2BApiError ? e.message : "Couldn't restore the batch");
-                      }
-                    }}
-                  >
-                    <ArchiveRestore className="mr-2 size-4" aria-hidden />
-                    Restore
-                  </Button>
-                ) : (
-                  <Button variant="outline" onClick={() => setArchiveOpen(true)}>
-                    <Archive className="mr-2 size-4" aria-hidden />
-                    Archive
-                  </Button>
-                )}
-              </div>
-            ) : undefined
-          }
-        >
-          <dl className="grid gap-x-8 gap-y-4 text-[13.5px] sm:grid-cols-2 lg:grid-cols-3">
-            {(
-              [
-                ["Code", batch.code],
-                ["Department / branch", batch.department],
-                ["Degree / programme", batch.degree],
-                ["Specialisation", batch.specialisation],
-                ["Section", batch.section],
-                ["Academic year", batch.academicYear],
-                ["Year of study", batch.studyYear ? `Year ${batch.studyYear}` : null],
-                ["Semester", batch.semester ? `Semester ${batch.semester}` : null],
-                ["Graduation year", batch.graduationYear],
-                ["Capacity", batch.maxStudents ?? "No limit"],
-                ["Dates", batch.startDate || batch.endDate ? `${fmt(batch.startDate)} – ${fmt(batch.endDate)}` : null],
-                ["Coordinators", batch.coordinators.map((c) => c.name || c.email).join(", ") || null],
-              ] as const
-            ).map(([k, v]) => (
-              <div key={k}>
-                <dt className="text-[12px] font-medium uppercase tracking-wide text-muted-foreground">{k}</dt>
-                <dd className="mt-0.5 text-foreground">{v === null || v === undefined || v === "" ? "—" : String(v)}</dd>
-              </div>
-            ))}
-            {batch.notes ? (
-              <div className="sm:col-span-2 lg:col-span-3">
-                <dt className="text-[12px] font-medium uppercase tracking-wide text-muted-foreground">Notes</dt>
-                <dd className="mt-0.5 whitespace-pre-wrap text-foreground">{batch.notes}</dd>
-              </div>
-            ) : null}
-          </dl>
-        </SectionCard>
-      )}
+          >
+            <dl className="grid gap-x-8 gap-y-4 text-[13.5px] sm:grid-cols-2 lg:grid-cols-3">
+              {(
+                [
+                  ["Code", batch.code],
+                  ["Department / branch", batch.department],
+                  ["Degree / programme", batch.degree],
+                  ["Specialisation", batch.specialisation],
+                  ["Section", batch.section],
+                  ["Academic year", batch.academicYear],
+                  ["Year of study", batch.studyYear ? `Year ${batch.studyYear}` : null],
+                  ["Semester", batch.semester ? `Semester ${batch.semester}` : null],
+                  ["Graduation year", batch.graduationYear],
+                  ["Capacity", batch.maxStudents ?? "No limit"],
+                  ["Dates", batch.startDate || batch.endDate ? `${fmt(batch.startDate)} – ${fmt(batch.endDate)}` : null],
+                  ["Coordinators", batch.coordinators.map((c) => c.name || c.email).join(", ") || null],
+                ] as const
+              ).map(([k, v]) => (
+                <div key={k}>
+                  <dt className="text-[12px] font-medium uppercase tracking-wide text-muted-foreground">{k}</dt>
+                  <dd className="mt-0.5 text-foreground">{v === null || v === undefined || v === "" ? "—" : String(v)}</dd>
+                </div>
+              ))}
+              {batch.notes ? (
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <dt className="text-[12px] font-medium uppercase tracking-wide text-muted-foreground">Notes</dt>
+                  <dd className="mt-0.5 whitespace-pre-wrap text-foreground">{batch.notes}</dd>
+                </div>
+              ) : null}
+            </dl>
+          </SectionCard>
+        )}
+      </PageTabPanel>
 
       <BatchForm institutionId={institutionId} open={editOpen} onOpenChange={setEditOpen} batch={batch} academic={academic} onSaved={(b) => setBatch(b)} />
       <PickStudents

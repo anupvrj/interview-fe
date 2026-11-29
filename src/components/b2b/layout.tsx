@@ -1,9 +1,11 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
 import { ChevronRight, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useDocumentTitle } from "@/lib/a11y/useDocumentTitle";
 import { Mono } from "@/components/marketing-2026/primitives";
 import { EASE, Eyebrow, dash2026Scope } from "@/components/dashboard-2026/ui";
 
@@ -11,9 +13,23 @@ import { EASE, Eyebrow, dash2026Scope } from "@/components/dashboard-2026/ui";
  * B2B page wrapper: the 2026 type scope and the same width/spacing as the candidate dashboard.
  * Every institute and super-admin page renders inside one of these.
  */
-export function B2BPage({ children, className, breadcrumb }: { children: React.ReactNode; className?: string; breadcrumb?: Crumb[] }) {
+export function B2BPage({ children, className, breadcrumb, title }: { children: React.ReactNode; className?: string; breadcrumb?: Crumb[]; title?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [heading, setHeading] = useState<string | null>(null);
+  // Page title (WCAG 2.4.2): `title` if given, else the page's h1 (kept in sync as data loads).
+  useEffect(() => {
+    if (title) return;
+    const root = ref.current;
+    if (!root) return;
+    const read = () => setHeading(root.querySelector("h1")?.textContent?.trim() || null);
+    read();
+    const mo = new MutationObserver(read);
+    mo.observe(root, { childList: true, subtree: true, characterData: true });
+    return () => mo.disconnect();
+  }, [title]);
+  useDocumentTitle(title ?? heading ?? breadcrumb?.[breadcrumb.length - 1]?.label);
   return (
-    <div className={cn(dash2026Scope, "mx-auto w-full max-w-7xl space-y-5 lg:space-y-6", className)}>
+    <div ref={ref} className={cn(dash2026Scope, "mx-auto w-full max-w-7xl space-y-5 lg:space-y-6", className)}>
       {breadcrumb?.length ? <Breadcrumb items={breadcrumb} /> : null}
       {children}
     </div>
@@ -134,7 +150,7 @@ export function KpiStrip({ kpis, className }: { kpis: Kpi[]; className?: string 
             <dt className="flex items-center gap-1 text-[12.5px] text-muted-foreground">
               <span className="truncate">{k.label}</span>
               {k.definition ? (
-                <span title={k.definition} aria-label={`${k.label}: ${k.definition}`} className="inline-flex shrink-0 text-muted-foreground/70">
+                <span title={k.definition} aria-label={`${k.label}: ${k.definition}`} className="inline-flex shrink-0 text-muted-foreground">
                   <Info className="size-3.5" aria-hidden />
                 </span>
               ) : null}
@@ -173,9 +189,12 @@ export function SectionCard({
   className,
   bodyClassName,
   id,
+  headingLevel = 2,
 }: {
   eyebrow?: string;
   title?: string;
+  /** 1 when this card's title is the page's main heading (pages without a PageHero). */
+  headingLevel?: 1 | 2;
   description?: React.ReactNode;
   actions?: React.ReactNode;
   children: React.ReactNode;
@@ -190,7 +209,13 @@ export function SectionCard({
         <header className="flex flex-col gap-3 px-5 pt-5 sm:flex-row sm:items-start sm:justify-between md:px-6 md:pt-6">
           <div className="min-w-0">
             {eyebrow ? <Mono className="text-[11px] uppercase tracking-wider text-muted-foreground">{eyebrow}</Mono> : null}
-            {title ? <h2 className="mt-1 text-[17px] font-bold tracking-tight text-foreground">{title}</h2> : null}
+            {title ? (
+              headingLevel === 1 ? (
+                <h1 className="mt-1 text-[17px] font-bold tracking-tight text-foreground">{title}</h1>
+              ) : (
+                <h2 className="mt-1 text-[17px] font-bold tracking-tight text-foreground">{title}</h2>
+              )
+            ) : null}
             {description ? <p className="mt-1 text-[13px] text-muted-foreground">{description}</p> : null}
           </div>
           {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}

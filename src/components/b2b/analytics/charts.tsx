@@ -207,10 +207,10 @@ export function ScoreDistribution({ data, base, search, actions }: { data: Overv
             </BarChart>
           </Plot>
         </div>
-        <ul aria-label="Open a score band" className="flex flex-wrap gap-x-3 gap-y-1 text-[12.5px]">
+        <ul aria-label="Open a score band" className="flex flex-wrap gap-x-3 gap-y-1.5 text-[12.5px]">
           {rows.map((r) => (
             <li key={r.bucket}>
-              <Link href={recordsHref(base, "score_bucket", search, r.bucket)} className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+              <Link href={recordsHref(base, "score_bucket", search, r.bucket)} className="inline-flex min-h-[24px] items-center gap-1 py-1 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
                 {r.label}: <span className="font-semibold tabular-nums text-foreground">{countText(r.count)}</span>
               </Link>
             </li>

@@ -86,7 +86,7 @@ export function ToppersCard({ institutionId, filters, base, today, canExport }: 
               type="button"
               aria-pressed={period === p}
               onClick={() => go({ period: p })}
-              className={cn("h-9 flex-1 rounded-lg px-4 text-[13px] font-medium transition-colors sm:flex-none", period === p ? "bg-primary text-white" : "text-muted-foreground hover:text-foreground")}
+              className={cn("h-9 flex-1 rounded-lg px-4 text-[13px] font-medium transition-colors sm:flex-none", period === p ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}
             >
               {p === "week" ? "Week" : "Month"}
             </button>

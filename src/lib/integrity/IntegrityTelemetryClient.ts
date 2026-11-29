@@ -90,21 +90,34 @@ export class IntegrityTelemetryClient {
   }
 }
 
-async function authHeaders(): Promise<Record<string, string>> {
+async function authHeaders(forceFreshToken = false): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
-  if (typeof window !== "undefined") {
-    const userId = localStorage.getItem("clerk-user-id");
-    if (userId) headers["x-user-id"] = userId;
-  }
+  // Only a verified Clerk token is accepted by the backend (no x-user-id header).
   try {
-    const token = await getAuthToken();
+    const token = forceFreshToken ? await freshClerkToken() : await getAuthToken();
     if (token) headers.Authorization = `Bearer ${token}`;
   } catch {
     /* ignore */
   }
   return headers;
+}
+
+/** A new token straight from Clerk (skips the cache), for a retry after a 401. */
+async function freshClerkToken(): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  const clerk = (window as unknown as {
+    Clerk?: { session?: { getToken: (o?: { skipCache?: boolean }) => Promise<string | null> } };
+  }).Clerk;
+  return (await clerk?.session?.getToken({ skipCache: true })) ?? (await getAuthToken());
+}
+
+/** fetch with the Bearer token; a 401 (token expired mid-session) is retried once with a fresh token. */
+export async function fetchWithAuth(url: string, init: Omit<RequestInit, "headers">): Promise<Response> {
+  const first = await fetch(url, { ...init, headers: await authHeaders() });
+  if (first.status !== 401) return first;
+  return fetch(url, { ...init, headers: await authHeaders(true) });
 }
 
 export function integrityEventsUrl(
@@ -132,10 +145,8 @@ export async function postIntegrityEvents(
   keepalive?: boolean,
 ): Promise<void> {
   if (events.length === 0) return;
-  const headers = await authHeaders();
-  await fetch(integrityEventsUrl(kind, sessionId), {
+  await fetchWithAuth(integrityEventsUrl(kind, sessionId), {
     method: "POST",
-    headers,
     body: JSON.stringify({ events }),
     keepalive: Boolean(keepalive),
     credentials: "include",
@@ -152,10 +163,8 @@ export async function postIntegrityEvidence(
     timestamp: number;
   },
 ): Promise<void> {
-  const headers = await authHeaders();
-  await fetch(integrityEvidenceUrl(kind, sessionId), {
+  await fetchWithAuth(integrityEvidenceUrl(kind, sessionId), {
     method: "POST",
-    headers,
     body: JSON.stringify(payload),
     credentials: "include",
   });
@@ -179,10 +188,8 @@ async function voiceprintJson<T>(
   action: "challenge" | "enroll" | "verify",
   body?: Record<string, unknown>,
 ): Promise<T> {
-  const headers = await authHeaders();
-  const response = await fetch(integrityVoiceprintUrl(kind, sessionId, action), {
+  const response = await fetchWithAuth(integrityVoiceprintUrl(kind, sessionId, action), {
     method: "POST",
-    headers,
     body: body ? JSON.stringify(body) : "{}",
     credentials: "include",
   });

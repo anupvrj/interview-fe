@@ -313,11 +313,11 @@ function StatusChips({ counts, value, onChange }: { counts?: Record<ScheduleDisp
       onClick={onClick}
       className={cn(
         "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-colors",
-        active ? "border-primary bg-primary text-white" : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground",
+        active ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground",
       )}
     >
       {label}
-      {count !== undefined ? <span className={cn("tabular-nums", active ? "text-white/80" : "text-muted-foreground")}>{count}</span> : null}
+      {count !== undefined ? <span className={cn("tabular-nums", active ? "text-primary-foreground" : "text-muted-foreground")}>{count}</span> : null}
     </button>
   );
   return (

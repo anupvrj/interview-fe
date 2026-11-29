@@ -25,6 +25,8 @@ import {
   ToggleRow,
   controlClass,
   type Column,
+  PageTabPanel,
+  PageTabs,
 } from "@/components/b2b";
 import { ContractEditor, SummaryList, contractSummary } from "@/components/b2b/super/ContractEditor";
 import { STAFF_ROLE_LABEL as ROLE_LABEL, StaffManager } from "@/components/b2b/StaffManager";
@@ -140,35 +142,22 @@ export default function SuperAdminInstitutionPage() {
         <div role="status" className="space-y-1 rounded-[18px] border border-amber-300/60 bg-amber-50/60 p-4 text-[13.5px] dark:border-amber-500/30 dark:bg-amber-500/5">
           {inst.warnings.map((w) => (
             <p key={w} className="flex gap-2 text-foreground">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden /> {w}
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden /> {w}
             </p>
           ))}
         </div>
       ) : null}
 
-      <div role="tablist" aria-label="Institute sections" className="flex gap-1 overflow-x-auto rounded-xl border border-border bg-background p-1">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            role="tab"
-            type="button"
-            aria-selected={tab === t.key}
-            onClick={() => setTab(t.key)}
-            className={cn("h-10 shrink-0 rounded-lg px-4 text-[13.5px] font-medium transition-colors", tab === t.key ? "bg-primary text-white" : "text-muted-foreground hover:text-foreground")}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <PageTabs tabs={TABS} value={tab} onChange={setTab} label="Institute sections" idBase="institute-sections" />
 
-      <div role="tabpanel">
+      <PageTabPanel idBase="institute-sections" tabKey={tab}>
         {tab === "overview" ? <OverviewTab inst={inst} catalogue={catalogue} onChanged={setInst} /> : null}
         {tab === "contract" ? <ContractTab inst={inst} catalogue={catalogue} onChanged={setInst} /> : null}
         {tab === "profile" ? <ProfileTab inst={inst} onChanged={setInst} /> : null}
         {tab === "admins" ? <StaffManager institutionId={inst.id} /> : null}
         {tab === "integrity" ? <IntegrityTab inst={inst} onSaved={() => void load()} /> : null}
         {tab === "activity" ? <ActivityTab institutionId={inst.id} /> : null}
-      </div>
+      </PageTabPanel>
     </B2BPage>
   );
 }
@@ -222,7 +211,7 @@ function OverviewTab({ inst, catalogue, onChanged }: { inst: InstitutionDto; cat
               </Button>
             ) : null}
             {active ? (
-              <Button variant="outline" className="h-11 rounded-xl text-red-600 hover:text-red-700" onClick={() => setDialog("suspend")}>
+              <Button variant="outline" className="h-11 rounded-xl text-red-700 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300" onClick={() => setDialog("suspend")}>
                 <Pause className="mr-2 size-4" aria-hidden /> Suspend access
               </Button>
             ) : (

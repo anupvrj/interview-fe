@@ -2,6 +2,8 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useClerk } from "@clerk/nextjs";
+import { Button } from "@/components/ui/button";
 import { Building2, Loader2, UserRound } from "lucide-react";
 import { AuthCardLayout } from "@/components/app/AuthCardLayout";
 import { userApi, type User } from "@/lib/api";
@@ -17,13 +19,15 @@ function ChooseContext() {
   const [profile, setProfile] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState<IxContext | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const { signOut } = useClerk();
 
   useEffect(() => {
     userApi
       .getMyProfile()
       .then(setProfile)
-      .catch(() => setError("We couldn't load your account. Please refresh."));
-  }, []);
+      .catch(() => setError("We couldn't load your account. Try again, or sign out and back in."));
+  }, [attempt]);
 
   const choose = (ctx: IxContext) => {
     setPicking(ctx);
@@ -32,10 +36,29 @@ function ChooseContext() {
     window.location.assign(next);
   };
 
-  if (error) return <AuthCardLayout title="Something went wrong" subtitle={error}><span /></AuthCardLayout>;
+  if (error) {
+    return (
+      <AuthCardLayout title="Something went wrong" subtitle={error} documentTitle="Choose a workspace">
+        <div role="alert" className="flex flex-col gap-2 sm:flex-row sm:justify-center">
+          <Button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </Button>
+          <Button type="button" variant="outline" onClick={() => void signOut({ redirectUrl: "/sign-in" })}>
+            Sign out
+          </Button>
+        </div>
+      </AuthCardLayout>
+    );
+  }
   if (!profile) {
     return (
-      <AuthCardLayout title="Loading your workspaces…">
+      <AuthCardLayout title="Loading your workspaces…" documentTitle="Choose a workspace">
         <div className="flex justify-center py-6">
           <Loader2 className="size-6 animate-spin text-primary" aria-label="Loading" />
         </div>
@@ -63,17 +86,16 @@ function ChooseContext() {
     },
   ];
   return (
-    <AuthCardLayout title={`Welcome, ${profile.name?.split(" ")[0] || "there"}`} subtitle="Where would you like to continue? You can switch any time from the top bar.">
-      <div className="grid gap-3" role="list">
+    <AuthCardLayout title={`Welcome, ${profile.name?.split(" ")[0] || "there"}`} subtitle="Where would you like to continue? You can switch any time from the top bar." documentTitle="Choose a workspace">
+      <ul className="grid gap-3" aria-label="Workspaces">
         {options.map((o) => (
+          <li key={o.ctx}>
           <button
-            key={o.ctx}
             type="button"
-            role="listitem"
             onClick={() => choose(o.ctx)}
             disabled={!!picking}
             className={cn(
-              "flex w-full items-start gap-3 rounded-2xl border border-border bg-card p-4 text-left transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+              "flex w-full items-start gap-3 rounded-2xl border border-border bg-card p-4 text-left transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
               picking === o.ctx && "border-primary",
             )}
           >
@@ -86,8 +108,9 @@ function ChooseContext() {
             </span>
             {picking === o.ctx ? <Loader2 className="ml-auto size-4 animate-spin text-primary" aria-hidden /> : null}
           </button>
+          </li>
         ))}
-      </div>
+      </ul>
     </AuthCardLayout>
   );
 }

@@ -20,9 +20,9 @@ export function ThemeToggle({ className }: Readonly<{ className?: string }>) {
       title={isDark ? "Light mode" : "Dark mode"}
     >
       {isDark ? (
-        <Sun className="h-4 w-4 text-amber-400" />
+        <Sun className="h-4 w-4 text-amber-400" aria-hidden />
       ) : (
-        <Moon className="h-4 w-4 text-muted-foreground" />
+        <Moon className="h-4 w-4 text-muted-foreground" aria-hidden />
       )}
     </Button>
   );

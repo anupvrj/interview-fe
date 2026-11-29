@@ -28,6 +28,7 @@ import { InterviewCategoryPicker, type ExtraRoundCard } from "./InterviewCategor
 import { useInterviewCategoriesQuery } from "@/hooks/queries/useInterviewCategoriesQuery";
 import { visibleInterviewCategories } from "@/lib/interviewCategories";
 import { BlockedState } from "@/components/b2b/states";
+import { ChartCard } from "@/components/b2b/ChartCard";
 import { ScheduledInterviewList } from "@/components/b2b/student/ScheduledInterviewList";
 import { visibleScheduleCount } from "@/components/b2b/student/scheduleDisplay";
 import { aiRoundCards, allRoundOffered, institutePractice, selfPracticeOff, withPracticeAllowance, type RoundCard } from "@/components/b2b/student/practiceDisplay";
@@ -279,7 +280,7 @@ export function CandidateHome() {
             <div key={k} className="border-border px-5 py-4 md:px-6">
               <p className="text-[12.5px] text-muted-foreground">{k}</p>
               <Mono className="mt-1 block text-[24px] tracking-tight text-foreground">{v}</Mono>
-              <p className="text-[11.5px] text-muted-foreground/80">{d}</p>
+              <p className="text-[11.5px] text-muted-foreground">{d}</p>
             </div>
           ))}
         </motion.div>
@@ -352,52 +353,71 @@ export function CandidateHome() {
 
       {/* ── Last 14 days: one measure per chart */}
       <section className="grid gap-4 lg:grid-cols-[1.25fr_1fr]">
-        <div className="rounded-[18px] border border-border bg-card p-5 md:p-6">
-          <div className="flex items-baseline justify-between gap-3">
-            <div>
-              <Mono className="text-[11px] text-muted-foreground">LAST {DAYS} DAYS</Mono>
-              <h3 className="mt-1 text-[17px] font-bold tracking-tight text-foreground">AI interview sessions</h3>
-            </div>
-            <Mono className="text-[13px] text-muted-foreground">{daily.reduce((n, d) => n + d.sessions, 0)} total</Mono>
-          </div>
-          <div className="mt-4 h-[220px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={daily} margin={{ top: 4, right: 4, left: -24, bottom: 0 }} barCategoryGap="28%">
-                <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeOpacity={0.6} />
-                <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={18} />
-                <YAxis allowDecimals={false} tick={axis} tickLine={false} axisLine={false} />
-                <Tooltip {...tooltip} formatter={(v: number) => [v, "Sessions"]} />
-                <Bar dataKey="sessions" name="Sessions" fill={chartFill} radius={[4, 4, 0, 0]} maxBarSize={22} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-        <div className="rounded-[18px] border border-border bg-card p-5 md:p-6">
-          <div className="flex items-baseline justify-between gap-3">
-            <div>
-              <Mono className="text-[11px] text-muted-foreground">LAST {DAYS} DAYS</Mono>
-              <h3 className="mt-1 text-[17px] font-bold tracking-tight text-foreground">Average score</h3>
-            </div>
-            <Mono className="text-[13px] text-muted-foreground">out of 100</Mono>
-          </div>
-          <div className="mt-4 h-[220px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={daily} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
-                <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeOpacity={0.6} />
-                <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={18} />
-                <YAxis domain={[0, 100]} ticks={[0, 50, 100]} tick={axis} tickLine={false} axisLine={false} />
-                <Tooltip {...tooltip} cursor={{ stroke: "hsl(var(--border))" }} formatter={(v: number) => [`${v}/100`, "Average score"]} />
-                <Line type="monotone" dataKey="avgScore" name="Average score" stroke="#1F8FFF" strokeWidth={2} connectNulls dot={{ r: 4, strokeWidth: 2, fill: "hsl(var(--card))" }} activeDot={{ r: 5 }} />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-          <p className="mt-2 text-[12px] text-muted-foreground">
-            {stats.credits > 0 ? <>Credits used in this window: <Mono className="text-foreground">{stats.credits}</Mono></> : "Days without a scored round are skipped."}
-          </p>
-        </div>
+        <ChartCard
+          eyebrow={`Last ${DAYS} days`}
+          title="AI interview sessions"
+          height={220}
+          actions={<Mono className="text-[13px] text-muted-foreground">{daily.reduce((n, d) => n + d.sessions, 0)} total</Mono>}
+          summary={sessionsChartSummary(daily)}
+          table={{ headers: ["Day", "Sessions"], rows: daily.map((d) => [d.label, d.sessions]) }}
+        >
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={daily} margin={{ top: 4, right: 4, left: -24, bottom: 0 }} barCategoryGap="28%">
+              <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeOpacity={0.6} />
+              <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={18} />
+              <YAxis allowDecimals={false} tick={axis} tickLine={false} axisLine={false} />
+              <Tooltip {...tooltip} formatter={(v: number) => [v, "Sessions"]} />
+              <Bar dataKey="sessions" name="Sessions" fill={chartFill} radius={[4, 4, 0, 0]} maxBarSize={22} />
+            </BarChart>
+          </ResponsiveContainer>
+        </ChartCard>
+        <ChartCard
+          eyebrow={`Last ${DAYS} days`}
+          title="Average score"
+          height={220}
+          actions={<Mono className="text-[13px] text-muted-foreground">out of 100</Mono>}
+          summary={scoreChartSummary(daily)}
+          table={{ headers: ["Day", "Average score"], rows: daily.filter((d) => d.avgScore != null).map((d) => [d.label, `${d.avgScore} / 100`]) }}
+          footer={
+            <p className="mt-2 text-[12px] text-muted-foreground">
+              {stats.credits > 0 ? <>Credits used in this window: <Mono className="text-foreground">{stats.credits}</Mono></> : "Days without a scored round are skipped."}
+            </p>
+          }
+        >
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={daily} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
+              <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeOpacity={0.6} />
+              <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={18} />
+              <YAxis domain={[0, 100]} ticks={[0, 50, 100]} tick={axis} tickLine={false} axisLine={false} />
+              <Tooltip {...tooltip} cursor={{ stroke: "hsl(var(--border))" }} formatter={(v: number) => [`${v}/100`, "Average score"]} />
+              <Line type="monotone" dataKey="avgScore" name="Average score" stroke="#1F8FFF" strokeWidth={2} connectNulls dot={{ r: 4, strokeWidth: 2, fill: "hsl(var(--card))" }} activeDot={{ r: 5 }} />
+            </LineChart>
+          </ResponsiveContainer>
+        </ChartCard>
       </section>
 
       <PracticeSessionGateDialogs {...practiceGate} />
     </div>
   );
+}
+
+type DailyPoint = { label: string; sessions: number; avgScore: number | null };
+
+/** Text alternative for the sessions bar chart. */
+export function sessionsChartSummary(daily: DailyPoint[]): string {
+  const total = daily.reduce((n, d) => n + d.sessions, 0);
+  if (!total) return `Bar chart: no AI interview sessions in the last ${daily.length} days.`;
+  const busiest = daily.reduce((a, b) => (b.sessions > a.sessions ? b : a));
+  const active = daily.filter((d) => d.sessions > 0).length;
+  return `Bar chart: ${total} AI interview ${total === 1 ? "session" : "sessions"} on ${active} of the last ${daily.length} days; most on ${busiest.label} (${busiest.sessions}).`;
+}
+
+/** Text alternative for the average-score line chart. */
+export function scoreChartSummary(daily: DailyPoint[]): string {
+  const scored = daily.filter((d) => d.avgScore != null) as (DailyPoint & { avgScore: number })[];
+  if (!scored.length) return `Line chart: no scored rounds in the last ${daily.length} days.`;
+  if (scored.length === 1) return `Line chart: one scored day, ${scored[0].label}, average ${scored[0].avgScore} out of 100.`;
+  const first = scored[0];
+  const last = scored[scored.length - 1];
+  return `Line chart of average score out of 100 on ${scored.length} days: ${first.avgScore} on ${first.label}, ${last.avgScore} on ${last.label}; lowest ${Math.min(...scored.map((d) => d.avgScore))}, highest ${Math.max(...scored.map((d) => d.avgScore))}.`;
 }

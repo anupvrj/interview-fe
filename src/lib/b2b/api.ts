@@ -136,8 +136,11 @@ export interface InstitutionDto {
 
 export type AuditEventDto = {
   _id: string;
-  actorClerkId: string;
+  /** Only returned to InterviewTrix admins; null for institute staff. */
+  actorClerkId: string | null;
   actorRole: string;
+  /** "InterviewTrix admin" for platform admins, else the person's name (when known). */
+  actorName?: string | null;
   action: string;
   target?: { type: string; id?: string; label?: string };
   note?: string;
@@ -243,6 +246,11 @@ export const membersApi = {
   revoke: (institutionId: string, inviteId: string) => call<InvitationDto>(apiClient.delete(`/institute/${institutionId}/invitations/${inviteId}`)),
   createWithPassword: (institutionId: string, body: { email: string; name: string; batchIds?: string[]; password?: string }) =>
     call<{ clerkId: string; email: string; name: string; temporaryPassword: string }>(apiClient.post(`/institute/${institutionId}/students/with-password`, body)),
+  /** A new temporary password for a student who hasn't chosen their own (temporary ones expire after 7 days). */
+  reissueTemporaryPassword: (institutionId: string, clerkId: string) =>
+    call<{ clerkId: string; email: string; temporaryPassword: string; temporaryPasswordExpiresAt: string }>(
+      apiClient.post(`/institute/${institutionId}/students/${encodeURIComponent(clerkId)}/temporary-password`, {}),
+    ),
   /** Public. */
   previewInvite: (token: string) => call<InvitePreview>(apiClient.get(`/b2b/invitations/${encodeURIComponent(token)}`)),
   acceptInvite: (token: string) =>
@@ -325,6 +333,7 @@ export type ImportRowStatus =
   | "invalid_email"
   | "duplicate"
   | "unknown_batch"
+  | "batch_required"
   | "missing_email";
 export type ImportPreviewDto = {
   rows: { line: number; email: string; name: string | null; batch: string | null; batchId: string | null; status: ImportRowStatus; message: string }[];

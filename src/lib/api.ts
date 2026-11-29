@@ -105,7 +105,7 @@ export async function getAuthToken(): Promise<string | null> {
   return tokenGetter();
 }
 
-// Request interceptor to add auth token and userId
+// Request interceptor to add the auth token
 apiClient.interceptors.request.use(
   async (config) => {
     // Signed-out ATS checks are limited per browser as well as per IP (shared phone IPs).
@@ -120,11 +120,7 @@ apiClient.interceptors.request.use(
     }
     if (typeof window !== "undefined") {
       try {
-        const userId = localStorage.getItem("clerk-user-id");
-        if (userId) {
-          config.headers["x-user-id"] = userId;
-        }
-        // Add JWT for backend verification when available
+        // The backend only trusts a verified Clerk token (the old x-user-id header is ignored).
         if (tokenGetter) {
           const token = await tokenGetter();
           if (token) {
@@ -174,6 +170,15 @@ function rememberFromWrite(payload: unknown) {
  * first recover quietly — fresh token, re-link the account — and retry the request once.
  */
 export const AUTH_LOST_EVENT = "auth:lost";
+/** 403 code the backend sends while the signed-in user still has to replace a temporary password. */
+export const PASSWORD_CHANGE_REQUIRED = "PASSWORD_CHANGE_REQUIRED";
+
+/** Where to send the browser for a response, or null: /change-password for PASSWORD_CHANGE_REQUIRED. */
+export function passwordChangeRedirect(status: number | undefined, data: unknown, pathname: string): string | null {
+  if (status !== 403) return null;
+  if ((data as { code?: string } | null | undefined)?.code !== PASSWORD_CHANGE_REQUIRED) return null;
+  return pathname.startsWith("/change-password") ? null : "/change-password";
+}
 let authRecovery: Promise<boolean> | null = null;
 
 function recoverAuth(needsAccount: boolean): Promise<boolean> {
@@ -256,6 +261,11 @@ apiClient.interceptors.response.use(
       window.dispatchEvent(
         new CustomEvent<ResumeConflictDetail>(RESUME_CONFLICT_EVENT, { detail: { resumeId, latest: conflict.data ?? null } }),
       );
+    }
+    // A temporary password must be changed first (the backend refuses everything else).
+    if (typeof window !== "undefined") {
+      const target = passwordChangeRedirect(error.response?.status, error.response?.data, window.location.pathname);
+      if (target) window.location.assign(target);
     }
     if (error.response?.status === 401) {
       if (typeof window !== "undefined") {

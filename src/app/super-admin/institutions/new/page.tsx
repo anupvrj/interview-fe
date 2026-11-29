@@ -136,7 +136,7 @@ export default function NewInstitutionPage() {
 
   return (
     <B2BPage breadcrumb={[{ label: "Institutes", href: "/super-admin/institutions" }, { label: "Onboard an institute" }]}>
-      <SectionCard eyebrow="New institute" title="Onboard an institute" description="Set it up now; you can change any of this later from the institute's page.">
+      <SectionCard eyebrow="New institute" title="Onboard an institute" headingLevel={1} description="Set it up now; you can change any of this later from the institute's page.">
         <div className="mb-6">
           <SegmentedSteps labels={STEPS} current={step} />
         </div>

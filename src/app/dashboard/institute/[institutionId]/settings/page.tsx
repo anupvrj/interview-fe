@@ -5,7 +5,7 @@ import { useParams, usePathname, useRouter, useSearchParams } from "next/navigat
 import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { B2BPage, BlockedState, DataTable, EmptyState, ErrorState, FormActions, FormSection, PageHero, SectionCard, SkeletonRows, ToggleRow, controlClass, type Column } from "@/components/b2b";
+import { B2BPage, PageTabPanel, PageTabs, BlockedState, DataTable, EmptyState, ErrorState, FormActions, FormSection, PageHero, SectionCard, SkeletonRows, ToggleRow, controlClass, type Column } from "@/components/b2b";
 import { AcademicStructure } from "@/components/b2b/AcademicStructure";
 import { STAFF_ROLE_LABEL, StaffManager } from "@/components/b2b/StaffManager";
 import { instituteCaps } from "@/lib/b2b/caps";
@@ -63,28 +63,15 @@ export default function InstituteSettingsPage() {
   return (
     <B2BPage>
       <PageHero eyebrow="Settings" title="Institute" accent="settings" description="Decide how students practise, manage your team, and see what changed." />
-      <div role="tablist" aria-label="Settings sections" className="flex gap-1 overflow-x-auto rounded-xl border border-border bg-background p-1">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            role="tab"
-            type="button"
-            aria-selected={tab === t.key}
-            onClick={() => setTab(t.key)}
-            className={cn("h-10 shrink-0 rounded-lg px-4 text-[13.5px] font-medium transition-colors", tab === t.key ? "bg-primary text-white" : "text-muted-foreground hover:text-foreground")}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel">
+      <PageTabs tabs={TABS} value={tab} onChange={setTab} label="Settings sections" idBase="settings" />
+      <PageTabPanel idBase="settings" tabKey={tab}>
         {tab === "practice" ? <PracticeRules institutionId={institutionId} canEdit={isHead} /> : null}
         {tab === "academic" ? <AcademicStructure institutionId={institutionId} canEdit={instituteCaps(profile).manageBatches} /> : null}
         {tab === "team" ? (
           isHead ? <StaffManager institutionId={institutionId} /> : <BlockedState title="Only the placement head manages the team" who="Ask your placement head to add or remove staff." />
         ) : null}
         {tab === "activity" ? <Activity institutionId={institutionId} /> : null}
-      </div>
+      </PageTabPanel>
     </B2BPage>
   );
 }
@@ -256,8 +243,10 @@ function PracticeRules({ institutionId, canEdit }: { institutionId: string; canE
         </label>
       </SectionCard>
 
+      {/* Sticky only from sm: on phones it covered the focused field (WCAG 2.4.11). data-sticky-actions
+          adds matching scroll-padding-bottom (globals.css) so focused fields scroll clear of it. */}
       {canEdit ? (
-        <FormActions className="sticky bottom-0 rounded-b-[18px] bg-background/95 pb-2 backdrop-blur">
+        <FormActions data-sticky-actions className="rounded-b-[18px] bg-background/95 pb-2 backdrop-blur sm:sticky sm:bottom-0">
           <Button type="button" variant="outline" className="h-11 rounded-xl" disabled={!dirty || saving} onClick={() => setDraft(data.settings)}>
             Discard changes
           </Button>
@@ -291,7 +280,7 @@ function Activity({ institutionId }: { institutionId: string }) {
   const columns: Column<AuditEventDto>[] = [
     { key: "when", header: "When", cell: (r) => <span className="whitespace-nowrap">{new Date(r.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span> },
     { key: "action", header: "What happened", cell: (r) => <span className="font-medium">{ACTION_TEXT[r.action] ?? r.action}</span> },
-    { key: "by", header: "By", cell: (r) => (r.actorRole === "super_admin" ? "InterviewTrix" : STAFF_ROLE_LABEL[r.actorRole] ?? r.actorRole) },
+    { key: "by", header: "By", cell: (r) => (r.actorRole === "super_admin" ? "InterviewTrix admin" : [r.actorName, STAFF_ROLE_LABEL[r.actorRole] ?? r.actorRole].filter(Boolean).join(" · ")) },
     { key: "note", header: "Note", cell: (r) => <span className="text-muted-foreground">{r.note || "—"}</span> },
   ];
   return (

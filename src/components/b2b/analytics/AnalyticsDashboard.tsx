@@ -126,10 +126,10 @@ function KeyNumbers({ data, base, search, actions }: { data: AnalyticsOverviewDt
     <SectionCard eyebrow="Summary" title="Key numbers" description="Select a number to see the students or interviews behind it." actions={actions} bodyClassName="p-0 md:p-0 pt-0 md:pt-0">
       <KpiStrip kpis={interviews} className="border-t border-border" />
       <KpiStrip kpis={students} className="border-t border-border" />
-      <ul aria-label="More lists" className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border px-5 py-3 text-[12.5px] md:px-6">
+      <ul aria-label="More lists" className="flex flex-wrap gap-x-4 gap-y-1.5 border-t border-border px-5 py-2.5 text-[12.5px] md:px-6">
         {more.map((m) => (
           <li key={m.label}>
-            <Link href={m.href} className="font-medium text-primary underline-offset-2 hover:underline">
+            <Link href={m.href} className="inline-flex min-h-[24px] items-center py-1 font-medium text-primary underline-offset-2 hover:underline">
               {m.label} <span className="tabular-nums">({countText(m.count)})</span>
             </Link>
           </li>

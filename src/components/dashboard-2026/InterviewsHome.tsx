@@ -201,7 +201,7 @@ export function InterviewsHome() {
                 >
                   {id === "scheduled" ? <CalendarClock className="h-4 w-4" /> : null}
                   {label}
-                  <Mono className={cn("text-[11px]", listTab === id ? "text-white/75" : "text-muted-foreground/70")}>{count}</Mono>
+                  <Mono className={cn("text-[11px]", listTab === id ? "text-primary-foreground" : "text-muted-foreground")}>{count}</Mono>
                 </button>
               ))}
             </div>

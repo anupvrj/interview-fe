@@ -434,7 +434,7 @@ export function ResumesHome() {
             <div key={k} className="border-border px-5 py-4 md:px-6">
               <p className="text-[12.5px] text-muted-foreground">{k}</p>
               <Mono className="mt-1 block text-[24px] tracking-tight text-foreground">{v}</Mono>
-              <p className="text-[11.5px] text-muted-foreground/80">{d}</p>
+              <p className="text-[11.5px] text-muted-foreground">{d}</p>
             </div>
           ))}
         </motion.div>
@@ -502,7 +502,7 @@ export function ResumesHome() {
                   value={query}
                   onChange={(e) => { setQuery(e.target.value); setShown(PAGE); setListPage(1); }}
                   placeholder="Search by title, name or role"
-                  className="h-10 w-[240px] rounded-xl border border-border bg-background pl-9 pr-8 text-[13.5px] outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-primary/15"
+                  className="h-10 w-[240px] rounded-xl border border-border bg-background pl-9 pr-8 text-[13.5px] outline-none transition-colors placeholder:text-muted-foreground focus:border-primary/50 focus:ring-2 focus:ring-primary/15"
                 />
                 {query && (
                   <button type="button" aria-label="Clear search" onClick={() => setQuery("")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>

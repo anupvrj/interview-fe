@@ -74,7 +74,7 @@ export function StaffManager({ institutionId }: { institutionId: string }) {
       align: "right",
       hideOnMobile: true,
       cell: (r) => (
-        <Button variant="ghost" size="sm" className="h-9 rounded-lg text-red-600" onClick={() => setRemoving(r)} aria-label={`Remove ${r.email}`}>
+        <Button variant="ghost" size="sm" className="h-9 rounded-lg text-red-700 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300" onClick={() => setRemoving(r)} aria-label={`Remove ${r.email}`}>
           <Trash2 className="size-4" aria-hidden />
         </Button>
       ),
@@ -109,7 +109,7 @@ export function StaffManager({ institutionId }: { institutionId: string }) {
           onRetry={() => void load()}
           caption="Institute staff"
           mobileActions={(r) => (
-            <Button variant="outline" size="sm" className="h-9 rounded-lg text-red-600" onClick={() => setRemoving(r)}>
+            <Button variant="outline" size="sm" className="h-9 rounded-lg text-red-700 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300" onClick={() => setRemoving(r)}>
               <Trash2 className="mr-1.5 size-4" aria-hidden /> Remove
             </Button>
           )}

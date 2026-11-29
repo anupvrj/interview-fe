@@ -34,6 +34,7 @@ export function ProfileMenu({
 }: ProfileMenuProps) {
   const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const { user, isLoaded } = useUser();
   const { signOut } = useClerk();
   const roleCtx = useActiveRole();
@@ -60,7 +61,10 @@ export function ProfileMenu({
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
 
     document.addEventListener("pointerdown", onPointerDown, true);
@@ -90,16 +94,18 @@ export function ProfileMenu({
 
   return (
     <div ref={rootRef} className={cn("relative", className)}>
+      {/* A disclosure (button + panel of links/buttons), not an ARIA menu: it has no arrow-key
+          menu behaviour, so menu roles would promise keyboard support it doesn't have. */}
       <button
+        ref={triggerRef}
         type="button"
         className={cn(
-          "inline-flex rounded-full ring-2 ring-primary/20 transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+          "inline-flex rounded-full ring-2 ring-primary/20 transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
           avatarClassName,
         )}
-        aria-label="Open account menu"
+        aria-label="Account menu"
         aria-expanded={open}
-        aria-haspopup="menu"
-        aria-controls={menuId}
+        aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((value) => !value)}
       >
         {user.imageUrl ? (
@@ -122,8 +128,8 @@ export function ProfileMenu({
         >
           <div
             id={menuId}
-            role="menu"
-            aria-label="Account menu"
+            role="group"
+            aria-label="Account"
             className="overflow-hidden rounded-xl border border-border bg-card shadow-header"
           >
             <div className="border-b border-border px-4 py-4">
@@ -154,27 +160,25 @@ export function ProfileMenu({
             <div className="space-y-0.5 p-2">
               <Link
                 href="/dashboard"
-                role="menuitem"
                 className={menuItemClass}
                 onClick={() => setOpen(false)}
               >
-                <LayoutDashboard className="h-4 w-4 shrink-0 text-primary" />
+                <LayoutDashboard className="h-4 w-4 shrink-0 text-primary" aria-hidden />
                 Dashboard
               </Link>
               <Link
                 href="/dashboard/profile"
-                role="menuitem"
                 className={menuItemClass}
                 onClick={() => setOpen(false)}
               >
-                <UserRound className="h-4 w-4 shrink-0 text-primary" />
+                <UserRound className="h-4 w-4 shrink-0 text-primary" aria-hidden />
                 My Profile
               </Link>
             </div>
 
             {canSwitchRole && roleCtx ? (
               <div className="border-t border-border p-2">
-                <p className="px-3 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <p id={`${menuId}-roles`} className="px-3 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Continue as
                 </p>
                 {roleCtx.availableRoles.map((role) => {
@@ -185,8 +189,7 @@ export function ProfileMenu({
                     <button
                       key={role}
                       type="button"
-                      role="menuitemradio"
-                      aria-checked={isActiveRole}
+                      aria-pressed={isActiveRole}
                       onClick={() => {
                         setOpen(false);
                         if (!isActiveRole) roleCtx.setActiveRole(role);
@@ -196,12 +199,12 @@ export function ProfileMenu({
                         isActiveRole && "bg-muted/40",
                       )}
                     >
-                      <RoleIcon className="h-4 w-4 shrink-0 text-primary" />
+                      <RoleIcon className="h-4 w-4 shrink-0 text-primary" aria-hidden />
                       <span className="min-w-0 flex-1 truncate text-left">
                         {meta.label}
                       </span>
                       {isActiveRole ? (
-                        <Check className="h-4 w-4 shrink-0 text-primary" />
+                        <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden />
                       ) : null}
                     </button>
                   );
@@ -212,7 +215,6 @@ export function ProfileMenu({
             <div className="border-t border-border p-2">
               <button
                 type="button"
-                role="menuitem"
                 disabled={signingOut}
                 onClick={() => void handleSignOut()}
                 className={cn(
@@ -220,7 +222,7 @@ export function ProfileMenu({
                   "text-destructive hover:bg-destructive/10 disabled:opacity-60",
                 )}
               >
-                <LogOut className="h-4 w-4 shrink-0" />
+                <LogOut className="h-4 w-4 shrink-0" aria-hidden />
                 {signingOut ? "Signing out…" : "Sign out"}
               </button>
             </div>

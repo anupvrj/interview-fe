@@ -34,6 +34,8 @@ export function ChartCard({
   height = 240,
   className,
   actions,
+  summary,
+  footer,
 }: {
   eyebrow?: string;
   title: string;
@@ -46,6 +48,10 @@ export function ChartCard({
   height?: number;
   className?: string;
   actions?: React.ReactNode;
+  /** One-sentence text alternative for the chart (WCAG 1.1.1); the chart is exposed as an image with it. */
+  summary?: string;
+  /** Small print under the chart. */
+  footer?: React.ReactNode;
 }) {
   const [asTable, setAsTable] = useState(false);
   return (
@@ -91,10 +97,15 @@ export function ChartCard({
               </tbody>
             </table>
           </div>
+        ) : summary ? (
+          <div role="img" aria-label={summary} className="h-full w-full">
+            {children}
+          </div>
         ) : (
           children
         )}
       </div>
+      {footer}
     </section>
   );
 }

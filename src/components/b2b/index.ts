@@ -7,5 +7,5 @@ export { FormSection, Field, TextField, TextAreaField, SelectField, ToggleRow, F
 export { FilterBar, MultiSelectFilter, useUrlFilters, filtersToQuery, DATE_PRESETS, type FilterDef, type FilterValues, type DatePreset } from "./filters";
 export { ConfirmDialog } from "./ConfirmDialog";
 export { ChartCard, chartTheme } from "./ChartCard";
-export { PageTabs, usePageTab } from "./PageTabs";
+export { PageTabPanel, PageTabs, pageTabIds, usePageTab } from "./PageTabs";
 export { ExportButton } from "./ExportButton";

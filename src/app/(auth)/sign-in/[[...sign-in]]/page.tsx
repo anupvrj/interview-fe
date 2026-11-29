@@ -36,6 +36,7 @@ export default function SignInPage() {
   return (
     <AuthCardLayout
       title="Welcome back"
+      documentTitle="Sign in"
       subtitle="Sign in to continue your interview prep journey"
       footer={
         <>

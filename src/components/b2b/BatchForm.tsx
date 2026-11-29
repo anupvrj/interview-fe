@@ -5,7 +5,10 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useActiveRole } from "@/components/roles/ActiveRoleProvider";
+import { adminApi } from "@/lib/api";
 import { B2BApiError, rosterApi, type AcademicConfig, type BatchDto, type BatchInput } from "@/lib/b2b/api";
+import { instituteCaps } from "@/lib/b2b/caps";
 import { FormSection, SelectField, TextAreaField, TextField } from "./form";
 
 type Draft = Record<
@@ -63,6 +66,10 @@ export function currentAcademicYear(now = new Date()) {
   return `${y}-${String((y + 1) % 100).padStart(2, "0")}`;
 }
 
+/** Staff who can be assigned to a batch: coordinators manage it, faculty view it (B2B Phase 11). */
+const ASSIGNABLE_ROLES: Record<string, string> = { institution_interview_manager: "Coordinator", institution_moderator: "Faculty" };
+type StaffOption = { clerkId: string; name: string; email: string; role: string };
+
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
 
 /** Create or edit a batch (side panel on desktop, bottom sheet on phones). */
@@ -84,12 +91,33 @@ export function BatchForm({
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [errors, setErrors] = useState<Partial<Record<keyof Draft, string>>>({});
   const [saving, setSaving] = useState(false);
+  // Only the placement head chooses who can see a batch; the list loads when the form opens.
+  const canAssignStaff = instituteCaps(useActiveRole()?.profile).manageSettings;
+  const [staff, setStaff] = useState<StaffOption[] | null>(null);
+  const [staffIds, setStaffIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!open) return;
     setDraft(batch ? toDraft(batch) : { ...EMPTY, academicYear: currentAcademicYear() });
     setErrors({});
+    setStaffIds(batch?.coordinators.map((c) => c.clerkId) ?? []);
   }, [open, batch]);
+
+  useEffect(() => {
+    if (!open || !canAssignStaff) return;
+    let live = true;
+    adminApi
+      .listInstitutionStaff(institutionId)
+      .then((rows) => {
+        if (live) setStaff(rows.filter((r) => r.accessRole in ASSIGNABLE_ROLES).map((r) => ({ clerkId: r.clerkId, name: r.name, email: r.email, role: r.accessRole })));
+      })
+      .catch(() => live && setStaff(null));
+    return () => {
+      live = false;
+    };
+  }, [open, canAssignStaff, institutionId]);
+
+  const toggleStaff = (clerkId: string) => setStaffIds((ids) => (ids.includes(clerkId) ? ids.filter((id) => id !== clerkId) : [...ids, clerkId]));
 
   const set = (k: keyof Draft) => (v: string) => setDraft((d) => ({ ...d, [k]: v }));
   const err = (k: keyof Draft) => errors[k] ?? null;
@@ -105,7 +133,8 @@ export function BatchForm({
     if (Object.keys(e).length) return;
     setSaving(true);
     try {
-      const saved = batch ? await rosterApi.updateBatch(institutionId, batch.id, toInput(draft)) : await rosterApi.createBatch(institutionId, toInput(draft));
+      const input: BatchInput = { ...toInput(draft), ...(canAssignStaff && staff ? { coordinatorClerkIds: staffIds.filter((id) => staff.some((p) => p.clerkId === id)) } : {}) };
+      const saved = batch ? await rosterApi.updateBatch(institutionId, batch.id, input) : await rosterApi.createBatch(institutionId, input);
       toast.success(batch ? "Batch saved" : `Batch “${saved.name}” created`);
       onSaved(saved);
       onOpenChange(false);
@@ -154,6 +183,30 @@ export function BatchForm({
               <TextField label="End date" type="date" value={draft.endDate} onChange={set("endDate")} error={err("endDate")} />
               <TextAreaField label="Notes" value={draft.notes} onChange={set("notes")} error={err("notes")} rows={3} span={2} placeholder="Only staff see this." />
             </FormSection>
+            {canAssignStaff && staff ? (
+              <FormSection
+                title="Staff who can see this batch"
+                description="Coordinators manage, and faculty view, only the batches they're listed on. You see every batch."
+                columns={1}
+              >
+                {staff.length ? (
+                  <ul className="space-y-2">
+                    {staff.map((p) => (
+                      <li key={p.clerkId}>
+                        <label className="flex items-center gap-3 text-[14px] text-foreground">
+                          <input type="checkbox" className="size-4 accent-primary" checked={staffIds.includes(p.clerkId)} onChange={() => toggleStaff(p.clerkId)} />
+                          <span className="min-w-0 truncate">
+                            {p.name || p.email} <span className="text-muted-foreground">· {ASSIGNABLE_ROLES[p.role]}</span>
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-[13px] text-muted-foreground">No coordinators or faculty yet. Invite them from Settings.</p>
+                )}
+              </FormSection>
+            ) : null}
           </div>
           <div className="flex flex-col-reverse gap-2 border-t border-border px-5 py-4 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>

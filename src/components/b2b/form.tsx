@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
  */
 
 export const controlClass =
-  "h-11 w-full rounded-xl border border-input bg-background px-3.5 text-[14px] text-foreground shadow-none outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-destructive";
+  "h-11 w-full rounded-xl border border-input bg-background px-3.5 text-[14px] text-foreground shadow-none outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-not-allowed disabled:opacity-60 aria-[invalid=true]:border-destructive";
 
 export function FormSection({
   title,
@@ -272,7 +272,7 @@ export function ToggleRow({
           {label}
         </label>
         {description ? <p className="mt-0.5 text-[12.5px] text-muted-foreground">{description}</p> : null}
-        {disabled && disabledReason ? <p className="mt-0.5 text-[12px] font-medium text-amber-700 dark:text-amber-400">{disabledReason}</p> : null}
+        {disabled && disabledReason ? <p className="mt-0.5 text-[12px] font-medium text-amber-800 dark:text-amber-300">{disabledReason}</p> : null}
       </div>
       <button
         id={id}
@@ -282,7 +282,7 @@ export function ToggleRow({
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cn(
-          "relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50",
+          "relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50",
           checked ? "bg-primary" : "bg-muted-foreground/30",
         )}
       >
@@ -293,9 +293,9 @@ export function ToggleRow({
 }
 
 /** Footer row for forms: actions right-aligned on desktop, full-width stacked on phones. */
-export function FormActions({ children, className }: { children: React.ReactNode; className?: string }) {
+export function FormActions({ children, className, ...rest }: React.HTMLAttributes<HTMLDivElement> & { "data-sticky-actions"?: boolean }) {
   return (
-    <div className={cn("flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:justify-end [&>button]:max-sm:h-11 [&>button]:max-sm:w-full", className)}>
+    <div {...rest} className={cn("flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:justify-end [&>button]:max-sm:h-11 [&>button]:max-sm:w-full", className)}>
       {children}
     </div>
   );

@@ -36,6 +36,7 @@ const ROW_TONE: Record<ImportRowStatus, string> = {
   invalid_email: "failed",
   duplicate: "cancelled",
   unknown_batch: "failed",
+  batch_required: "failed",
   missing_email: "failed",
 };
 const ROW_LABEL: Record<ImportRowStatus, string> = {
@@ -48,6 +49,7 @@ const ROW_LABEL: Record<ImportRowStatus, string> = {
   invalid_email: "Bad email",
   duplicate: "Duplicate",
   unknown_batch: "Unknown batch",
+  batch_required: "Needs a batch",
   missing_email: "No email",
 };
 

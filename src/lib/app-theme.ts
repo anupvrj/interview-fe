@@ -42,10 +42,10 @@ export const appTopBar =
   "rounded-xl border border-border/60 bg-header px-4 py-2.5 shadow-header";
 
 export const appNavItemActive =
-  "bg-[#7367F0] text-white shadow-[0_2px_6px_rgba(115,103,240,0.45)] hover:bg-[#6e62e5]";
+  "bg-[#6251E6] text-white shadow-[0_2px_6px_rgba(115,103,240,0.45)] hover:bg-[#5446D9]";
 
 export const appNavItemInactive =
-  "text-[#6e6b7b] hover:bg-[#7367F0]/[0.06] hover:text-[#7367F0] dark:text-sidebar-foreground dark:hover:text-primary";
+  "text-[#6e6b7b] hover:bg-[#7367F0]/[0.06] hover:text-[#6251E6] dark:text-sidebar-foreground dark:hover:text-primary";
 
 export const appNavIconWrap =
   "flex h-[2.125rem] w-[2.125rem] shrink-0 items-center justify-center rounded-lg transition-colors";

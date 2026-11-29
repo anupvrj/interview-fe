@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { FormActions, FormSection, TextAreaField, TextField } from "@/components
 import { useLeaveGuard } from "@/components/b2b/schedule/leaveGuard";
 import { B2BApiError, RUBRIC_INTERVIEW_TYPES, RUBRIC_LIMITS, type RubricInput, type RubricInterviewType } from "@/lib/b2b/api";
 import { cn } from "@/lib/utils";
+import { focusFirstInvalid } from "@/lib/a11y/focusFirstInvalid";
 import { CriteriaEditor } from "./CriteriaEditor";
 import { rubricErrorKey, toRubricInput, validateRubric, type CriterionDraft, type RubricErrors, type RubricFormState } from "./rubricModel";
 
@@ -39,6 +40,12 @@ export function RubricForm({ initial, typeLabels, submitLabel, note, cancelHref,
   const json = JSON.stringify(input);
   const dirty = json !== savedJson;
   const guard = useLeaveGuard(dirty);
+  const formRef = useRef<HTMLFormElement>(null);
+  // Bumped after a failed submit; the effect runs once the error markup has rendered.
+  const [focusErrors, setFocusErrors] = useState(0);
+  useEffect(() => {
+    if (focusErrors) focusFirstInvalid(formRef.current);
+  }, [focusErrors]);
 
   const patch = (p: Partial<RubricFormState>) => {
     setState((s) => ({ ...s, ...p }));
@@ -62,6 +69,7 @@ export function RubricForm({ initial, typeLabels, submitLabel, note, cancelHref,
     setErrors(found);
     if (Object.keys(found).length) {
       toast.error("Please fix the highlighted fields.");
+      setFocusErrors((n) => n + 1);
       return;
     }
     setBusy(true);
@@ -74,6 +82,7 @@ export function RubricForm({ initial, typeLabels, submitLabel, note, cancelHref,
       if (key) {
         setErrors((prev) => ({ ...prev, [key]: b.message }));
         toast.error("Please fix the highlighted fields.");
+        setFocusErrors((n) => n + 1);
       } else {
         setBanner(describeError?.(b) ?? b.message);
       }
@@ -83,7 +92,7 @@ export function RubricForm({ initial, typeLabels, submitLabel, note, cancelHref,
   };
 
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate className="space-y-6">
+    <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate className="space-y-6">
       {banner ? (
         <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 px-4 py-3 text-[13.5px] text-destructive">
           {banner}
@@ -111,7 +120,11 @@ export function RubricForm({ initial, typeLabels, submitLabel, note, cancelHref,
         />
       </FormSection>
 
-      <fieldset className="min-w-0 space-y-2" aria-describedby="rubric-types-hint">
+      <fieldset
+        className="min-w-0 space-y-2"
+        aria-describedby={errors.interviewTypes ? "rubric-types-err rubric-types-hint" : "rubric-types-hint"}
+        aria-invalid={errors.interviewTypes ? true : undefined}
+      >
         <legend className="w-full">
           <span className="block text-[15px] font-semibold text-foreground">Interview types</span>
           <span id="rubric-types-hint" className="mt-0.5 block text-[13px] font-normal text-muted-foreground">
@@ -135,7 +148,7 @@ export function RubricForm({ initial, typeLabels, submitLabel, note, cancelHref,
             );
           })}
         </div>
-        {errors.interviewTypes ? <p className="text-[12px] font-medium text-destructive">{errors.interviewTypes}</p> : null}
+        {errors.interviewTypes ? <p id="rubric-types-err" className="text-[12px] font-medium text-destructive">{errors.interviewTypes}</p> : null}
       </fieldset>
 
       <CriteriaEditor criteria={state.criteria} errors={errors} onChange={changeCriteria} />

@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { FormSection, SelectField, TextAreaField, TextField } from "@/components/b2b/form";
 import type { InterviewTypeKey, ScheduleOptionsDto } from "@/lib/b2b/api";
 import { LIMITS, monthlyQuota, type FieldErrors, type ScheduleFormState } from "@/lib/b2b/scheduleForm";
@@ -19,6 +20,10 @@ export function TypeTimingStep({ state, options, errors, zone, onChange, onTypeC
   const type = options.types.find((t) => t.key === state.interviewType);
   const quota = monthlyQuota(options);
   const timeHint = `Time in ${zone} (${options.timezone}), the institute's timezone.`;
+  const uid = useId();
+  const legendId = `${uid}-type-legend`;
+  const helpId = `${uid}-type-help`;
+  const typeErrId = `${uid}-type-err`;
   return (
     <div className="space-y-6">
       <FormSection title="What is it called?" columns={1}>
@@ -33,14 +38,19 @@ export function TypeTimingStep({ state, options, errors, zone, onChange, onTypeC
         />
       </FormSection>
 
-      <fieldset className="min-w-0 space-y-3">
+      <fieldset className="min-w-0 space-y-3" aria-describedby={errors.interviewType ? typeErrId : undefined}>
         <legend className="mb-1">
-          <span className="block text-[15px] font-semibold text-foreground">
+          <span id={legendId} className="block text-[15px] font-semibold text-foreground">
             Interview type<span className="text-destructive" aria-hidden> *</span>
           </span>
-          <span className="mt-0.5 block text-[13px] text-muted-foreground">Types not in your plan are shown but can&apos;t be picked.</span>
+          <span id={helpId} className="mt-0.5 block text-[13px] text-muted-foreground">Types not in your plan are shown but can&apos;t be picked.</span>
         </legend>
-        <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-invalid={!!errors.interviewType}>
+        <div className="grid gap-2 sm:grid-cols-2" role="radiogroup"
+          aria-labelledby={legendId}
+          aria-required
+          aria-invalid={!!errors.interviewType}
+          aria-describedby={errors.interviewType ? `${typeErrId} ${helpId}` : helpId}
+        >
           {options.types.map((t) => {
             const checked = state.interviewType === t.key;
             return (
@@ -48,22 +58,23 @@ export function TypeTimingStep({ state, options, errors, zone, onChange, onTypeC
                 key={t.key}
                 className={cn(
                   "flex min-w-0 items-start gap-3 rounded-xl border p-3.5 transition-colors",
-                  t.enabled ? "cursor-pointer hover:border-primary/50" : "cursor-not-allowed opacity-60",
+                  // No opacity on unavailable types: it dropped their text below 4.5:1. The muted fill and disabled radio show it instead.
+                  t.enabled ? "cursor-pointer hover:border-primary/50" : "cursor-not-allowed border-dashed bg-muted/40",
                   checked ? "border-primary bg-primary/5" : "border-border",
                 )}
               >
-                <input type="radio" name="interviewType" value={t.key} checked={checked} disabled={!t.enabled} onChange={() => onTypeChange(t.key)} className="mt-1 size-4 shrink-0 accent-primary" />
+                <input type="radio" name="interviewType" value={t.key} checked={checked} disabled={!t.enabled} onChange={() => onTypeChange(t.key)} className="mt-1 size-4 shrink-0 accent-primary disabled:opacity-50" />
                 <span className="min-w-0">
                   <span className="block text-[14px] font-semibold text-foreground">{t.label}</span>
                   <span className="mt-0.5 block text-[12.5px] text-muted-foreground">{t.description}</span>
-                  {!t.enabled ? <span className="mt-1 block text-[12px] font-medium text-amber-700 dark:text-amber-400">Not in your plan</span> : null}
+                  {!t.enabled ? <span className="mt-1 block text-[12px] font-medium text-amber-800 dark:text-amber-300">Not in your plan</span> : null}
                 </span>
               </label>
             );
           })}
         </div>
         {errors.interviewType ? (
-          <p role="alert" className="text-[12px] font-medium text-destructive">
+          <p id={typeErrId} className="text-[12px] font-medium text-destructive">
             {errors.interviewType}
           </p>
         ) : null}

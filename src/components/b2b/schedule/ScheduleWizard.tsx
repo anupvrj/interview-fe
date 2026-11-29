@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
@@ -39,6 +39,7 @@ import {
   type WizardStep,
 } from "@/lib/b2b/scheduleForm";
 import { cn } from "@/lib/utils";
+import { focusFirstInvalid } from "@/lib/a11y/focusFirstInvalid";
 import { useRubricDetail } from "@/components/b2b/rubrics/useRubricDetail";
 import { AudienceStep } from "./AudienceStep";
 import { ContentStep } from "./ContentStep";
@@ -124,6 +125,17 @@ function WizardForm({ institutionId, assignment, options, batches, batchesError,
   const [preview, setPreview] = useState<{ data: AssignmentPreviewDto; json: string } | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  // Keyboard/screen-reader support: a polite summary of blocking errors, focus moves on step change / failed Next.
+  const [errorSummary, setErrorSummary] = useState("");
+  const [focusRequest, setFocusRequest] = useState<{ kind: "heading" | "error"; n: number } | null>(null);
+  const stepRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    if (focusRequest.kind === "error" && focusFirstInvalid(stepRef.current)) return;
+    headingRef.current?.focus();
+  }, [focusRequest]);
 
   const input = useMemo(() => toAssignmentInput(state, tz), [state, tz]);
   const json = useMemo(() => JSON.stringify(input), [input]);
@@ -149,9 +161,16 @@ function WizardForm({ institutionId, assignment, options, batches, batchesError,
     setErrors((e) => ({ ...e, interviewType: undefined, durationMinutes: undefined, rubricFamilyId: undefined }));
   };
 
-  const goTo = (s: WizardStep) => {
+  const goTo = (s: WizardStep, focus: "heading" | "error" = "heading") => {
     setStep(s);
+    if (focus === "heading") setErrorSummary("");
+    setFocusRequest((f) => ({ kind: focus, n: (f?.n ?? 0) + 1 }));
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const announceErrors = (found: FieldErrors) => {
+    const messages = Object.values(found).filter(Boolean) as string[];
+    const n = messages.length;
+    setErrorSummary(n ? `${n} ${n === 1 ? "field needs" : "fields need"} attention. ${messages[0]}` : "");
   };
 
   /** Shows a server error on its field (and opens that step), or as a banner. */
@@ -160,7 +179,8 @@ function WizardForm({ institutionId, assignment, options, batches, batchesError,
     const field = err?.code === "NO_RECIPIENTS" ? "audience" : err?.code?.startsWith("RUBRIC_") ? "rubricFamilyId" : baseField(err?.field);
     if (err && field) {
       setErrors((prev) => ({ ...prev, [field]: err.message }));
-      goTo(stepOfField(field));
+      announceErrors({ [field]: err.message });
+      goTo(stepOfField(field), "error");
       return;
     }
     setBanner(err?.message ?? fallback);
@@ -171,7 +191,8 @@ function WizardForm({ institutionId, assignment, options, batches, batchesError,
     setErrors(found);
     const first = firstErrorStep(found);
     if (first) {
-      goTo(first);
+      announceErrors(found);
+      goTo(first, "error");
       toast.error("Please fix the highlighted fields.");
       return false;
     }
@@ -205,7 +226,11 @@ function WizardForm({ institutionId, assignment, options, batches, batchesError,
   const next = () => {
     const found = validateStep(state, step, ctx("publish"));
     setErrors((e) => ({ ...e, ...found }));
-    if (Object.keys(found).length) return;
+    if (Object.keys(found).length) {
+      announceErrors(found);
+      setFocusRequest((f) => ({ kind: "error", n: (f?.n ?? 0) + 1 }));
+      return;
+    }
     goTo((step + 1) as WizardStep);
   };
 
@@ -258,7 +283,7 @@ function WizardForm({ institutionId, assignment, options, batches, batchesError,
                     current ? "border-primary bg-primary/5" : "border-border hover:border-primary/40",
                   )}
                 >
-                  <span className={cn("grid size-6 shrink-0 place-items-center rounded-full text-[12px] font-semibold", current || done ? "bg-primary text-white" : "bg-muted text-muted-foreground")}>
+                  <span className={cn("grid size-6 shrink-0 place-items-center rounded-full text-[12px] font-semibold", current || done ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
                     {done ? <Check className="size-3.5" aria-hidden /> : s}
                   </span>
                   <span className={cn("w-full truncate text-[12px] font-medium sm:text-[13px]", current ? "text-foreground" : "text-muted-foreground")}>{label}</span>
@@ -275,7 +300,14 @@ function WizardForm({ institutionId, assignment, options, batches, batchesError,
         </p>
       ) : null}
 
-      <div>
+      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {errorSummary}
+      </p>
+
+      <div ref={stepRef}>
+        <h2 ref={headingRef} tabIndex={-1} className="sr-only">
+          Step {step} of {WIZARD_STEPS.length}: {WIZARD_STEPS.find((w) => w.step === step)?.label}
+        </h2>
         {step === 1 ? <TypeTimingStep state={state} options={options} errors={errors} zone={zone} onChange={patch} onTypeChange={changeType} /> : null}
         {step === 2 ? <AudienceStep institutionId={institutionId} state={state} batches={batches} batchesError={batchesError} errors={errors} onChange={patch} /> : null}
         {step === 3 ? <ContentStep institutionId={institutionId} state={state} errors={errors} rubrics={options.rubrics} rubricDetail={rubricDetail} onRefreshRubrics={onRefreshOptions} onChange={patch} /> : null}

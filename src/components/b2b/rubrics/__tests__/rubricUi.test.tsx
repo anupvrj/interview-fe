@@ -98,6 +98,9 @@ describe("RubricForm", () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(text()).toContain("Give this rubric a name.");
     expect(byLabel<HTMLInputElement>("Criterion 1 name").getAttribute("aria-invalid")).toBe("true");
+    // Focus moves to the first invalid field (the name), not left on the submit button.
+    expect(document.activeElement).toBe(document.querySelector('[aria-invalid="true"]'));
+    expect((document.activeElement as HTMLInputElement).placeholder).toContain("Campus placement");
   });
 
   it("starts from a sample, shows live weight shares, reorders and sends the input", async () => {

@@ -19,6 +19,7 @@ export function ScoreTrend({ trend }: { trend: Point[] }) {
       note="Completed interviews with a score, oldest first."
       empty={data.length < 2}
       emptyText={data.length === 1 ? `Only one scored interview so far (${data[0].score} on ${data[0].full}).` : "No scored interviews yet."}
+      summary={data.length >= 2 ? scoreSummary(data) : undefined}
       table={{ headers: ["Date", "Interview", "Score"], rows: data.map((d) => [d.full, d.kind, d.score]) }}
     >
       <ResponsiveContainer width="100%" height="100%">
@@ -37,4 +38,12 @@ export function ScoreTrend({ trend }: { trend: Point[] }) {
       </ResponsiveContainer>
     </ChartCard>
   );
+}
+
+/** "Line chart of 5 interview scores from 3 Jan to 20 Feb: 62 to 78, lowest 55, highest 81." */
+export function scoreSummary(data: { full: string; score: number }[]): string {
+  const first = data[0];
+  const last = data[data.length - 1];
+  const scores = data.map((d) => d.score);
+  return `Line chart of ${data.length} interview scores out of 100, from ${first.full} to ${last.full}: ${first.score} to ${last.score}, lowest ${Math.min(...scores)}, highest ${Math.max(...scores)}.`;
 }

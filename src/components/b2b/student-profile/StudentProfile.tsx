@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Info, UserX } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { B2BPage, EmptyState, ErrorState, ExportButton, PageHero, PageTabs, SectionCard, Skeleton, StatusBadge, usePageTab, type Kpi } from "@/components/b2b";
+import { B2BPage, EmptyState, ErrorState, ExportButton, PageHero, PageTabPanel, PageTabs, SectionCard, Skeleton, StatusBadge, usePageTab, type Kpi } from "@/components/b2b";
 import { B2BApiError, studentProfileApi, type StudentProfileDto } from "@/lib/b2b/api";
 import { zoneLabel } from "@/lib/b2b/scheduleForm";
 import { Allowance } from "./Allowance";
@@ -140,6 +140,7 @@ export function StudentProfile({ institutionId, clerkId, canExport }: Props) {
       />
       <PageTabs
         label="Student sections"
+        idBase="student-sections"
         value={tab}
         onChange={setTab}
         tabs={[
@@ -150,45 +151,47 @@ export function StudentProfile({ institutionId, clerkId, canExport }: Props) {
         ]}
       />
 
+      <PageTabPanel idBase="student-sections" tabKey={tab} className="space-y-5 lg:space-y-6">
       {tab === "overview" ? (
-        <>
-          <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
-            <Allowance practice={data.usage.practice} resumes={data.usage.resumes} timeZone={tz} />
-            <ScoreTrend trend={data.trend} />
-          </div>
-          <SectionCard
-            eyebrow="Activity"
-            title="Latest activity"
-            actions={
-              data.timeline.length > RECENT ? (
-                <Button variant="outline" onClick={() => setTab("timeline")}>
-                  See all activity
-                </Button>
-              ) : undefined
-            }
-          >
-            {timeline(data.timeline.slice(0, RECENT))}
+          <>
+            <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
+              <Allowance practice={data.usage.practice} resumes={data.usage.resumes} timeZone={tz} />
+              <ScoreTrend trend={data.trend} />
+            </div>
+            <SectionCard
+              eyebrow="Activity"
+              title="Latest activity"
+              actions={
+                data.timeline.length > RECENT ? (
+                  <Button variant="outline" onClick={() => setTab("timeline")}>
+                    See all activity
+                  </Button>
+                ) : undefined
+              }
+            >
+              {timeline(data.timeline.slice(0, RECENT))}
+            </SectionCard>
+          </>
+        ) : null}
+        {tab === "interviews" ? (
+          <SectionCard bodyClassName="p-0">
+            <InterviewsTable rows={data.interviews} base={base} clerkId={clerkId} who={who} timeZone={tz} />
           </SectionCard>
-        </>
-      ) : null}
-      {tab === "interviews" ? (
-        <SectionCard bodyClassName="p-0">
-          <InterviewsTable rows={data.interviews} base={base} clerkId={clerkId} who={who} timeZone={tz} />
-        </SectionCard>
-      ) : null}
-      {tab === "resumes" ? (
-        <SectionCard
-          title="Resumes"
-          description="Only resumes made in the institute workspace."
-        >
-          <ResumesTable rows={data.resumes} base={base} clerkId={clerkId} who={who} timeZone={tz} />
-        </SectionCard>
-      ) : null}
-      {tab === "timeline" ? (
-        <SectionCard title="Timeline" description={`Times in ${zoneLabel(tz)}.`}>
-          {timeline(data.timeline)}
-        </SectionCard>
-      ) : null}
+        ) : null}
+        {tab === "resumes" ? (
+          <SectionCard
+            title="Resumes"
+            description="Only resumes made in the institute workspace."
+          >
+            <ResumesTable rows={data.resumes} base={base} clerkId={clerkId} who={who} timeZone={tz} />
+          </SectionCard>
+        ) : null}
+        {tab === "timeline" ? (
+          <SectionCard title="Timeline" description={`Times in ${zoneLabel(tz)}.`}>
+            {timeline(data.timeline)}
+          </SectionCard>
+        ) : null}
+      </PageTabPanel>
     </B2BPage>
   );
 }

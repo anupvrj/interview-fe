@@ -8,7 +8,7 @@ import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { B2BPage, ConfirmDialog, DataTable, EmptyState, ExportButton, PageHero, PageTabs, SectionCard, StatusBadge, Toolbar, controlClass, usePageTab, type Column } from "@/components/b2b";
+import { B2BPage, ConfirmDialog, DataTable, EmptyState, ExportButton, PageHero, PageTabPanel, PageTabs, SectionCard, StatusBadge, Toolbar, controlClass, usePageTab, type Column } from "@/components/b2b";
 import { AddStudents } from "@/components/b2b/AddStudents";
 import { useActiveRole } from "@/components/roles/ActiveRoleProvider";
 import { B2BApiError, membersApi, rosterApi, type BatchDto, type InvitationDto, type StudentListDto, type StudentRow } from "@/lib/b2b/api";
@@ -64,6 +64,7 @@ export default function InstituteStudentsPage() {
   const [moving, setMoving] = useState<StudentRow | null>(null);
   const [bulkBatch, setBulkBatch] = useState(false);
   const [removing, setRemoving] = useState<StudentRow | null>(null);
+  const [reissued, setReissued] = useState<{ email: string; password: string } | null>(null);
   const [invitesVersion, setInvitesVersion] = useState(0);
 
   const load = useCallback(async () => {
@@ -129,7 +130,7 @@ export default function InstituteStudentsPage() {
             {s.name || s.email}
           </Link>
           <p className="truncate text-[12.5px] text-muted-foreground">{s.email}</p>
-          {s.mustChangePassword ? <p className="text-[11.5px] text-amber-600 dark:text-amber-400">Hasn&apos;t signed in yet (temporary password)</p> : null}
+          {s.mustChangePassword ? <p className="text-[11.5px] text-amber-800 dark:text-amber-300">Hasn&apos;t signed in yet (temporary password)</p> : null}
         </div>
       ),
     },
@@ -154,6 +155,14 @@ export default function InstituteStudentsPage() {
             onSuspend={() => void setStatus(s, "suspended")}
             onRestore={() => void setStatus(s, "active")}
             onRemove={() => setRemoving(s)}
+            onReissue={async () => {
+              try {
+                const r = await membersApi.reissueTemporaryPassword(institutionId, s.clerkId);
+                setReissued({ email: r.email, password: r.temporaryPassword });
+              } catch (e) {
+                toast.error(e instanceof B2BApiError ? e.message : "Couldn't create a new temporary password");
+              }
+            }}
           />
         ) : null,
     },
@@ -205,77 +214,80 @@ export default function InstituteStudentsPage() {
         value={tab}
         onChange={setTab}
         label="Students sections"
+        idBase="students-sections"
       />
 
+      <PageTabPanel idBase="students-sections" tabKey={tab} className="space-y-5 lg:space-y-6">
       {tab === "students" ? (
-        <SectionCard bodyClassName="p-0">
-          <Toolbar className="flex-col items-stretch gap-3 border-b border-border p-4 sm:flex-row sm:flex-wrap sm:items-end">
-            <label className="flex min-w-0 flex-1 flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:min-w-[220px]">
-              Search
-              <span className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or email" aria-label="Search students" className={cn(controlClass, "h-10 pl-9")} />
-              </span>
-            </label>
-            {select(
-              "Batch",
-              filters.noBatch ? "__none" : filters.batchId,
-              (v) => setFilter(v === "__none" ? { batch: null, noBatch: "1" } : { batch: v || null, noBatch: null }),
-              [...batches.map((b) => ({ value: b.id, label: b.name })), { value: "__none", label: "Not in a batch" }],
-              "All batches",
-            )}
-            {departments.length ? select("Department", filters.department, (v) => setFilter({ department: v || null }), departments.map((d) => ({ value: d, label: d })), "All departments") : null}
-            {select("Status", filters.status, (v) => setFilter({ status: v }), [
-              { value: "active", label: "Active" },
-              { value: "suspended", label: "Suspended" },
-              { value: "all", label: "All" },
-            ])}
-            {select("Sort", filters.sort, (v) => setFilter({ sort: v }), [
-              { value: "name", label: "Name" },
-              { value: "joined_desc", label: "Newest first" },
-              { value: "joined_asc", label: "Oldest first" },
-            ])}
-          </Toolbar>
-          {selected.size && caps.manageStudents ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-primary/5 px-4 py-2.5 text-[13px]">
-              <span>
-                <span className="font-semibold">{selected.size}</span> selected
-              </span>
-              <div className="flex gap-2">
-                <Button size="sm" variant="outline" onClick={() => setSelected(new Set())}>
-                  Clear
-                </Button>
-                <Button size="sm" onClick={() => setBulkBatch(true)} disabled={!batches.length}>
-                  Add to batch
-                </Button>
+          <SectionCard bodyClassName="p-0">
+            <Toolbar className="flex-col items-stretch gap-3 border-b border-border p-4 sm:flex-row sm:flex-wrap sm:items-end">
+              <label className="flex min-w-0 flex-1 flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:min-w-[220px]">
+                Search
+                <span className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                  <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or email" aria-label="Search students" className={cn(controlClass, "h-10 pl-9")} />
+                </span>
+              </label>
+              {select(
+                "Batch",
+                filters.noBatch ? "__none" : filters.batchId,
+                (v) => setFilter(v === "__none" ? { batch: null, noBatch: "1" } : { batch: v || null, noBatch: null }),
+                [...batches.map((b) => ({ value: b.id, label: b.name })), { value: "__none", label: "Not in a batch" }],
+                "All batches",
+              )}
+              {departments.length ? select("Department", filters.department, (v) => setFilter({ department: v || null }), departments.map((d) => ({ value: d, label: d })), "All departments") : null}
+              {select("Status", filters.status, (v) => setFilter({ status: v }), [
+                { value: "active", label: "Active" },
+                { value: "suspended", label: "Suspended" },
+                { value: "all", label: "All" },
+              ])}
+              {select("Sort", filters.sort, (v) => setFilter({ sort: v }), [
+                { value: "name", label: "Name" },
+                { value: "joined_desc", label: "Newest first" },
+                { value: "joined_asc", label: "Oldest first" },
+              ])}
+            </Toolbar>
+            {selected.size && caps.manageStudents ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-primary/5 px-4 py-2.5 text-[13px]">
+                <span>
+                  <span className="font-semibold">{selected.size}</span> selected
+                </span>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setSelected(new Set())}>
+                    Clear
+                  </Button>
+                  <Button size="sm" onClick={() => setBulkBatch(true)} disabled={!batches.length}>
+                    Add to batch
+                  </Button>
+                </div>
               </div>
-            </div>
-          ) : null}
-          <DataTable
-            rows={data?.items ?? []}
-            columns={columns}
-            rowKey={(s) => s.clerkId}
-            loading={loading && !data}
-            error={error}
-            onRetry={() => void load()}
-            caption="Students"
-            selectable={caps.manageStudents}
-            selected={selected}
-            onSelectedChange={setSelected}
-            page={data ? { index: data.page - 1, total: data.total, size: PAGE_SIZE, onChange: (i) => setFilter({ page: i + 1 }) } : undefined}
-            empty={
-              <EmptyState
-                icon={Users}
-                title={filters.q || filters.batchId || filters.noBatch || filters.department || filters.status !== "active" ? "No students match these filters" : "No students yet"}
-                description={caps.manageStudents ? "Invite students by email, give them a temporary password, or import a CSV." : "Your placement team hasn't added students yet."}
-                action={caps.manageStudents ? <Button onClick={() => setAddOpen(true)}>Add students</Button> : undefined}
-              />
-            }
-          />
-        </SectionCard>
-      ) : (
-        <Invitations institutionId={institutionId} canManage={caps.manageStudents} version={invitesVersion} onChanged={refresh} batches={batches} />
-      )}
+            ) : null}
+            <DataTable
+              rows={data?.items ?? []}
+              columns={columns}
+              rowKey={(s) => s.clerkId}
+              loading={loading && !data}
+              error={error}
+              onRetry={() => void load()}
+              caption="Students"
+              selectable={caps.manageStudents}
+              selected={selected}
+              onSelectedChange={setSelected}
+              page={data ? { index: data.page - 1, total: data.total, size: PAGE_SIZE, onChange: (i) => setFilter({ page: i + 1 }) } : undefined}
+              empty={
+                <EmptyState
+                  icon={Users}
+                  title={filters.q || filters.batchId || filters.noBatch || filters.department || filters.status !== "active" ? "No students match these filters" : "No students yet"}
+                  description={caps.manageStudents ? "Invite students by email, give them a temporary password, or import a CSV." : "Your placement team hasn't added students yet."}
+                  action={caps.manageStudents ? <Button onClick={() => setAddOpen(true)}>Add students</Button> : undefined}
+                />
+              }
+            />
+          </SectionCard>
+        ) : (
+          <Invitations institutionId={institutionId} canManage={caps.manageStudents} version={invitesVersion} onChanged={refresh} batches={batches} />
+        )}
+      </PageTabPanel>
 
       <AddStudents institutionId={institutionId} open={addOpen} onOpenChange={setAddOpen} batches={batches} defaultBatchId={filters.batchId || undefined} onDone={refresh} />
       <ChooseBatches
@@ -307,6 +319,17 @@ export default function InstituteStudentsPage() {
           refresh();
         }}
       />
+      <Dialog open={!!reissued} onOpenChange={(o) => !o && setReissued(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>New temporary password</DialogTitle>
+            <DialogDescription>
+              Share it with {reissued?.email} privately. It works for 7 days, and they choose their own at first sign-in. It won&apos;t be shown again.
+            </DialogDescription>
+          </DialogHeader>
+          <p className="rounded-lg bg-muted px-3 py-2 font-mono text-[15px] tracking-wide" aria-label="Temporary password">{reissued?.password}</p>
+        </DialogContent>
+      </Dialog>
       <ConfirmDialog
         open={!!removing}
         onOpenChange={(o) => !o && setRemoving(null)}
@@ -330,7 +353,7 @@ export default function InstituteStudentsPage() {
   );
 }
 
-function StudentMenu({ student, onMove, onSuspend, onRestore, onRemove }: { student: StudentRow; onMove: () => void; onSuspend: () => void; onRestore: () => void; onRemove: () => void }) {
+function StudentMenu({ student, onMove, onSuspend, onRestore, onRemove, onReissue }: { student: StudentRow; onMove: () => void; onSuspend: () => void; onRestore: () => void; onRemove: () => void; onReissue: () => void }) {
   const dark = useDashboardDarkClass();
   const item = "flex cursor-pointer items-center rounded-lg px-2.5 py-2 text-[13.5px] outline-none data-[highlighted]:bg-muted";
   return (
@@ -354,6 +377,11 @@ function StudentMenu({ student, onMove, onSuspend, onRestore, onRemove }: { stud
               Suspend
             </Dropdown.Item>
           )}
+          {student.mustChangePassword ? (
+            <Dropdown.Item className={item} onSelect={onReissue}>
+              New temporary password
+            </Dropdown.Item>
+          ) : null}
           <Dropdown.Item className={cn(item, "text-destructive")} onSelect={onRemove}>
             Remove from institute
           </Dropdown.Item>

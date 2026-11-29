@@ -119,7 +119,7 @@ function IxReportView({ snapshot, actions, banner, history }: {
             <div key={k} className="border-border px-5 py-4 md:px-6">
               <p className="text-[12.5px] text-muted-foreground">{k}</p>
               <Mono className="mt-1 block text-[24px] tracking-tight text-foreground">{v}</Mono>
-              <p className="truncate text-[11.5px] text-muted-foreground/80">{d}</p>
+              <p className="truncate text-[11.5px] text-muted-foreground">{d}</p>
             </div>
           ))}
         </motion.div>
