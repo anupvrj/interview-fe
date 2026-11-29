@@ -671,3 +671,93 @@ export const resultsApi = {
   exportCoverage: (id: string, assignmentId: string) => downloadCsv(`/institute/${id}/exports/assignments/${assignmentId}/coverage.csv`),
 };
 
+
+// ---------- Phase 9: resume policy and student profile ----------
+// Contract: interview-core/docs/b2b/phase9/CONTRACT.md
+
+export type ResumeFeatureFlags = { aiWriter: boolean; atsCheck: boolean; coverLetter: boolean };
+export type ResumePolicyDto = {
+  context: "personal" | "institute";
+  institute: { id: string; name: string } | null;
+  enabled: boolean;
+  limit: number | null;
+  used: number;
+  remaining: number | null;
+  features: ResumeFeatureFlags;
+};
+export type ResumeBlockCode = "RESUME_OFF" | "RESUME_LIMIT" | "RESUME_FEATURE_OFF";
+
+export type StudentInterviewStatus = "upcoming" | "available" | "in_progress" | "completed" | "missed" | "cancelled" | "abandoned";
+export type StudentProfileDto = {
+  student: {
+    clerkId: string;
+    name: string;
+    email: string;
+    status: "invited" | "active" | "suspended" | "removed";
+    role: string;
+    linkedPersonalAccount: boolean;
+    invitedAt: string | null;
+    activatedAt: string | null;
+  };
+  batches: { id: string; name: string; code: string | null; status: "active" | "archived" }[];
+  usage: {
+    timezone: string;
+    practice: {
+      key: InterviewTypeKey;
+      label: string;
+      enabled: boolean;
+      allowed: boolean;
+      window: UsageWindow;
+      limit: number | null;
+      used: number;
+      remaining: number | null;
+      resetsAt: string | null;
+      reason: string | null;
+    }[];
+    resumes: { enabled: boolean; limit: number | null; used: number; remaining: number | null };
+  };
+  summary: {
+    scheduledAssigned: number;
+    scheduledCompleted: number;
+    scheduledMissed: number;
+    practiceCompleted: number;
+    averageScore: number | null;
+    resumes: number;
+  };
+  interviews: {
+    kind: "scheduled" | "practice";
+    interviewId: string | null;
+    systemDesignSessionId: string | null;
+    assignmentId: string | null;
+    title: string;
+    interviewType: InterviewTypeKey | null;
+    interviewTypeLabel: string;
+    status: StudentInterviewStatus;
+    startedAt: string | null;
+    completedAt: string | null;
+    opensAt: string | null;
+    closesAt: string | null;
+    reportScore: number | null;
+    rubricOverall: number | null;
+    passed: boolean | null;
+  }[];
+  resumes: { resumeId: string; title: string; createdAt: string; updatedAt: string; atsScore: number | null }[];
+  trend: { date: string; score: number; kind: "scheduled" | "practice"; interviewId: string | null }[];
+  timeline: {
+    at: string;
+    type: "joined" | "interview_assigned" | "interview_completed" | "interview_missed" | "practice_completed" | "resume_created";
+    text: string;
+    interviewId?: string | null;
+    assignmentId?: string | null;
+    resumeId?: string | null;
+  }[];
+};
+
+export const resumePolicyApi = {
+  get: () => call<ResumePolicyDto>(apiClient.get(`/b2b/me/resume-policy`)),
+};
+
+export const studentProfileApi = {
+  get: (id: string, clerkId: string) => call<StudentProfileDto>(apiClient.get(`/institute/${id}/students/${clerkId}/profile`)),
+  exportActivity: (id: string, clerkId: string) => downloadCsv(`/institute/${id}/exports/students/${clerkId}/activity.csv`),
+};
