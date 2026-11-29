@@ -35,7 +35,10 @@ function policy(over: Partial<ResumePolicyDto> = {}): ResumePolicyDto {
   return { context: "institute", institute: { id: "i1", name: "ABC College" }, enabled: true, limit: 3, used: 1, remaining: 2, features: { aiWriter: true, atsCheck: true, coverLetter: true }, ...over };
 }
 const setCookie = (v: string | null) => {
+  // The remembered workspace counts only for the account that chose it (ix_ctx_u = that user).
+  (window as unknown as { Clerk?: unknown }).Clerk = { user: { id: "user_test" } };
   document.cookie = v ? `ix_ctx=${v}; Path=/` : "ix_ctx=; Path=/; Max-Age=0";
+  document.cookie = v ? "ix_ctx_u=user_test; Path=/" : "ix_ctx_u=; Path=/; Max-Age=0";
 };
 
 function withClient(ui: React.ReactNode) {

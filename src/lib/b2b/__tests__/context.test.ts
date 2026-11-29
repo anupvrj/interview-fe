@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearContextCookie, readContextCookie, writeContextCookie } from "../context";
 import { resolveInitialActiveRole } from "@/lib/roles";
 
+const signIn = (id: string | null) => {
+  (window as unknown as { Clerk?: unknown }).Clerk = id ? { user: { id } } : undefined;
+};
+
+beforeEach(() => signIn("user_1"));
 afterEach(() => {
   clearContextCookie();
   localStorage.clear();
+  signIn(null);
 });
 
 describe("workspace context cookie", () => {
@@ -22,6 +28,20 @@ describe("workspace context cookie", () => {
     expect(readContextCookie()).toBeNull();
     writeContextCookie("institute");
     clearContextCookie();
+    expect(readContextCookie()).toBeNull();
+  });
+
+  it("ignores a choice made by another account in the same browser", () => {
+    writeContextCookie("personal");
+    signIn("user_2");
+    expect(readContextCookie()).toBeNull();
+    signIn("user_1");
+    expect(readContextCookie()).toBe("personal");
+  });
+
+  it("ignores an old choice that isn't tied to an account", () => {
+    document.cookie = "ix_ctx=personal; Path=/";
+    document.cookie = "ix_ctx_u=; Path=/; Max-Age=0";
     expect(readContextCookie()).toBeNull();
   });
 
