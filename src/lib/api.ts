@@ -1,4 +1,9 @@
 import { readContextCookie } from "@/lib/b2b/context";
+import {
+  MANAGED_BY_INSTITUTE_TOAST_ID,
+  isManagedByInstituteError,
+  managedByInstituteErrorMessage,
+} from "@/lib/b2b/managedByInstitute";
 import { atsDeviceId } from "@/lib/atsGuestState";
 import axios, {
   AxiosInstance,
@@ -261,6 +266,13 @@ apiClient.interceptors.response.use(
       window.dispatchEvent(
         new CustomEvent<ResumeConflictDetail>(RESUME_CONFLICT_EVENT, { detail: { resumeId, latest: conflict.data ?? null } }),
       );
+    }
+    // Institute workspace: payments and trials are the institute's. One plain toast, wherever it came from.
+    if (typeof window !== "undefined" && isManagedByInstituteError(error)) {
+      const message = managedByInstituteErrorMessage(error);
+      void import("sonner")
+        .then(({ toast }) => toast.error(message, { id: MANAGED_BY_INSTITUTE_TOAST_ID }))
+        .catch(() => undefined);
     }
     // A temporary password must be changed first (the backend refuses everything else).
     if (typeof window !== "undefined") {

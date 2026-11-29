@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { institutePrimaryClass } from "@/components/institute/InstituteChrome";
+import { useInstituteWorkspace } from "@/components/b2b/workspace/useInstituteWorkspace";
 
 type SubscriptionExpiredDialogProps = Readonly<{
   open: boolean;
@@ -26,6 +27,10 @@ export function SubscriptionExpiredDialog({
 }: SubscriptionExpiredDialogProps) {
   const router = useRouter();
   const isTrialExpired = expiredPlanId === "trial";
+  const { inWorkspace } = useInstituteWorkspace();
+
+  // Institute workspace: no renewal or upgrade prompts.
+  if (inWorkspace) return null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

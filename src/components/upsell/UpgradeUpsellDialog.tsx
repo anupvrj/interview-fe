@@ -25,6 +25,8 @@ import { planApi, type SubscriptionPlanSlug } from "@/lib/api";
 import { formatCurrency } from "@/lib/payment";
 import { PLAN_COLUMN_LABELS, type PaidPlanId } from "@/lib/pricingPageContent";
 import type { PlanRecord } from "@/lib/planRecord";
+import { ManagedByInstituteDialog } from "@/components/b2b/workspace/ManagedByInstitute";
+import { useInstituteWorkspace } from "@/components/b2b/workspace/useInstituteWorkspace";
 
 type UpgradePlanSlug = Extract<
   SubscriptionPlanSlug,
@@ -158,9 +160,10 @@ export function UpgradeUpsellDialog({
 }: UpgradeUpsellDialogProps) {
   const router = useRouter();
   const [livePlan, setLivePlan] = useState<PlanRecord | null>(null);
+  const { inWorkspace } = useInstituteWorkspace();
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || inWorkspace) return;
     let cancelled = false;
     planApi
       .getAllPlans()
@@ -175,7 +178,7 @@ export function UpgradeUpsellDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, targetPlan]);
+  }, [open, targetPlan, inWorkspace]);
 
   const content = resolvePlanContent(targetPlan, livePlan);
   const planLabel =
@@ -204,6 +207,11 @@ export function UpgradeUpsellDialog({
   };
 
   const showTechIcons = targetPlan === "tech_basic" || targetPlan === "tech_pro";
+
+  // Institute workspace: no plans or prices, just who manages the plan.
+  if (inWorkspace) {
+    return <ManagedByInstituteDialog open={open} onOpenChange={onOpenChange} />;
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

@@ -29,6 +29,7 @@ import {
   filterNavByActiveRole,
   filterNavByFeatures,
   getDashboardNavItems,
+  withInstitutePlanLabel,
   withPeerNavItems,
   withRecruiterNavItems,
   type DashboardNavItem,
@@ -246,6 +247,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   } = useEntitlements();
   // Institute workspace (students): personal-account items the institute hasn't switched on.
   const studentMenu = entitlementsData?.workspace?.studentMenu ?? null;
+  const inInstituteWorkspace = Boolean(entitlementsData?.workspace);
   const { isNavHrefVisible, matchPath, byKey } = usePlatformFeatures();
   const {
     shouldShowTrialPromo,
@@ -458,7 +460,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       return true;
     });
 
-    return withInstitutePacks.map((item) => {
+    return withInstitutePacks.map((navItem) => {
+      // Institute workspace: the plan is the institute's; the page says who manages it.
+      const item = withInstitutePlanLabel(navItem, inInstituteWorkspace);
       if (item.href === "/dashboard/interviews") {
         return { ...item, locked: !canUse("aiMockInterview") };
       }
@@ -491,6 +495,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     profile,
     canUse,
     studentMenu,
+    inInstituteWorkspace,
     canUsePlatformFeature,
     isNavHrefVisible,
     matchPath,

@@ -18,3 +18,14 @@ test("the institute overview shows no trial popup, and the server offers no tria
 async function idle(page: import("@playwright/test").Page) {
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
 }
+
+test("institute staff can't buy a personal plan or trial in the workspace", async ({ page }) => {
+  await page.goto(`/dashboard/institute/${INSTITUTE_A}`);
+  await idle(page);
+  for (const [path, body] of [["/payments/create-order", { plan: "general_pass" }], ["/payments/create-trial-order", {}]] as const) {
+    const res = await api(page, "post", path, body);
+    expect(res.status, path).toBe(409);
+    expect(res.body.code, path).toBe("MANAGED_BY_INSTITUTE");
+  }
+});
+

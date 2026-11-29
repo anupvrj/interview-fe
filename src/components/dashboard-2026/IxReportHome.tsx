@@ -14,6 +14,7 @@ import { IxReportPdfActions } from "@/components/ix-score/IxReportPdfActions";
 import { MOCK_SNAPSHOT } from "@/components/ix-score/IxReportLockedGate";
 import { Mono } from "@/components/marketing-2026/primitives";
 import { useEntitlements } from "@/hooks/useEntitlements";
+import { ManagedByInstitute } from "@/components/b2b/workspace/ManagedByInstitute";
 import { ixScoreApi, type IxScoreSnapshot } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/api-error-message";
 import { IX_CATEGORY_KEYS, IX_CATEGORY_META } from "@/lib/ix-score-constants";
@@ -200,7 +201,11 @@ function IxReportView({ snapshot, actions, banner, history }: {
   );
 }
 
-function IxReportLocked() {
+function IxReportLocked({ inWorkspace = false }: { inWorkspace?: boolean }) {
+  // Institute workspace: no upgrade or plans, just who manages access.
+  if (inWorkspace) {
+    return <ManagedByInstitute variant="inline" title="The iX Report isn't part of your institute plan" />;
+  }
   return (
     <div className="relative isolate overflow-hidden rounded-[22px]">
       <div aria-hidden className="pointer-events-none max-h-[880px] select-none overflow-hidden blur-[3px]">
@@ -271,7 +276,7 @@ export function IxReportHome() {
       </div>
     );
   } else if (locked || accessDenied) {
-    body = <IxReportLocked />;
+    body = <IxReportLocked inWorkspace={Boolean(data?.workspace)} />;
   } else if (!snapshot) {
     body = (
       <section className="rounded-[22px] border border-border bg-card p-8 text-center">

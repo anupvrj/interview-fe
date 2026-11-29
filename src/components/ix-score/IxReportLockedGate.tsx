@@ -11,6 +11,8 @@ import { appTableShell } from "@/lib/app-theme";
 import { IX_CATEGORY_META } from "@/lib/ix-score-constants";
 import { ixScoreColorClass } from "@/lib/ix-score-colors";
 import { cn, formatDate } from "@/lib/utils";
+import { ManagedByInstitute } from "@/components/b2b/workspace/ManagedByInstitute";
+import { useInstituteWorkspace } from "@/components/b2b/workspace/useInstituteWorkspace";
 
 export const MOCK_SNAPSHOT: IxScoreSnapshot = {
   clerkId: "preview",
@@ -162,6 +164,11 @@ function IxReportLockedPreview() {
 }
 
 export function IxReportLockedGate() {
+  const { inWorkspace } = useInstituteWorkspace();
+  // Institute workspace: no upgrade or plans, just who manages access.
+  if (inWorkspace) {
+    return <ManagedByInstitute variant="inline" title="The iX Report isn't part of your institute plan" />;
+  }
   return (
     <div className="space-y-4 sm:space-y-6">
       <IxReportPageHero score={MOCK_SNAPSHOT.overall.average} title="iX Report" />

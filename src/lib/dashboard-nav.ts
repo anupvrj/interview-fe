@@ -30,6 +30,14 @@ import {
 import type { AccessRole, User as ApiUser } from "@/lib/api";
 import { isPathAllowedForRole, type ActiveRole } from "@/lib/roles";
 
+/** Label of the "Subscription" item in the institute workspace (same link; the page says who manages the plan). */
+export const INSTITUTE_PLAN_NAV_LABEL = "Institute plan";
+
+/** The "Subscription" item reads "Institute plan" in the institute workspace; everything else is unchanged. */
+export function withInstitutePlanLabel<T extends { href: string; title: string }>(item: T, inInstituteWorkspace: boolean): T {
+  return inInstituteWorkspace && item.href === "/dashboard/plan" ? { ...item, title: INSTITUTE_PLAN_NAV_LABEL } : item;
+}
+
 export type DashboardNavAccent = {
   iconBg: string;
   iconText: string;

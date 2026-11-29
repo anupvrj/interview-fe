@@ -47,3 +47,31 @@ test("the interview setup page opens with no paywall, credit or plan prompts", a
 async function idle(page: import("@playwright/test").Page) {
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
 }
+
+// ---------- Phase 12: billing is managed by the institute ----------
+
+test("plan, checkout and credits say the institute manages them; the server refuses purchases", async ({ page }) => {
+  await page.goto("/dashboard/plan");
+  await idle(page);
+  await expect(page.getByText(/Your plan is managed by E2E Sunrise Engineering College/).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/upgrade|start free trial|₹/i)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Institute plan" }).first()).toBeVisible();
+
+  for (const path of ["/checkout?plan=general_pass", "/purchase-credits"]) {
+    await page.goto(path);
+    await idle(page);
+    await expect(page.getByText(/Your plan is managed by/).first(), path).toBeVisible({ timeout: 30_000 });
+  }
+
+  for (const [path, body] of [["/payments/create-order", { plan: "general_pass" }], ["/payments/create-trial-order", {}]] as const) {
+    const res = await api(page, "post", path, body);
+    expect(res.status, path).toBe(409);
+    expect(res.body.code, path).toBe("MANAGED_BY_INSTITUTE");
+  }
+  // The interview setup page shows no credit balance.
+  await page.goto("/dashboard/interviews/new?category=technical_screening");
+  await idle(page);
+  await expect(page.getByText("Role you're applying for")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/\d+\s*credits/i)).toHaveCount(0);
+  await expectNoHorizontalScroll(page);
+});

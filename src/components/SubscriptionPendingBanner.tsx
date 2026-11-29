@@ -5,11 +5,16 @@ import { usePathname } from "next/navigation";
 import { Clock, Loader2, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePendingSubscriptionPolling } from "@/hooks/usePendingSubscriptionPolling";
+import { useInstituteWorkspace } from "@/components/b2b/workspace/useInstituteWorkspace";
 
 export function SubscriptionPendingBanner() {
   const pathname = usePathname();
   const { subscription, activationState, isPolling, pollTimedOut } =
     usePendingSubscriptionPolling({ silent: pathname === "/dashboard/plan" });
+  const { inWorkspace } = useInstituteWorkspace();
+
+  // Institute workspace: no personal payments to wait for.
+  if (inWorkspace) return null;
 
   if (pathname === "/dashboard/plan") {
     return null;

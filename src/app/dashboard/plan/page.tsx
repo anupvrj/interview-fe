@@ -29,6 +29,8 @@ import { SubscriptionRenewalGate } from "@/components/SubscriptionRenewalGate";
 import { Mono } from "@/components/marketing-2026/primitives";
 import { dash2026Scope, Eyebrow } from "@/components/dashboard-2026/ui";
 import { ListHeader } from "@/components/dashboard-2026/PracticeHero";
+import { InstituteManagedGate } from "@/components/b2b/workspace/ManagedByInstitute";
+import { isManagedByInstituteError } from "@/lib/b2b/managedByInstitute";
 
 interface Plan {
   _id: string;
@@ -47,7 +49,7 @@ interface NextPlanDisplay {
   features: string[];
 }
 
-export default function PlanPage() {
+function PlanPageContent() {
   const { user, isLoaded } = useUser();
   const searchParams = useSearchParams();
   const {
@@ -219,9 +221,12 @@ export default function PlanPage() {
       razorpay.open();
     } catch (error) {
       console.error("Error purchasing credits:", error);
-      toast.error("Purchase Failed", {
-        description: "Failed to initiate credit purchase. Please try again.",
-      });
+      // Institute workspace refusal: the API layer already shows the managed toast.
+      if (!isManagedByInstituteError(error)) {
+        toast.error("Purchase Failed", {
+          description: "Failed to initiate credit purchase. Please try again.",
+        });
+      }
     } finally {
       setPurchasingCredits(false);
     }
@@ -683,5 +688,14 @@ export default function PlanPage() {
         </section>
       </div>
     </div>
+  );
+}
+
+/** Institute workspace: the plan is the institute's, so this page only says who manages it. */
+export default function PlanPage() {
+  return (
+    <InstituteManagedGate>
+      <PlanPageContent />
+    </InstituteManagedGate>
   );
 }

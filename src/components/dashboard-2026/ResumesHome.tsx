@@ -622,7 +622,7 @@ export function ResumesHome() {
         isLoading={deletingId !== null}
       />
 
-      <Dialog open={showLimitModal} onOpenChange={setShowLimitModal}>
+      <Dialog open={showLimitModal && !resumePolicy.institute} onOpenChange={setShowLimitModal}>
         <DialogContent className="border border-primary/20 bg-card shadow-xl sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold text-foreground">Resume limit reached</DialogTitle>

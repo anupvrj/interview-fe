@@ -7,8 +7,9 @@ import { Loader2 } from "lucide-react";
 import { InterviewTrixLogo } from "@/components/InterviewTrixLogo";
 import { TrialOfferStep } from "@/components/onboarding/TrialOfferStep";
 import { entitlementApi } from "@/lib/api";
+import { InstituteManagedGate } from "@/components/b2b/workspace/ManagedByInstitute";
 
-export default function TrialOfferPage() {
+function TrialOfferContent() {
   const { user, isLoaded } = useUser();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -55,5 +56,14 @@ export default function TrialOfferPage() {
       </div>
       <TrialOfferStep hasPurchasedTrial={hasPurchasedTrial} />
     </div>
+  );
+}
+
+/** Institute workspace: no trial offer; the institute manages the plan. */
+export default function TrialOfferPage() {
+  return (
+    <InstituteManagedGate className="min-h-screen bg-background">
+      <TrialOfferContent />
+    </InstituteManagedGate>
   );
 }

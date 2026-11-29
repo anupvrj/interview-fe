@@ -9,6 +9,7 @@ import { useInterviewCategoriesQuery } from "@/hooks/queries/useInterviewCategor
 import { interviewCategoryEmblem, visibleInterviewCategories, type InterviewCategoryId } from "@/lib/interviewCategories";
 import { voiceApi } from "@/lib/voiceApi";
 import { cn } from "@/lib/utils";
+import { useInstituteWorkspace } from "@/components/b2b/workspace/useInstituteWorkspace";
 import { EASE, Eyebrow } from "./ui";
 
 /**
@@ -76,7 +77,9 @@ export function InterviewCategoryPicker({
     staleTime: 60_000,
   });
   const defaultVoice = voices?.providers.find((p) => p.id === voices.defaultProvider) ?? voices?.providers.find((p) => p.enabled);
-  const perMinute = defaultVoice?.creditsPerMinute;
+  // Institute workspace: no credit costs (the institute pays).
+  const { inWorkspace } = useInstituteWorkspace();
+  const perMinute = inWorkspace ? undefined : defaultVoice?.creditsPerMinute;
   const cards: Card[] = [
     ...extraRounds.filter((c) => c.first),
     ...rounds.map((r) => ({
