@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Building2, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2BPage, DataTable, EmptyState, PageHero, SectionCard, StatusBadge, Toolbar, controlClass, type Column } from "@/components/b2b";
+import { UsageLink } from "@/components/b2b/super/InstituteUsage";
 import { superAdminB2BApi, type InstitutionDto } from "@/lib/b2b/api";
 import { cn } from "@/lib/utils";
 
@@ -135,11 +136,14 @@ export default function SuperAdminInstitutionsPage() {
         accent="universities"
         description="Onboard institutes, set what each one can use, and see how much of its contract it uses."
         actions={
-          <Button asChild className="h-11 rounded-xl px-5 shadow-[0_10px_30px_-10px_rgba(115,103,240,.7)]">
-            <Link href="/super-admin/institutions/new">
-              <Plus className="mr-2 size-4" aria-hidden /> Onboard an institute
-            </Link>
-          </Button>
+          <>
+            <Button asChild className="h-11 rounded-xl px-5 shadow-[0_10px_30px_-10px_rgba(115,103,240,.7)]">
+              <Link href="/super-admin/institutions/new">
+                <Plus className="mr-2 size-4" aria-hidden /> Onboard an institute
+              </Link>
+            </Button>
+            <UsageLink />
+          </>
         }
         kpis={[
           { label: "Live", value: String(totals.live), hint: "Active and in use" },

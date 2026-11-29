@@ -191,7 +191,7 @@ export const superAdminB2BApi = {
 };
 
 export type InstitutePolicyDto = {
-  institution: { id: string; name: string; mode: "demo" | "live"; accountStatus: string };
+  institution: { id: string; name: string; mode: "demo" | "live"; accountStatus: string; domain?: string | null; contactEmail?: string | null };
   contract: InstitutionContract;
   settings: InstitutionSettings;
   effective: EffectivePolicy;
@@ -840,7 +840,9 @@ export type ToppersDto = {
   start: string;
   end: string;
   ranked: { rank: number; clerkId: string; name: string; email: string; batchName: string | null; completed: number; average: number; best: number; lastCompletedAt: string }[];
+  /** Up to 50 students with fewer than TOPPER_MIN_COMPLETED completed interviews; notEnoughTotal is the full count. */
   notEnough: { clerkId: string; name: string; email: string; completed: number }[];
+  notEnoughTotal?: number;
 };
 export type AnalyticsRecordsDto = {
   generatedAt: string;
@@ -893,6 +895,8 @@ export type PlatformUsageDto = {
     practiceCompleted: number;
     resumesCreated: number;
     averageScore: number | null;
+    /** Completed interviews with a valid score (the averageScore denominator), for platform-wide averages. */
+    scoredAttempts: number;
     lastActivityAt: string | null;
   }[];
 };

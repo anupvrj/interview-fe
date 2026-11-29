@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { CalendarClock, Plus, Users } from "lucide-react";
+import { BarChart3, CalendarClock, Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2BPage, DataTable, EmptyState, ErrorState, ExportButton, PageHero, SectionCard, Skeleton, StatusBadge, type Column } from "@/components/b2b";
 import { assignmentBadge, withoutAssignmentRuns } from "@/components/b2b/schedule/display";
@@ -233,6 +233,12 @@ export default function BatchInterviewsPage() {
               <Link href={batchHref}>
                 <Users className="mr-2 size-4" aria-hidden />
                 Back to batch
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href={`${batchHref}/report`}>
+                <BarChart3 className="mr-2 size-4" aria-hidden />
+                Batch analytics
               </Link>
             </Button>
           </>

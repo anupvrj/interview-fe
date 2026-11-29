@@ -1,393 +1,141 @@
 "use client";
 
+import { useActiveRole } from "@/components/roles/ActiveRoleProvider";
+import { canAccessInstituteNav } from "@/lib/institute-access";
+
 import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
 import Link from "next/link";
-import { buttonVariants } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { ArrowRight, PlayCircle, Clock } from "lucide-react";
-import { adminApi } from "@/lib/api";
+import { useParams } from "next/navigation";
+import { ArrowRight, BarChart3 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { B2BPage, ErrorState, FreshnessNote, KpiStrip, PageHero, SectionCard, Skeleton, type Kpi } from "@/components/b2b";
+import { ActivityTrend, AverageScoreTrend } from "@/components/b2b/analytics/charts";
+import { countText, drillHref, drillSearch, numText, rateText, scoreText } from "@/components/b2b/analytics/display";
+import { useLoad } from "@/components/b2b/analytics/useLoad";
 import { InstituteAdminHubCards } from "@/components/institute/InstituteAdminHubCards";
-import { InstituteOverviewHero } from "@/components/institute/InstituteOverviewHero";
-import { DashboardInsightTile } from "@/components/dashboard/DashboardStatCard";
-import { InstituteLoader, instituteSecondaryClass } from "@/components/institute/InstituteChrome";
-import {
-  dashboardAverageScoreTooltipFormatter,
-  dashboardChartCardClass,
-  dashboardChartColors,
-  dashboardChartGrid,
-  dashboardChartTick,
-  dashboardChartTooltipStyle,
-} from "@/lib/dashboard-chart-theme";
-import { cn } from "@/lib/utils";
-import { fetchInstitutionAnalytics, type InstituteAnalyticsData } from "@/lib/institute-analytics";
-import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { analyticsApi, instituteApi } from "@/lib/b2b/api";
 
+/**
+ * Institute home: who the institute is, shortcuts, and the last 30 days from the analytics engine
+ * (the same numbers as the analytics page's default view; each opens its records).
+ */
 export default function InstituteOverviewPage() {
-  const params = useParams();
-  const institutionId = params.institutionId as string;
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<{
-    institution: Record<string, unknown> & { userCount?: number; maxUsers?: number | null };
-    userCount: number;
-    planCounts: Record<string, number>;
-    planSeats?: Array<{
-      planId: string;
-      purchased: number;
-      used: number;
-      remaining: number;
-    }>;
-    scheduledPending: number;
-    batchCount: number;
-    totalBatchMemberSlots: number;
-    scheduleCounts: { scheduled: number; started: number; cancelled: number };
-    creditsPool: number;
-    interviewsCompleted: number;
-  } | null>(null);
-  const [analytics, setAnalytics] = useState<InstituteAnalyticsData | null>(null);
+  const { institutionId } = useParams() as { institutionId: string };
+  const base = `/dashboard/institute/${institutionId}`;
+  const [identity, setIdentity] = useState<{ name: string; domain: string | null; contactEmail: string | null } | null>(null);
+  const overview = useLoad(() => analyticsApi.overview(institutionId), institutionId);
+  // Only link to pages this role can open (read-only faculty don't get Batches or Schedules).
+  const role = useActiveRole();
+  const canOpen = (segment: "batches" | "schedules") => canAccessInstituteNav(role?.profile?.accessRole, segment);
+  const data = overview.data;
 
+  // Name, domain and contact email come from the institute's own policy (the same endpoint the layout reads).
   useEffect(() => {
-    let cancelled = false;
-    adminApi
-      .getInstitutionDashboard(institutionId)
-      .then((d) => {
-        if (!cancelled) setData(d);
+    let off = false;
+    const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+    instituteApi
+      .policy(institutionId)
+      .then(({ institution: inst }) => {
+        if (!off) setIdentity({ name: text(inst.name) ?? "Your institute", domain: text(inst.domain), contactEmail: text(inst.contactEmail) });
       })
-      .catch(() => {
-        if (!cancelled) setData(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+      .catch(() => !off && setIdentity({ name: "Your institute", domain: null, contactEmail: null }));
     return () => {
-      cancelled = true;
+      off = true;
     };
   }, [institutionId]);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchInstitutionAnalytics(institutionId, 14)
-      .then((d) => {
-        if (!cancelled) setAnalytics(d);
-      })
-      .catch(() => {
-        if (!cancelled) setAnalytics(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [institutionId]);
+  const analyticsLink = (
+    <Button asChild>
+      <Link href={`${base}/analytics`}>
+        <BarChart3 className="mr-2 size-4" aria-hidden /> Open analytics
+      </Link>
+    </Button>
+  );
 
-  if (loading) {
-    return <InstituteLoader label="Loading institution…" />;
-  }
+  // Links pin the days the server used, so the records list counts exactly these 30 days.
+  const search = data ? drillSearch("", data.filters) : "";
+  const heroKpis: Kpi[] | undefined = data
+    ? [
+        { label: "Students", value: countText(data.adoption.students), hint: `${countText(data.adoption.seats.available)} seats free`, href: `${base}/candidates` },
+        { label: "Active batches", value: countText(data.adoption.activeBatches.count), hint: data.adoption.activeBatches.limit != null ? `of ${data.adoption.activeBatches.limit} allowed` : undefined, href: canOpen("batches") ? `${base}/batches` : undefined },
+        { label: "Completed", value: numText(data.interviews.completed), hint: "Last 30 days", href: drillHref(base, data.interviews.completed, search) },
+        { label: "Average score", value: scoreText(data.interviews.averageScore), hint: "Last 30 days, out of 100", href: drillHref(base, data.interviews.completed, search) },
+      ]
+    : undefined;
 
-  if (!data) {
-    return (
-      <div className="rounded-xl border border-red-200 bg-red-50/80 px-4 py-8 text-center text-sm text-red-900">
-        Could not load institution.
-      </div>
-    );
-  }
-
-  const inst = data.institution;
-  const sc = data.scheduleCounts;
-  const scheduleTotal = sc.scheduled + sc.started + sc.cancelled;
-
-  const instName =
-    typeof inst.name === "string" && inst.name.trim() ? inst.name : "Overview";
-  const domainStr =
-    typeof inst.domain === "string" && inst.domain.trim() ? inst.domain : null;
-  const contactStr =
-    typeof inst.contactEmail === "string" && inst.contactEmail.trim()
-      ? inst.contactEmail
-      : null;
+  const scheduleKpis: Kpi[] = data
+    ? [
+        { label: "Scheduled", value: numText(data.interviews.scheduled), href: drillHref(base, data.interviews.scheduled, search) },
+        { label: "Missed", value: numText(data.interviews.missed), href: drillHref(base, data.interviews.missed, search) },
+        { label: "Completion rate", value: rateText(data.interviews.completionRate), hint: "Of windows that closed" },
+        { label: "Self-practice", value: numText(data.interviews.selfPractice), href: drillHref(base, data.interviews.selfPractice, search) },
+      ]
+    : [];
 
   return (
-    <div className="space-y-8">
-      <InstituteOverviewHero
-        institutionName={instName}
-        domain={domainStr}
-        contactEmail={contactStr}
-        memberCount={data.userCount}
-        batchCount={data.batchCount}
-        scheduledCount={sc.scheduled}
-        startedCount={sc.started}
-        completedCount={data.interviewsCompleted}
-      />
+    <B2BPage>
+      {identity ? (
+        <PageHero
+          eyebrow="Institute"
+          title={identity.name}
+          description={
+            <>
+              {identity.domain || identity.contactEmail ? (
+                <span className="mb-1 block text-foreground/80">{[identity.domain, identity.contactEmail].filter(Boolean).join(" · ")}</span>
+              ) : null}
+              Run your cohort from one place: add students, organise batches, schedule interviews and follow how everyone is doing.
+            </>
+          }
+          actions={analyticsLink}
+          kpis={heroKpis}
+        />
+      ) : (
+        <Skeleton className="h-[260px] w-full rounded-[22px]" />
+      )}
 
       <InstituteAdminHubCards institutionId={institutionId} />
 
-      <Card className={dashboardChartCardClass}>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-lg text-foreground">Schedule activity</CardTitle>
-          <CardDescription>
-            Institution-wide interview schedules — scheduled, in progress, and cancelled.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-3 gap-2 text-center sm:gap-4">
-            <div className="rounded-xl border border-border/80 bg-muted/20 p-3">
-              <div className="flex items-center justify-center gap-1 text-muted-foreground">
-                <Clock className="h-3.5 w-3.5" />
-                <span className="text-[10px] font-semibold uppercase tracking-wide">Scheduled</span>
-              </div>
-              <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">{sc.scheduled}</p>
-            </div>
-            <div className="rounded-xl border border-border/80 bg-muted/20 p-3">
-              <div className="flex items-center justify-center gap-1 text-primary">
-                <PlayCircle className="h-3.5 w-3.5" />
-                <span className="text-[10px] font-semibold uppercase tracking-wide">Started</span>
-              </div>
-              <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">{sc.started}</p>
-            </div>
-            <div className="rounded-xl border border-border/80 bg-muted/20 p-3">
-              <div className="flex items-center justify-center gap-1 text-muted-foreground">
-                <span className="text-[10px] font-semibold uppercase tracking-wide">Cancelled</span>
-              </div>
-              <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">{sc.cancelled}</p>
-            </div>
+      {overview.error ? (
+        <SectionCard>
+          <ErrorState message={overview.error.message} onRetry={overview.retry} />
+        </SectionCard>
+      ) : !data ? (
+        <div className="space-y-5" aria-busy="true" aria-label="Loading activity">
+          <Skeleton className="h-[160px] w-full rounded-[18px]" />
+          <div className="grid gap-5 lg:grid-cols-3">
+            <Skeleton className="h-[340px] rounded-[18px] lg:col-span-2" />
+            <Skeleton className="h-[340px] rounded-[18px]" />
           </div>
-          {scheduleTotal > 0 ? (
-            <div className="mt-4 h-2 overflow-hidden rounded-full bg-muted">
-              <div className="flex h-full w-full">
-                <div
-                  className="bg-muted-foreground/40 transition-all"
-                  style={{ width: `${(sc.scheduled / scheduleTotal) * 100}%` }}
-                  title="Scheduled"
-                />
-                <div
-                  className="transition-all"
-                  style={{
-                    width: `${(sc.started / scheduleTotal) * 100}%`,
-                    backgroundColor: dashboardChartColors.barPrimary,
-                  }}
-                  title="Started"
-                />
-                <div
-                  className="bg-rose-400/70 transition-all"
-                  style={{ width: `${(sc.cancelled / scheduleTotal) * 100}%` }}
-                  title="Cancelled"
-                />
-              </div>
-            </div>
-          ) : (
-            <p className="mt-4 text-center text-sm text-muted-foreground">No schedules yet.</p>
-          )}
-          <Link
-            href={`/dashboard/institute/${institutionId}/schedules`}
-            className={cn(
-              buttonVariants({ variant: "link" }),
-              "mt-3 flex h-auto w-full items-center justify-center gap-1 p-0 text-sm font-semibold",
-            )}
-          >
-            View all schedules
-            <ArrowRight className="h-3.5 w-3.5" />
-          </Link>
-        </CardContent>
-      </Card>
-
-      {analytics && (
+        </div>
+      ) : (
         <>
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-            <Card className={cn(dashboardChartCardClass, "xl:col-span-2")}>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg text-foreground">
-                  Daily interviews and score trend
-                </CardTitle>
-                <CardDescription>
-                  Bars = daily sessions, line = average score (last 14 days).
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="h-[280px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={analytics.daily}>
-                    <CartesianGrid {...dashboardChartGrid} />
-                    <XAxis dataKey="label" tick={dashboardChartTick} />
-                    <YAxis yAxisId="left" allowDecimals={false} tick={dashboardChartTick} />
-                    <YAxis
-                      yAxisId="right"
-                      orientation="right"
-                      domain={[0, 100]}
-                      tick={dashboardChartTick}
-                    />
-                    <Tooltip
-                      contentStyle={dashboardChartTooltipStyle}
-                      formatter={dashboardAverageScoreTooltipFormatter}
-                    />
-                    <Legend />
-                    <Bar
-                      yAxisId="left"
-                      dataKey="interviews"
-                      name="Interviews"
-                      fill={dashboardChartColors.barPrimary}
-                      radius={[4, 4, 0, 0]}
-                    />
-                    <Line
-                      yAxisId="right"
-                      type="monotone"
-                      dataKey="avgScore"
-                      name="Average score"
-                      stroke={dashboardChartColors.lineScore}
-                      strokeWidth={2}
-                      dot={{ r: 2 }}
-                      activeDot={{ r: 4 }}
-                    />
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-
-            <Card className={dashboardChartCardClass}>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg text-foreground">Insights</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <DashboardInsightTile
-                  theme="purple"
-                  label="Users invited"
-                  value={analytics.totals.usersInvited}
-                  description={`Pending onboarding: ${analytics.totals.usersPendingOnboarding}`}
-                />
-                <DashboardInsightTile
-                  theme="emerald"
-                  label="Token spend (credits)"
-                  value={analytics.totals.totalCreditsSpent}
-                  description="Institution-wide credit consumption"
-                />
-                <DashboardInsightTile
-                  theme="amber"
-                  label="Interview schedules"
-                  value={analytics.totals.schedulesCount}
-                  description={`${analytics.totals.schedulesStarted} started · ${analytics.totals.schedulesCompleted} completed`}
-                />
-                <Link
-                  href={`/dashboard/institute/${institutionId}/analytics`}
-                  className={cn(
-                    buttonVariants({ variant: "outline" }),
-                    instituteSecondaryClass,
-                    "w-full no-underline",
-                  )}
-                >
-                  Open full analytics
-                  <ArrowRight className="ml-1 h-4 w-4" />
-                </Link>
-              </CardContent>
-            </Card>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-            <Card className={dashboardChartCardClass}>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg text-foreground">
-                  Daily resumes and credit spend
-                </CardTitle>
-                <CardDescription>Resumes created vs daily credit consumption.</CardDescription>
-              </CardHeader>
-              <CardContent className="h-[280px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={analytics.daily}>
-                    <CartesianGrid {...dashboardChartGrid} />
-                    <XAxis dataKey="label" tick={dashboardChartTick} />
-                    <YAxis yAxisId="left" allowDecimals={false} tick={dashboardChartTick} />
-                    <YAxis
-                      yAxisId="right"
-                      orientation="right"
-                      allowDecimals={false}
-                      tick={dashboardChartTick}
-                    />
-                    <Tooltip contentStyle={dashboardChartTooltipStyle} />
-                    <Legend />
-                    <Bar
-                      yAxisId="left"
-                      dataKey="resumes"
-                      name="Resumes"
-                      fill={dashboardChartColors.barMuted}
-                      radius={[4, 4, 0, 0]}
-                    />
-                    <Line
-                      yAxisId="right"
-                      type="monotone"
-                      dataKey="credits"
-                      name="Credits spent"
-                      stroke={dashboardChartColors.lineCredits}
-                      strokeWidth={2}
-                      dot={false}
-                    />
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-
-            <Card className={dashboardChartCardClass}>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg text-foreground">Top performing batches</CardTitle>
-                <CardDescription>Completed reports and average score by batch.</CardDescription>
-              </CardHeader>
-              <CardContent className="h-[280px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={analytics.batchPerformance.slice(0, 6)}>
-                    <CartesianGrid {...dashboardChartGrid} />
-                    <XAxis
-                      dataKey="batchName"
-                      tick={{ fontSize: 11 }}
-                      interval={0}
-                      angle={-12}
-                      height={52}
-                    />
-                    <YAxis yAxisId="left" allowDecimals={false} tick={dashboardChartTick} />
-                    <YAxis
-                      yAxisId="right"
-                      orientation="right"
-                      domain={[0, 100]}
-                      tick={dashboardChartTick}
-                    />
-                    <Tooltip
-                      contentStyle={dashboardChartTooltipStyle}
-                      formatter={dashboardAverageScoreTooltipFormatter}
-                    />
-                    <Legend />
-                    <Bar
-                      yAxisId="left"
-                      dataKey="reportsCompleted"
-                      name="Completed reports"
-                      fill={dashboardChartColors.barReports}
-                      radius={[4, 4, 0, 0]}
-                    />
-                    <Line
-                      yAxisId="right"
-                      type="monotone"
-                      dataKey="averageScore"
-                      name="Average score"
-                      stroke={dashboardChartColors.lineScore}
-                      strokeWidth={2}
-                      dot={{ r: 2 }}
-                      activeDot={{ r: 4 }}
-                    />
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
+          <SectionCard
+            eyebrow="Last 30 days"
+            title="Scheduled interviews"
+            actions={
+              canOpen("schedules") ? (
+                <Button asChild variant="outline">
+                  <Link href={`${base}/schedules`}>
+                    View all schedules <ArrowRight className="ml-1 size-4" aria-hidden />
+                  </Link>
+                </Button>
+              ) : undefined
+            }
+            bodyClassName="p-0 md:p-0 pt-0 md:pt-0"
+          >
+            <KpiStrip kpis={scheduleKpis} className="border-t border-border" />
+            <div className="border-t border-border px-5 py-3 md:px-6">
+              <FreshnessNote generatedAt={data.generatedAt} tz={data.timezone} />
+            </div>
+          </SectionCard>
+          <div className="grid gap-5 lg:grid-cols-3 lg:gap-6">
+            <div className="min-w-0 lg:col-span-2">
+              <ActivityTrend data={data} />
+            </div>
+            <AverageScoreTrend data={data} />
           </div>
         </>
       )}
-
-    </div>
+    </B2BPage>
   );
 }

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Settings2, ShieldCheck } from "lucide-react";
-import { userApi, adminApi } from "@/lib/api";
+import { userApi } from "@/lib/api";
+import { instituteApi } from "@/lib/b2b/api";
 import { canAccessInstituteShell } from "@/lib/institute-access";
 import { dash2026Scope } from "@/components/dashboard-2026/ui";
 import { BlockedState, ErrorState, Skeleton } from "@/components/b2b";
@@ -53,8 +54,7 @@ export default function InstituteLayout({ children }: { children: React.ReactNod
     }
     let name = "Your institute";
     try {
-      const dash = await adminApi.getInstitutionDashboard(institutionId);
-      name = String((dash.institution as { name?: string } | undefined)?.name || name);
+      name = (await instituteApi.policy(institutionId)).institution.name || name;
     } catch {
       // The name is only a label; pages show their own errors if the institute can't load.
     }

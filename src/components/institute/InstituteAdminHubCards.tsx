@@ -4,6 +4,8 @@ import Link from "next/link";
 import { ArrowRight, CalendarClock, Layers, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useActiveRole } from "@/components/roles/ActiveRoleProvider";
+import { canAccessInstituteNav } from "@/lib/institute-access";
 
 type CardTheme = {
   shell: string;
@@ -18,6 +20,8 @@ type CardTheme = {
 
 type InstituteHubCard = {
   href: string;
+  /** The institute page it opens; cards for pages this role can't open are hidden. */
+  segment: "candidates" | "batches" | "schedules";
   icon: LucideIcon;
   lead: string;
   rest: string;
@@ -30,6 +34,7 @@ function buildCards(institutionId: string): InstituteHubCard[] {
   return [
     {
       href: `${base}/candidates`,
+      segment: "candidates",
       icon: Users,
       lead: "Manage",
       rest: "Candidates",
@@ -48,6 +53,7 @@ function buildCards(institutionId: string): InstituteHubCard[] {
     },
     {
       href: `${base}/batches`,
+      segment: "batches",
       icon: Layers,
       lead: "Organize",
       rest: "Batches",
@@ -66,6 +72,7 @@ function buildCards(institutionId: string): InstituteHubCard[] {
     },
     {
       href: `${base}/schedules`,
+      segment: "schedules",
       icon: CalendarClock,
       lead: "Scheduled",
       rest: "Interviews",
@@ -90,7 +97,9 @@ type Props = Readonly<{
 }>;
 
 export function InstituteAdminHubCards({ institutionId }: Props) {
-  const cards = buildCards(institutionId);
+  const role = useActiveRole();
+  const cards = buildCards(institutionId).filter((card) => canAccessInstituteNav(role?.profile?.accessRole, card.segment));
+  if (cards.length === 0) return null;
 
   return (
     <section aria-label="Institution admin actions" className="space-y-3">

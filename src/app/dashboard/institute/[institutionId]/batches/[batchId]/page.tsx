@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Archive, ArchiveRestore, CalendarClock, Pencil, Search, UserMinus, UserPlus, Users } from "lucide-react";
+import { Archive, ArchiveRestore, BarChart3, CalendarClock, Pencil, Search, UserMinus, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -138,6 +138,12 @@ export default function BatchDetailPage() {
               <Link href={`${base}/batches/${batchId}/rounds`}>
                 <CalendarClock className="mr-2 size-4" aria-hidden />
                 Interviews
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href={`${base}/batches/${batchId}/report`}>
+                <BarChart3 className="mr-2 size-4" aria-hidden />
+                Batch analytics
               </Link>
             </Button>
             {caps.export ? <ExportButton label="Export students" run={() => rosterApi.exportBatchRoster(institutionId, batchId)} /> : null}

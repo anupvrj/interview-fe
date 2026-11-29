@@ -3796,20 +3796,7 @@ export const adminApi = {
     return response.data.data;
   },
 
-  getBatchReport: async (batchId: string): Promise<any> => {
-    const response = await apiClient.get<{ success: boolean; data: any }>(
-      `/admin/batches/${batchId}/report`,
-    );
-    return response.data.data;
-  },
 
-  exportBatchCandidatesCsv: async (batchId: string): Promise<string> => {
-    const response = await apiClient.get<string>(
-      `/admin/batches/${batchId}/export/candidates.csv`,
-      { responseType: "text" as "json" },
-    );
-    return response.data as unknown as string;
-  },
 
   updateBatchScheduleRun: async (
     batchId: string,
@@ -3841,38 +3828,6 @@ export const adminApi = {
     return response.data.data;
   },
 
-  /** Scores & leaderboard for interviews tied to this batch (bulk-scheduled runs). */
-  getBatchPerformance: async (batchId: string): Promise<{
-    memberCount: number;
-    schedulesWithBatchTag: number;
-    interviewsStarted: number;
-    reportsCompleted: number;
-    totalPassed: number;
-    totalFailed: number;
-    gradedWithThreshold: number;
-    averageScore: number | null;
-    highestScore: number | null;
-    topPerformers: Array<{
-      rank: number;
-      clerkId: string;
-      name: string | null;
-      email: string | null;
-      overallScore: number;
-      interviewId: string;
-      scheduledAt: string;
-    }>;
-    inProgress: Array<{
-      clerkId: string;
-      name: string | null;
-      email: string | null;
-      interviewId: string;
-    }>;
-  }> => {
-    const response = await apiClient.get<{ success: boolean; data: any }>(
-      `/admin/batches/${batchId}/performance`
-    );
-    return response.data.data;
-  },
 
   listInstitutionBatchScheduleRuns: async (
     institutionId: string,
@@ -4091,16 +4046,6 @@ export const adminApi = {
     return response.data.data;
   },
 
-  getInstitutionAnalytics: async (
-    institutionId: string,
-    days = 14,
-  ): Promise<import("@/lib/institute-analytics").InstituteAnalyticsData> => {
-    const response = await apiClient.get<{ success: boolean; data: any }>(
-      `/admin/institutions/${institutionId}/analytics`,
-      { params: { days } },
-    );
-    return response.data.data;
-  },
 
   /** Payments from the institution admin account (plans/credits), not candidate subscriptions. */
   getInstitutionPayments: async (

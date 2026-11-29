@@ -23,3 +23,8 @@ export function unlinkStudentA2() {
 export function seedPhase8Result(assignmentId: string) {
   execFileSync("npx", ["tsx", "src/scripts/b2b/seedE2E.ts", "--phase8-result", assignmentId], { cwd: core(), stdio: "pipe", timeout: 120_000 });
 }
+
+/** Two finished, scored institute-practice interviews for student A1 today (analytics and toppers). */
+export function seedPhase10Data() {
+  execFileSync("npx", ["tsx", "src/scripts/b2b/seedE2E.ts", "--phase10-data"], { cwd: core(), stdio: "pipe", timeout: 120_000 });
+}
