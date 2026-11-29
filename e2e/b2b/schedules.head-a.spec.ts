@@ -2,12 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { INSTITUTE_A, api, closeTrialPopupWhenShown, expectNoHorizontalScroll, settle } from "./helpers";
-import { resetLinks } from "./reset";
 
 /** Journeys 15–18: schedule an interview with topics and questions for a batch, the student sees it, export, cancel. */
 test.describe.configure({ mode: "serial" });
-test.beforeAll(() => resetLinks());
-test.afterAll(() => resetLinks());
 test.beforeEach(({ page }) => closeTrialPopupWhenShown(page));
 
 const T = Date.now().toString(36);

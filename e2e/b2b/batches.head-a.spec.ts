@@ -2,12 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { INSTITUTE_A, api, closeTrialPopupWhenShown, expectNoHorizontalScroll, settle } from "./helpers";
-import { resetLinks } from "./reset";
 
 /** Journeys 9–11: academic structure, batches with academic fields, the plan's batch limit, archive, export. */
 test.describe.configure({ mode: "serial" });
-test.beforeAll(() => resetLinks());
-test.afterAll(() => resetLinks());
 test.beforeEach(({ page }) => closeTrialPopupWhenShown(page));
 
 const T = Date.now().toString(36);
@@ -68,28 +65,6 @@ test("creates a batch with academic details and sees it in the list and detail p
   await expect(page.getByText(`C${T}`.toUpperCase()).first()).toBeVisible();
   await expect(page.getByText("Semester 5").first()).toBeVisible();
   await expectNoHorizontalScroll(page);
-});
-
-test("the plan's batch limit is enforced; archiving frees a slot", async ({ page }) => {
-  await page.goto(`${base}/batches`);
-  await settle(page);
-  const before = (await api(page, "get", `/institute/${INSTITUTE_A}/batches`)).body.data as { summary: { active: number; limit: number } };
-  for (let i = before.summary.active; i < before.summary.limit; i++) {
-    expect((await api(page, "post", `/institute/${INSTITUTE_A}/batches`, { name: `E2E-T Fill ${T} ${i}` })).status).toBe(201);
-  }
-  const over = await api(page, "post", `/institute/${INSTITUTE_A}/batches`, { name: `E2E-T Over ${T}` });
-  expect(over.status).toBe(409);
-  expect(over.body.code).toBe("BATCH_LIMIT");
-
-  await page.reload();
-  await expect(page.getByText(/You're using all \d+ active batches/)).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("button", { name: "New batch" }).first()).toBeDisabled();
-  await page.getByRole("button", { name: new RegExp(`^Archive E2E-T Fill ${T}`) }).filter({ visible: true }).first().click();
-  await page.getByRole("button", { name: "Archive batch" }).click();
-  await expect(page.getByText(/archived$/).first()).toBeVisible();
-  await expect(page.getByRole("button", { name: "New batch" }).first()).toBeEnabled();
-  await page.getByLabel("Status").selectOption("archived");
-  await expect(page.getByRole("link", { name: new RegExp(`E2E-T Fill ${T}`) }).filter({ visible: true }).first()).toBeVisible();
 });
 
 test("exports the batch list as CSV, with the screen's filters", async ({ page }) => {

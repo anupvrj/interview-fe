@@ -1,10 +1,8 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
 import { INSTITUTE_A, api, clerkSignIn } from "./helpers";
-import { resetLinks } from "./reset";
 
 /** Journey 6 (password variant): admin creates a student with a temporary password; the student must change it first. */
-test.afterAll(() => resetLinks());
 
 test("a student created with a temporary password must choose their own at first sign-in", async ({ page, browser }) => {
   test.setTimeout(180_000);

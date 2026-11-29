@@ -1,4 +1,5 @@
-import { test as setup, expect, type Page } from "@playwright/test";
+import { test as setup, expect, type Browser, type Page } from "@playwright/test";
+import fs from "node:fs";
 import path from "node:path";
 import { clerkSignIn } from "./helpers";
 
@@ -44,9 +45,48 @@ async function signIn(page: Page, role: B2BRole) {
   await page.context().storageState({ path: authFile(role) });
 }
 
+/** Saved sessions are reused for this long (Clerk development sessions last days). */
+const REUSE_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * True when the saved session still signs this role in: open the dashboard with it and check that
+ * Clerk has a user with the expected email. Much faster than signing in again (~3s vs ~30s).
+ */
+async function savedSessionWorks(browser: Browser, role: B2BRole): Promise<boolean> {
+  const file = authFile(role);
+  if (process.env.B2B_FRESH_LOGIN === "1" || !fs.existsSync(file)) return false;
+  if (Date.now() - fs.statSync(file).mtimeMs > REUSE_MS) return false;
+  const email = (process.env[`B2B_${envKey(role)}_EMAIL`] ?? "").toLowerCase();
+  const context = await browser.newContext({ storageState: file });
+  try {
+    const page = await context.newPage();
+    await page.goto(role === "super" ? "/super-admin" : "/dashboard");
+    const signedInAs = await page
+      .waitForFunction(
+        () => (window as unknown as { Clerk?: { loaded?: boolean; user?: { primaryEmailAddress?: { emailAddress?: string } } | null } }).Clerk?.loaded
+          ? ((window as unknown as { Clerk: { user?: { primaryEmailAddress?: { emailAddress?: string } } | null } }).Clerk.user?.primaryEmailAddress?.emailAddress ?? "")
+          : false,
+        undefined,
+        { timeout: 20_000 },
+      )
+      .then((h) => h.jsonValue() as Promise<string>)
+      .catch(() => "");
+    if (signedInAs.toLowerCase() !== email) return false;
+    // Keep the refreshed session (Clerk rotates its short-lived token).
+    await context.storageState({ path: file });
+    return true;
+  } finally {
+    await context.close();
+  }
+}
+
+// Each role signs in on its own, so the sign-ins run in parallel.
+setup.describe.configure({ mode: "parallel" });
+
 for (const role of B2B_ROLES) {
-  setup(`sign in ${role}`, async ({ page }) => {
+  setup(`sign in ${role}`, async ({ page, browser }) => {
     setup.setTimeout(120_000);
+    if (await savedSessionWorks(browser, role)) return;
     await signIn(page, role);
   });
 }

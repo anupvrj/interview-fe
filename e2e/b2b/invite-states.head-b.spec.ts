@@ -1,10 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { INSTITUTE_A, INSTITUTE_B, api } from "./helpers";
-import { resetLinks } from "./reset";
 
 /** Wrong account, cancelled and invalid invitations; a paused institute. */
 test.describe.configure({ mode: "serial" });
-test.afterAll(() => resetLinks());
 
 test("someone signed in with another email can't accept the invitation", async ({ page, browser }) => {
   const head = await browser.newContext({ storageState: "e2e/.auth/b2b-head-a.json" });

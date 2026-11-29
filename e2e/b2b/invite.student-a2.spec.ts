@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
 import { INSTITUTE_A, api, expectNoHorizontalScroll } from "./helpers";
-import { resetLinks } from "./reset";
+import { unlinkStudentA2 } from "./reset";
 
 /**
  * Journeys 7–8: an existing personal user is invited by Institute A, accepts with their own sign-in,
@@ -9,8 +9,8 @@ import { resetLinks } from "./reset";
  * personal plan isn't changed and no duplicate account is created.
  */
 test.describe.configure({ mode: "serial" });
-test.beforeAll(() => resetLinks());
-test.afterAll(() => resetLinks());
+test.beforeAll(() => unlinkStudentA2());
+test.afterAll(() => unlinkStudentA2());
 
 let inviteUrl = "";
 
@@ -68,7 +68,7 @@ test("the student accepts, chooses the institute workspace, and it's remembered"
 });
 
 test("the server ignores a forged institute context after the membership is gone", async ({ page }) => {
-  resetLinks();
+  unlinkStudentA2();
   await page.context().addCookies([{ name: "ix_ctx", value: "institute", url: page.url().startsWith("http") ? page.url() : "http://localhost:3011" }]);
   await page.goto("/dashboard");
   const me = (await api(page, "get", "/users/me/profile")).body.data as { activeContext: string; membership: unknown };

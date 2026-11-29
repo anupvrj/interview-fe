@@ -15,20 +15,21 @@ test("placement head sees the institute menu and only its own institute", async 
 test("practice limits can be lowered within the plan and are saved", async ({ page }) => {
   await page.goto(`/dashboard/institute/${INSTITUTE_A}/settings`);
   await settle(page);
-  const tech = page.getByLabel(/Technical screening practice limit per week/i);
-  await expect(tech).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/Plan allows up to 2 per week/)).toBeVisible();
-  await tech.fill("1");
+  // Managerial (3 a week in the seed) belongs to this spec; the student specs read technical screening.
+  const managerial = page.getByLabel(/Managerial practice limit per week/i);
+  await expect(managerial).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/Plan allows up to 3 per week/)).toBeVisible();
+  await managerial.fill("1");
   await page.getByRole("button", { name: "Save rules" }).click();
   await expect(page.getByText(/Practice rules saved|lowered to fit/).first()).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel(/Technical screening practice limit per week/i)).toHaveValue("1");
+  await expect(page.getByLabel(/Managerial practice limit per week/i)).toHaveValue("1");
 
   // The server refuses to go above the plan, whatever the browser sends.
-  const res = await api(page, "put", `/institute/${INSTITUTE_A}/settings`, { interviewLimits: { technical_screening: 9 } });
+  const res = await api(page, "put", `/institute/${INSTITUTE_A}/settings`, { interviewLimits: { managerial: 9 } });
   expect(res.status).toBe(200);
-  expect((res.body.data as { settings: { interviewLimits: Record<string, number> } }).settings.interviewLimits.technical_screening).toBe(2);
-  expect((res.body.data as { clamped: string[] }).clamped).toContain("interviewLimits.technical_screening");
+  expect((res.body.data as { settings: { interviewLimits: Record<string, number> } }).settings.interviewLimits.managerial).toBe(3);
+  expect((res.body.data as { clamped: string[] }).clamped).toContain("interviewLimits.managerial");
   if (process.env.E2E_SHOT_DIR) await page.screenshot({ path: path.join(process.env.E2E_SHOT_DIR, "b2b-head-settings.png"), fullPage: true });
 });
 

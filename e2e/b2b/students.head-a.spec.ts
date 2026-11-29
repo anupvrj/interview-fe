@@ -2,12 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { INSTITUTE_A, api, closeTrialPopupWhenShown, expectNoHorizontalScroll, settle } from "./helpers";
-import { resetLinks } from "./reset";
 
 /** Journeys 6, 12–14: add students (CSV import, invitations, temporary password), roster actions, export. */
 test.describe.configure({ mode: "serial" });
-test.beforeAll(() => resetLinks());
-test.afterAll(() => resetLinks());
 test.beforeEach(({ page }) => closeTrialPopupWhenShown(page));
 
 const T = Date.now().toString(36);
@@ -55,9 +52,14 @@ test("CSV import: preview first, then invite new students and add existing ones 
 });
 
 test("suspend and restore a student; filters follow the URL", async ({ page }) => {
-  await page.goto(`${base}/candidates?q=${encodeURIComponent("b2b-student-a1")}`);
+  // Its own throwaway student (removed by the run's reset): suspending student A1 would break the
+  // student specs running at the same time.
+  const email = `b2b-tmp-sus-${T}+clerk_test@example.com`;
+  await page.goto(`${base}/candidates`);
+  expect((await api(page, "post", `/institute/${INSTITUTE_A}/students/with-password`, { email, name: "Suspend Me" })).status).toBe(201);
+  await page.goto(`${base}/candidates?q=${encodeURIComponent(`b2b-tmp-sus-${T}`)}`);
   await settle(page);
-  const row = page.getByText(A1).filter({ visible: true }).first();
+  const row = page.getByText(email).filter({ visible: true }).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: /^Actions for / }).filter({ visible: true }).first().click();
   await page.getByRole("menuitem", { name: "Suspend" }).click();
