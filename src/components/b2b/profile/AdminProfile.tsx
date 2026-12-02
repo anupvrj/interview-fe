@@ -154,8 +154,10 @@ export function AdminProfile({ institutionId }: { institutionId: string }) {
   );
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-6">
-      <SectionCard bodyClassName="flex flex-col items-center gap-4 text-center">
+    <div className="space-y-5 lg:space-y-6">
+      {/* Two equal cards side by side, security full width below (same rhythm as Plan & seats). */}
+      <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
+      <SectionCard bodyClassName="flex h-full flex-col items-center justify-center gap-4 text-center">
         <div className="relative mt-2">
           {hasPhoto ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -200,7 +202,6 @@ export function AdminProfile({ institutionId }: { institutionId: string }) {
         }} />
       </SectionCard>
 
-      <div className="space-y-5 lg:space-y-6">
         <SectionCard title="Personal details" description="Your name updates everywhere straight after you save.">
           <form
             noValidate
@@ -226,6 +227,7 @@ export function AdminProfile({ institutionId }: { institutionId: string }) {
             </div>
           </form>
         </SectionCard>
+      </div>
 
         <SectionCard title="Sign-in & security" description="Handled by our secure sign-in provider.">
           <ul className="divide-y divide-border">
@@ -250,7 +252,11 @@ export function AdminProfile({ institutionId }: { institutionId: string }) {
               <div className="min-w-0 flex-1">
                 <p className="text-[14px] font-semibold text-foreground">Active sessions</p>
                 <p className="text-[12.5px] text-muted-foreground">
-                  {sessions.length ? `${sessions.length} device${sessions.length === 1 ? "" : "s"} · ${sessions.map((s) => (s.current ? `${s.label} (this device)` : s.label)).join(", ")}` : "This device"}
+                  {(() => {
+                    const here = sessions.find((x) => x.current);
+                    const others = sessions.length - (here ? 1 : 0);
+                    return `${here ? `This device: ${here.label}` : "This device"}${others ? ` · ${others} other device${others === 1 ? "" : "s"} signed in` : ""}`;
+                  })()}
                 </p>
               </div>
               <Button
@@ -269,7 +275,6 @@ export function AdminProfile({ institutionId }: { institutionId: string }) {
             </li>
           </ul>
         </SectionCard>
-      </div>
 
       {cropSrc ? (
         <ProfilePictureCropper open={!!cropSrc} onOpenChange={(o) => !o && setCropSrc(null)} imageSrc={cropSrc} onCropComplete={(url) => void savePhoto(url)} />
