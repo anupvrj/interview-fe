@@ -733,7 +733,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       </a>
       {/* Mobile header */}
       <header className="sticky top-0 z-50 border-b border-border/80 bg-header shadow-header lg:hidden">
-        <div className="grid h-14 grid-cols-3 items-center px-3 sm:h-16">
+        {/* Side · logo · side: the sides share what's left, so they never run under the logo. */}
+        <div className="grid h-14 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 sm:h-16">
           <div className="flex min-w-0 items-center gap-2 justify-self-start">
             <Button
               ref={mobileToggleRef}
@@ -754,7 +755,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
             {instituteName ? (
               <InstituteWorkspaceBadge
                 name={instituteName}
-                className="max-w-[9rem]"
+                iconOnlyOnPhone
+                className="max-w-full max-sm:px-1.5"
               />
             ) : null}
           </div>

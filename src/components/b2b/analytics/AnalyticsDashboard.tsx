@@ -13,6 +13,7 @@ import { BatchComparison, DepartmentComparison } from "./ComparisonTables";
 import { METRIC_DEFINITIONS, countText, drillHref, drillSearch, numText, rateText, recordsHref, scoreText } from "./display";
 import { ToppersCard } from "./ToppersCard";
 import { useAnalyticsFilters } from "./useAnalyticsFilters";
+import { changeText, explicitRange, previousRange, rangeLabel } from "./filters";
 import { useFilterOptions, useInstituteTimezone, useLoad } from "./useLoad";
 
 /**
@@ -26,6 +27,13 @@ export function AnalyticsDashboard({ institutionId, lockedBatchId }: { instituti
   const options = useFilterOptions(institutionId);
   const overview = useLoad(() => analyticsApi.overview(institutionId, f.api), JSON.stringify([institutionId, f.api]), f.ready);
   const data = overview.data;
+  // "Compare with previous period": the same filters for the days just before.
+  const range = explicitRange(f.state, f.today);
+  const prevRange = previousRange(range.from, range.to);
+  const prevApi = { ...f.api, ...prevRange };
+  const previous = useLoad(() => analyticsApi.overview(institutionId, prevApi), JSON.stringify([institutionId, prevApi]), f.ready && !!f.state.compare);
+  const before = f.state.compare ? previous.data ?? null : null;
+  const vsText = `vs ${rangeLabel(prevRange.from, prevRange.to)}`;
   const base = `/dashboard/institute/${institutionId}`;
   // Drill links pin the days the server used; from the batch dashboard they also carry the way back.
   const drill = data ? drillSearch(f.search, data.filters, lockedBatchId ? f.here : undefined) : f.search;
@@ -40,10 +48,17 @@ export function AnalyticsDashboard({ institutionId, lockedBatchId }: { instituti
 
   return (
     <>
-      <SectionCard bodyClassName="space-y-3">
-        <AnalyticsFilters options={options.data} state={f.state} set={f.set} clear={f.clear} hideBatch={!!lockedBatchId} />
+      <SectionCard className="z-20 border-border/80 bg-card md:sticky md:top-3 md:bg-card/95 md:backdrop-blur" bodyClassName="space-y-3">
+        <AnalyticsFilters
+          options={options.data}
+          state={f.state}
+          set={f.set}
+          clear={f.clear}
+          today={f.today}
+          hideBatch={!!lockedBatchId}
+          freshness={data ? <FreshnessNote generatedAt={data.generatedAt} tz={data.timezone} /> : null}
+        />
         {f.invalid.length ? <InvalidFiltersNotice /> : null}
-        {data ? <FreshnessNote generatedAt={data.generatedAt} tz={data.timezone} /> : null}
       </SectionCard>
 
       {overview.error ? (
@@ -62,7 +77,7 @@ export function AnalyticsDashboard({ institutionId, lockedBatchId }: { instituti
         <DashboardSkeleton />
       ) : (
         <div className={overview.loading ? "space-y-5 opacity-60 transition-opacity lg:space-y-6" : "space-y-5 lg:space-y-6"} aria-busy={overview.loading}>
-          <KeyNumbers data={data} base={base} search={drill} actions={exportAction("summary")} />
+          <KeyNumbers data={data} before={before} vsText={vsText} base={base} search={drill} actions={exportAction("summary")} />
           {noActivity(data) ? (
             <SectionCard>
               <EmptyState icon={BarChart3} title="No activity in this period" description="Nothing was scheduled, started or made in this range. Try a longer date range or fewer filters." action={clearButton} />
@@ -96,25 +111,32 @@ function noActivity(d: AnalyticsOverviewDto): boolean {
 }
 
 /** Two strips of four: interviews, then students and resumes. Each number opens its records with the same filters. */
-function KeyNumbers({ data, base, search, actions }: { data: AnalyticsOverviewDto; base: string; search: string; actions?: React.ReactNode }) {
+function KeyNumbers({ data, before, vsText, base, search, actions }: { data: AnalyticsOverviewDto; before?: AnalyticsOverviewDto | null; vsText?: string; base: string; search: string; actions?: React.ReactNode }) {
   const i = data.interviews;
+  const b = before?.interviews;
+  const d = (now: number | null | undefined, then: number | null | undefined, kind: "count" | "points" | "rate", higherIsBetter = true) => {
+    if (!before) return null;
+    const c = changeText(now, then, kind, higherIsBetter);
+    return c ? { ...c, title: vsText } : null;
+  };
   const completedHref = drillHref(base, i.completed, search);
   const interviews: Kpi[] = [
-    { label: "Completed", value: numText(i.completed), definition: METRIC_DEFINITIONS.completed, href: completedHref },
-    { label: "Started", value: numText(i.started), definition: METRIC_DEFINITIONS.started, href: drillHref(base, i.started, search), hint: i.selfPractice.value ? `${countText(i.selfPractice.value)} self-practice` : undefined },
-    { label: "Average score", value: scoreText(i.averageScore), hint: "Out of 100, each attempt counted once", definition: "Mean score of completed interviews with a score.", href: completedHref },
-    { label: "Median score", value: scoreText(i.medianScore), hint: "Half scored above this", definition: "The middle score of completed interviews with a score.", href: completedHref },
+    { label: "Completed", value: numText(i.completed), delta: d(i.completed.value, b?.completed.value, "count"), definition: METRIC_DEFINITIONS.completed, href: completedHref },
+    { label: "Started", value: numText(i.started), delta: d(i.started.value, b?.started.value, "count"), definition: METRIC_DEFINITIONS.started, href: drillHref(base, i.started, search), hint: i.selfPractice.value ? `${countText(i.selfPractice.value)} self-practice` : undefined },
+    { label: "Average score", value: scoreText(i.averageScore), delta: d(i.averageScore, b?.averageScore, "points"), hint: "Out of 100, each attempt counted once", definition: "Mean score of completed interviews with a score.", href: completedHref },
+    { label: "Median score", value: scoreText(i.medianScore), delta: d(i.medianScore, b?.medianScore, "points"), hint: "Half scored above this", definition: "The middle score of completed interviews with a score.", href: completedHref },
   ];
   const students: Kpi[] = [
-    { label: "Participating", value: numText(i.participating), definition: METRIC_DEFINITIONS.participating_students, href: drillHref(base, i.participating, search), hint: `of ${countText(data.adoption.students)} students` },
-    { label: "Active students", value: numText(data.adoption.active), definition: METRIC_DEFINITIONS.active_students, href: drillHref(base, data.adoption.active, search) },
+    { label: "Participating", value: numText(i.participating), delta: d(i.participating.value, b?.participating.value, "count"), definition: METRIC_DEFINITIONS.participating_students, href: drillHref(base, i.participating, search), hint: `of ${countText(data.adoption.students)} students` },
+    { label: "Active students", value: numText(data.adoption.active), delta: d(data.adoption.active.value, before?.adoption.active.value, "count"), definition: METRIC_DEFINITIONS.active_students, href: drillHref(base, data.adoption.active, search) },
     {
       label: "Completion rate",
       value: rateText(i.completionRate),
+      delta: d(i.completionRate, b?.completionRate, "rate"),
       definition: "Scheduled interviews completed, out of those whose window closed in this period.",
       hint: i.missed.value != null ? `${countText(i.missed.value)} missed` : undefined,
     },
-    { label: "Resumes created", value: numText(data.resumes.created), definition: METRIC_DEFINITIONS.resumes_created, href: drillHref(base, data.resumes.created, search) },
+    { label: "Resumes created", value: numText(data.resumes.created), delta: d(data.resumes.created.value, before?.resumes.created.value, "count"), definition: METRIC_DEFINITIONS.resumes_created, href: drillHref(base, data.resumes.created, search) },
   ];
   const more = [
     { label: "See missed interviews", n: i.missed },

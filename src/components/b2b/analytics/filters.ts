@@ -6,13 +6,17 @@
 import { INTERVIEW_TYPE_KEYS, type AnalyticsFiltersInput, type InterviewTypeKey } from "@/lib/b2b/api";
 
 export const RANGE_PRESETS = [
+  { value: "today", label: "Today" },
   { value: "7d", label: "Last 7 days" },
   { value: "30d", label: "Last 30 days" },
   { value: "90d", label: "Last 90 days" },
   { value: "this_month", label: "This month" },
   { value: "last_month", label: "Last month" },
+  { value: "academic_year", label: "This academic year" },
   { value: "custom", label: "Custom range" },
 ] as const;
+/** Indian academic years start in June. */
+export const ACADEMIC_YEAR_START_MONTH = 6;
 export type RangePreset = (typeof RANGE_PRESETS)[number]["value"];
 export const DEFAULT_RANGE: RangePreset = "30d";
 /** The institute timezone default (metric dictionary); the server's answer always wins. */
@@ -37,6 +41,8 @@ export type AnalyticsUrlState = {
   semester?: number;
   interviewType?: InterviewTypeKey;
   source?: Source;
+  /** Show changes against the period just before (URL `compare=1`). */
+  compare?: boolean;
 };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -57,6 +63,7 @@ export function parseFilters(params: URLSearchParams): { state: AnalyticsUrlStat
   const range = RANGE_PRESETS.some((p) => p.value === rawRange) ? (rawRange as RangePreset) : DEFAULT_RANGE;
   if (rawRange && range !== rawRange) invalid.push("range");
   const state: AnalyticsUrlState = { range };
+  if (params.get("compare") === "1") state.compare = true;
   // Explicit days are kept with any range: a custom range, or a drill link that pins the dashboard's exact dates.
   for (const k of ["from", "to"] as const) {
     const v = params.get(k);
@@ -99,6 +106,7 @@ export function toSearchParams(state: AnalyticsUrlState): URLSearchParams {
   if (state.range !== DEFAULT_RANGE) q.set("range", state.range);
   if (state.from) q.set("from", state.from);
   if (state.to) q.set("to", state.to);
+  if (state.compare) q.set("compare", "1");
   for (const k of FILTER_KEYS) {
     const v = state[k];
     if (v !== undefined && v !== "") q.set(k, String(v));
@@ -134,6 +142,14 @@ export function addDays(day: string, n: number): string {
 export function resolveRange(state: Pick<AnalyticsUrlState, "range" | "from" | "to">, today: string): { from?: string; to?: string } {
   if (state.from || state.to) return { ...(state.from && { from: state.from }), ...(state.to && { to: state.to }) };
   switch (state.range) {
+    case "today":
+      return { from: today, to: today };
+    case "academic_year": {
+      const y = Number(today.slice(0, 4));
+      const m = Number(today.slice(5, 7));
+      const start = `${m >= ACADEMIC_YEAR_START_MONTH ? y : y - 1}-${String(ACADEMIC_YEAR_START_MONTH).padStart(2, "0")}-01`;
+      return { from: start, to: today };
+    }
     case "7d":
       return { from: addDays(today, -6), to: today };
     case "90d":
@@ -168,4 +184,55 @@ export function periodBounds(period: "week" | "month", day: string): { start: st
   const weekday = (new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7; // Monday = 0
   const start = addDays(day, -weekday);
   return { start, end: addDays(start, 6) };
+}
+
+/** Always explicit from/to (the default 30 days included), for labels and comparisons. */
+export function explicitRange(state: Pick<AnalyticsUrlState, "range" | "from" | "to">, today: string): { from: string; to: string } {
+  const r = resolveRange(state, today);
+  const to = r.to ?? today;
+  return { from: r.from ?? (state.to ? addDays(to, -29) : addDays(today, -29)), to };
+}
+
+/** Whole days from `from` to `to`, both included. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+}
+
+/** The period of the same length just before. */
+export function previousRange(from: string, to: string): { from: string; to: string } {
+  const len = daysBetween(from, to);
+  const prevTo = addDays(from, -1);
+  return { from: addDays(prevTo, -(len - 1)), to: prevTo };
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dayText = (d: string, withYear: boolean) => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}${withYear ? ` ${d.slice(0, 4)}` : ""}`;
+
+/** "1 Nov – 30 Nov 2026", "12 Dec 2025 – 3 Jan 2026", or "18 Nov 2026". */
+export function rangeLabel(from: string, to: string): string {
+  if (from === to) return dayText(from, true);
+  const sameYear = from.slice(0, 4) === to.slice(0, 4);
+  return `${dayText(from, !sameYear)} – ${dayText(to, true)}`;
+}
+
+/**
+ * Change against the previous period, as shown on a KPI: "▲ 12%" for counts, "▲ 3 pts" for scores
+ * and rates. `higherIsBetter` false flips the colour (e.g. missed interviews). Null when either side
+ * is missing or the previous value was zero for a percentage.
+ */
+export function changeText(now: number | null | undefined, before: number | null | undefined, kind: "count" | "points" | "rate", higherIsBetter = true): { text: string; good: boolean | null } | null {
+  if (now == null || before == null) return null;
+  const diff = now - before;
+  if (diff === 0) return { text: "no change", good: null };
+  const arrow = diff > 0 ? "▲" : "▼";
+  let text: string;
+  if (kind === "count") {
+    if (before === 0) return { text: `${arrow} ${Math.abs(diff).toLocaleString("en-IN")} new`, good: diff > 0 === higherIsBetter };
+    text = `${arrow} ${Math.round((Math.abs(diff) / before) * 100)}%`;
+  } else if (kind === "rate") {
+    text = `${arrow} ${Math.round(Math.abs(diff) * 100)} pts`;
+  } else {
+    text = `${arrow} ${Math.round(Math.abs(diff) * 10) / 10} pts`;
+  }
+  return { text, good: diff > 0 === higherIsBetter };
 }

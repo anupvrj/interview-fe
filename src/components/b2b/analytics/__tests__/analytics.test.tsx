@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, button, cleanup, click, flush, render, text } from "@/test-utils/render";
 import { B2BApiError, type AnalyticsOverviewDto, type AnalyticsRecordsDto, type ToppersDto } from "@/lib/b2b/api";
-import { parseFilters, periodBounds, resolveRange, toApiFilters, toSearchParams } from "../filters";
+import { changeText, parseFilters, periodBounds, previousRange, rangeLabel, resolveRange, toApiFilters, toSearchParams } from "../filters";
 import { recordsHref } from "../display";
 
 const nav = vi.hoisted(() => ({ search: "", pathname: "/dashboard/institute/i1/analytics", params: { institutionId: "i1" } as Record<string, string>, push: vi.fn(), replace: vi.fn() }));
@@ -134,13 +134,20 @@ const records = (over: Partial<AnalyticsRecordsDto> = {}): AnalyticsRecordsDto =
 
 const links = (needle: string) => Array.from(document.querySelectorAll<HTMLAnchorElement>("a")).filter((a) => a.textContent?.includes(needle));
 const hrefOf = (needle: string) => links(needle)[0]?.getAttribute("href") ?? "";
-const select = (label: string) => document.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
-const choose = (label: string, value: string) =>
-  act(() => {
-    const el = select(label)!;
-    el.value = value;
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+/** Exact-text button (the shared `button` helper matches substrings, and "Batch" appears in many). */
+const exact = (label: string) => {
+  const el = Array.from(document.querySelectorAll<HTMLElement>("button")).find((b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
+  if (!el) throw new Error(`No button "${label}". Body: ${text().slice(0, 300)}`);
+  return el;
+};
+/** Pick one chip in the Filters panel and show results. */
+const filterBy = async (chip: string) => {
+  click(button(/^Filters\d*$/));
+  await flush();
+  click(exact(chip));
+  click(button("Show results"));
+};
+const openDates = () => click(document.querySelector<HTMLElement>('button[aria-haspopup="dialog"]')!);
 
 // Only Date is faked (timers stay real for flush): "today" is 29 Nov 2026 in IST, 28 Nov in New York.
 const NOW = new Date("2026-11-29T02:00:00.000Z");
@@ -221,16 +228,61 @@ describe("filters ↔ URL", () => {
     nav.search = "range=7d&batchId=b1";
     render(<AnalyticsPage />);
     await flush();
-    expect(select("Date range")!.value).toBe("7d");
-    expect(select("Batch")!.value).toBe("b1");
-    expect(api.overview).toHaveBeenCalledWith("i1", expect.objectContaining({ batchId: "b1", from: expect.any(String), to: expect.any(String) }));
+    // The date button shows the real days and the preset; the batch is an active chip.
+    expect(text()).toContain("23 Nov – 29 Nov 2026");
+    expect(text()).toContain("Last 7 days");
+    expect(text()).toMatch(/Batch:\s*CSE A/);
+    expect(api.overview).toHaveBeenCalledWith("i1", expect.objectContaining({ batchId: "b1", from: "2026-11-23", to: "2026-11-29" }));
 
-    choose("Semester", "5");
+    await filterBy("Semester 5");
     expect(nav.push).toHaveBeenLastCalledWith(`${BASE}/analytics?range=7d&batchId=b1&semester=5`, { scroll: false });
-    choose("Date range", "30d");
+    openDates();
+    click(exact("Last 30 days"));
     expect(nav.push).toHaveBeenLastCalledWith(`${BASE}/analytics?batchId=b1`, { scroll: false });
-    click(button("Clear filters"));
+    click(exact("Remove Batch filter"));
+    expect(nav.push).toHaveBeenLastCalledWith(`${BASE}/analytics?range=7d`, { scroll: false });
+    click(exact("Clear all"));
     expect(nav.push).toHaveBeenLastCalledWith(`${BASE}/analytics`, { scroll: false });
+  });
+
+  it("picks a custom range on the calendar and applies it", async () => {
+    render(<AnalyticsPage />);
+    await flush();
+    openDates();
+    click(exact("Custom"));
+    click(exact("3 November 2026"));
+    click(exact("18 November 2026"));
+    expect(text()).toContain("16 days");
+    click(button("Apply"));
+    expect(nav.push).toHaveBeenLastCalledWith(`${BASE}/analytics?range=custom&from=2026-11-03&to=2026-11-18`, { scroll: false });
+    // Future days can't be picked.
+    openDates();
+    expect((exact("30 November 2026") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("compares with the period just before and shows the change on key numbers", async () => {
+    nav.search = "range=7d&compare=1";
+    api.overview.mockImplementation((_id: string, q: { from?: string }) =>
+      Promise.resolve(q.from === "2026-11-16" ? overview({ interviews: { ...overview().interviews, completed: { value: 10 } } }) : overview()),
+    );
+    render(<AnalyticsPage />);
+    await flush();
+    expect(api.overview).toHaveBeenCalledWith("i1", expect.objectContaining({ from: "2026-11-16", to: "2026-11-22" }));
+    expect(text()).toMatch(/[▲▼] \d+%|no change/);
+    click(exact("Compare with previous period"));
+    expect(nav.push).toHaveBeenLastCalledWith(`${BASE}/analytics?range=7d`, { scroll: false });
+  });
+
+  it("works out labels, previous periods and changes", () => {
+    expect(rangeLabel("2026-11-01", "2026-11-30")).toBe("1 Nov – 30 Nov 2026");
+    expect(rangeLabel("2025-12-12", "2026-01-03")).toBe("12 Dec 2025 – 3 Jan 2026");
+    expect(previousRange("2026-11-23", "2026-11-29")).toEqual({ from: "2026-11-16", to: "2026-11-22" });
+    expect(resolveRange({ range: "academic_year" }, "2026-11-29")).toEqual({ from: "2026-06-01", to: "2026-11-29" });
+    expect(resolveRange({ range: "academic_year" }, "2027-02-10")).toEqual({ from: "2026-06-01", to: "2027-02-10" });
+    expect(changeText(120, 100, "count")).toEqual({ text: "▲ 20%", good: true });
+    expect(changeText(70, 73, "points")).toEqual({ text: "▼ 3 pts", good: false });
+    expect(changeText(5, 2, "count", false)).toEqual({ text: "▲ 150%", good: false });
+    expect(changeText(4, 0, "count")).toEqual({ text: "▲ 4 new", good: true });
   });
 
   it("says when a shared link had filters it couldn't use", async () => {
@@ -366,14 +418,17 @@ describe("batch dashboard", () => {
     render(<BatchAnalyticsPage />);
     await flush();
     expect(api.overview).toHaveBeenCalledWith("i1", expect.objectContaining({ batchId: "b9" }));
-    expect(select("Batch")).toBeNull();
+    click(button(/^Filters\d*$/));
+    await flush();
+    expect(Array.from(document.querySelectorAll("legend")).map((l) => l.textContent)).not.toContain("Batch");
+    click(exact("Close"));
     expect(text()).toContain("Mech 2027");
     expect(text()).not.toContain("Batch comparison");
     const drill = new URL(hrefOf("Completed"), "http://x").searchParams;
     expect(drill.get("batchId")).toBe("b9");
     expect(drill.get("return")).toBe(`${BASE}/batches/b9/report?batchId=b1&range=7d`);
 
-    choose("Semester", "6");
+    await filterBy("Semester 6");
     expect(nav.push).toHaveBeenLastCalledWith(`${BASE}/batches/b9/report?range=7d&semester=6`, { scroll: false });
   });
 

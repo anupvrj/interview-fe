@@ -72,6 +72,8 @@ export type Kpi = {
   icon?: LucideIcon;
   /** Colour for the icon badge; defaults to the primary tint. */
   accent?: DashboardStatThemeKey;
+  /** Change against the previous period ("▲ 12%"); good=null is neutral. */
+  delta?: { text: string; good: boolean | null; title?: string } | null;
 };
 
 /**
@@ -178,7 +180,21 @@ export function KpiStrip({ kpis, className }: { kpis: Kpi[]; className?: string 
               ) : null}
             </dt>
             <dd className="mt-1">
-              <Mono className="text-[22px] text-foreground sm:text-[24px]">{k.value}</Mono>
+              <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <Mono className="text-[22px] text-foreground sm:text-[24px]">{k.value}</Mono>
+                {k.delta ? (
+                  <span
+                    title={k.delta.title}
+                    className={cn(
+                      "rounded-full px-2 py-0.5 text-[11.5px] font-medium",
+                      k.delta.good == null ? "bg-muted text-muted-foreground" : k.delta.good ? "bg-emerald-500/14 text-emerald-700 dark:text-emerald-300" : "bg-red-500/12 text-red-700 dark:text-red-300",
+                    )}
+                  >
+                    {k.delta.text}
+                    {k.delta.title ? <span className="sr-only"> ({k.delta.title})</span> : null}
+                  </span>
+                ) : null}
+              </span>
               {k.hint ? <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">{k.hint}</p> : null}
             </dd>
           </>

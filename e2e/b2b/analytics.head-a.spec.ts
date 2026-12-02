@@ -84,3 +84,33 @@ test("analytics fit a phone screen", async ({ page }) => {
   await settle(page);
   await expectNoHorizontalScroll(page);
 });
+
+test("custom dates from the calendar, compare with the previous period, and the phone sheet", async ({ page }) => {
+  await page.goto(`${base}/analytics`);
+  await settle(page);
+  const dates = page.locator('button[aria-haspopup="dialog"]').first();
+  await expect(dates).toBeVisible({ timeout: 30_000 });
+  await dates.click();
+  const dialog = page.getByRole("dialog", { name: "Choose dates" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Custom", exact: true }).click();
+  // First and last enabled day of the visible (current) month: a real range up to today.
+  const days = dialog.locator('[role="grid"]').last().locator("button:not([disabled])");
+  await days.first().click();
+  await days.last().click();
+  if (process.env.E2E_SHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SHOT_DIR}/b2b-analytics-dates.png` });
+  await dialog.getByRole("button", { name: /^Apply/ }).click();
+  await page.waitForURL(/range=custom&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}/, { timeout: 15_000 });
+  await expect(page.getByText("Key numbers")).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole("switch", { name: "Compare with previous period" }).click();
+  await page.waitForURL(/compare=1/, { timeout: 15_000 });
+  await expect(page.getByText(/[▲▼] |no change/).first()).toBeVisible({ timeout: 30_000 });
+  if (process.env.E2E_SHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SHOT_DIR}/b2b-analytics-compare.png`, fullPage: true });
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.locator('button[aria-haspopup="dialog"]').first().click();
+  await expect(page.getByRole("dialog", { name: "Choose dates" })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  if (process.env.E2E_SHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SHOT_DIR}/b2b-analytics-dates-phone.png` });
+});

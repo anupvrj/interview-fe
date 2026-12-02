@@ -53,7 +53,8 @@ export function useAnalyticsFilters({ lockedBatchId, timeZone }: { lockedBatchId
     [go, state],
   );
 
-  const clear = useCallback(() => go({ range: DEFAULT_RANGE }), [go]);
+  // Clearing filters keeps the comparison choice (it isn't a filter).
+  const clear = useCallback(() => go({ range: DEFAULT_RANGE, compare: state.compare }), [go, state.compare]);
 
   return { state, invalid, api, search, here, set, clear, today, ready: timeZone != null };
 }
