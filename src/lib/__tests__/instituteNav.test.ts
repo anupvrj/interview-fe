@@ -7,7 +7,7 @@ const titles = (role: Parameters<typeof getDashboardNavItems>[0]) =>
 
 describe("institute menu per staff role", () => {
   it("placement head sees every institute page", () => {
-    expect(titles("institution_admin")).toEqual(["Overview", "Students", "Batches", "Schedules", "Analytics", "Academic structure", "Team", "Configuration", "Activity log", "Plan & usage", "Profile"]);
+    expect(titles("institution_admin")).toEqual(["Overview", "Students", "Batches", "Schedules", "Analytics", "Academic structure", "Team", "Configuration", "Activity log", "Plan & seats", "Profile"]);
   });
 
   it("coordinator gets batches, schedules and academic structure but not team, configuration, activity or billing", () => {

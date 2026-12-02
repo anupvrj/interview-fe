@@ -11,6 +11,8 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      // Tints used across the B2B portal (e.g. bg-primary/12, bg-emerald-500/14); not in the default scale.
+      opacity: { "12": "0.12", "14": "0.14", "16": "0.16" },
       colors: {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",

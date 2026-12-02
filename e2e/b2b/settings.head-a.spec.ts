@@ -12,7 +12,7 @@ test("placement head sees the new menu with a Manage group and Profile", async (
   await page.goto(base);
   await settle(page);
   const nav = page.getByRole("navigation", { name: "Main" });
-  for (const t of ["Overview", "Students", "Batches", "Schedules", "Analytics", "Academic structure", "Team", "Configuration", "Activity log", "Plan & usage", "Profile"]) {
+  for (const t of ["Overview", "Students", "Batches", "Schedules", "Analytics", "Academic structure", "Team", "Configuration", "Activity log", "Plan & seats", "Profile"]) {
     await expect(nav.getByRole("link", { name: t, exact: true })).toBeVisible({ timeout: 30_000 });
   }
   await expect(nav.getByText("Manage", { exact: true })).toBeVisible();
@@ -87,11 +87,13 @@ test("team page lists members, invites and what each role can do", async ({ page
   await shot(page, "b2b-head-team.png");
 });
 
-test("plan & usage shows seats and this month's usage", async ({ page }) => {
+test("plan page shows seats, the plan and that payment is offline", async ({ page }) => {
   await page.goto(`${base}/billing`);
   await settle(page);
   await expect(page.getByRole("heading", { name: "Student seats" })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("heading", { name: "Interview usage this month" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your plan" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Payment is handled offline" })).toBeVisible();
+  await expect(page.getByText("Available", { exact: true })).toBeVisible();
   await shot(page, "b2b-head-plan.png");
 });
 

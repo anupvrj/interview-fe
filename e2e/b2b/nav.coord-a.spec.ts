@@ -9,7 +9,7 @@ test("coordinator gets batches, schedules and academic structure but not team, c
   await expect(nav.getByRole("link", { name: "Schedules" }).first()).toBeVisible();
   await expect(nav.getByRole("link", { name: "Academic structure" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Profile", exact: true })).toBeVisible();
-  for (const t of ["Team", "Configuration", "Activity log", "Plan & usage"]) await expect(nav.getByRole("link", { name: t, exact: true })).toHaveCount(0);
+  for (const t of ["Team", "Configuration", "Activity log", "Plan & seats"]) await expect(nav.getByRole("link", { name: t, exact: true })).toHaveCount(0);
   // Read the policy, but not change settings.
   expect((await api(page, "get", `/institute/${INSTITUTE_A}/policy`)).status).toBe(200);
   expect((await api(page, "put", `/institute/${INSTITUTE_A}/settings`, { selfPracticeEnabled: false })).status).toBe(404);

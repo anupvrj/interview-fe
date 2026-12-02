@@ -139,10 +139,10 @@ export const INSTITUTE_NAV_ITEMS: InstituteNavItem[] = [
   },
   {
     segment: "billing",
-    title: "Plan & usage",
+    title: "Plan & seats",
     icon: Receipt,
     accent: accent.emerald,
-    description: "Your plan, seats and how much students are using.",
+    description: "Your seats and what your plan includes.",
     group: "Manage",
   },
   {
