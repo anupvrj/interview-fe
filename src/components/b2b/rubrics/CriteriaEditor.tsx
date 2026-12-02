@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Plus, Sparkles, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { controlClass } from "@/components/b2b/form";
+import { controlClass, SelectControl } from "@/components/b2b/form";
 import { RUBRIC_LIMITS, type RubricWeight } from "@/lib/b2b/api";
 import { moveItem } from "@/lib/b2b/scheduleForm";
 import { cn } from "@/lib/utils";
@@ -100,20 +100,15 @@ export function CriteriaEditor({ criteria, errors, onChange }: Props) {
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <select
-                        value={c.weight}
-                        onChange={(e) => set(i, { weight: Number(e.target.value) as RubricWeight })}
-                        aria-label={`Criterion ${n} weight`}
-                        aria-invalid={!!weightErr}
-                        aria-describedby={weightErr ? `crit-${c.id}-weight-err` : undefined}
-                        className={cn(controlClass, "h-10 min-w-0 flex-1")}
-                      >
-                        {RUBRIC_WEIGHTS.map((w) => (
-                          <option key={w} value={w}>
-                            Weight {w}
-                          </option>
-                        ))}
-                      </select>
+                      <SelectControl
+                        value={String(c.weight)}
+                        onChange={(v) => set(i, { weight: Number(v) as RubricWeight })}
+                        ariaLabel={`Criterion ${n} weight`}
+                        ariaInvalid={!!weightErr}
+                        ariaDescribedBy={weightErr ? `crit-${c.id}-weight-err` : undefined}
+                        className="h-10 min-w-0 flex-1"
+                        options={RUBRIC_WEIGHTS.map((w) => ({ value: String(w), label: `Weight ${w}` }))}
+                      />
                       <span className="w-11 shrink-0 text-right text-[12px] tabular-nums text-muted-foreground" title="Share of the total weight">
                         {shares[i]}%
                       </span>

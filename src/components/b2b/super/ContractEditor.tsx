@@ -2,7 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { Mono } from "@/components/marketing-2026/primitives";
-import { FormSection, TextField, ToggleRow, controlClass } from "../form";
+import { FormSection, SelectControl, TextField, ToggleRow, controlClass } from "../form";
 import {
   PORTAL_TABS,
   PORTAL_TAB_LABELS,
@@ -157,20 +157,16 @@ export function ContractEditor({
                     <div className="mt-3 grid gap-2 border-t border-border pt-3 sm:grid-cols-[minmax(0,1fr)_160px] sm:items-end">
                       <label className="block text-[12.5px] text-muted-foreground">
                         Practice limit per student
-                        <select
-                          className={cn(controlClass, "mt-1")}
+                        <SelectControl
+                          ariaLabel="Practice limit per student"
+                          className="mt-1"
                           value={policy.selfPractice.window}
-                          onChange={(e) => {
-                            const window = e.target.value as UsageWindow;
+                          onChange={(v) => {
+                            const window = v as UsageWindow;
                             setType(t.key, { selfPractice: { window, limit: window === "unlimited" ? null : policy.selfPractice.limit ?? 3 } });
                           }}
-                        >
-                          {(Object.keys(WINDOW_LABELS) as UsageWindow[]).map((w) => (
-                            <option key={w} value={w}>
-                              {w === "unlimited" ? "No limit" : `Limited ${WINDOW_LABELS[w]}`}
-                            </option>
-                          ))}
-                        </select>
+                          options={(Object.keys(WINDOW_LABELS) as UsageWindow[]).map((w) => ({ value: w, label: w === "unlimited" ? "No limit" : `Limited ${WINDOW_LABELS[w]}` }))}
+                        />
                       </label>
                       {policy.selfPractice.window !== "unlimited" ? (
                         <label className="block text-[12.5px] text-muted-foreground">

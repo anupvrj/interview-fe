@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { controlClass } from "@/components/b2b";
+import { controlClass, SelectControl } from "@/components/b2b";
 import type { AnalyticsFilterOptionsDto } from "@/lib/b2b/api";
 import { cn } from "@/lib/utils";
 import { RANGE_PRESETS, SOURCE_LABELS, hasActiveFilters, type AnalyticsUrlState, type FilterKey, type RangePreset } from "./filters";
@@ -24,7 +24,7 @@ function filterChoices(o: AnalyticsFilterOptionsDto): { key: FilterKey; label: s
 }
 
 const NUMERIC: FilterKey[] = ["graduationYear", "studyYear", "semester"];
-const selectClass = cn(controlClass, "sm:w-auto sm:min-w-[170px]");
+const selectWidth = "sm:w-auto sm:min-w-[170px]";
 
 /**
  * The analytics filter bar: date range (presets or custom) and one choice per filter. Every value
@@ -52,13 +52,13 @@ export function AnalyticsFilters({
 
   return (
     <div role="group" aria-label="Filters" className={cn("grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 sm:flex sm:flex-wrap sm:items-center", className)}>
-      <select aria-label="Date range" value={state.range} onChange={(e) => set({ range: e.target.value as RangePreset })} className={selectClass}>
-        {RANGE_PRESETS.map((p) => (
-          <option key={p.value} value={p.value}>
-            {p.label}
-          </option>
-        ))}
-      </select>
+      <SelectControl
+        ariaLabel="Date range"
+        value={state.range}
+        onChange={(v) => set({ range: v as RangePreset })}
+        options={RANGE_PRESETS.map((p) => ({ value: p.value, label: p.label }))}
+        className={selectWidth}
+      />
       {state.range === "custom" ? (
         <>
           <input type="date" aria-label="From date" value={state.from ?? ""} max={state.to} onChange={(e) => set({ from: e.target.value || undefined })} className={cn(controlClass, "sm:w-auto")} />
@@ -68,16 +68,16 @@ export function AnalyticsFilters({
       {filters.map((f) => {
         const value = state[f.key] === undefined ? "" : String(state[f.key]);
         const known = value === "" || f.choices.some((c) => c.value === value);
+        const options = [{ value: "", label: f.all }, ...f.choices, ...(known ? [] : [{ value, label: value }])];
         return (
-          <select key={f.key} aria-label={f.label} value={value} onChange={(e) => choose(f.key, e.target.value)} className={cn(selectClass, value && "border-primary/60 text-primary")}>
-            <option value="">{f.all}</option>
-            {f.choices.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-            {known ? null : <option value={value}>{value}</option>}
-          </select>
+          <SelectControl
+            key={f.key}
+            ariaLabel={f.label}
+            value={value}
+            onChange={(v) => choose(f.key, v)}
+            options={options}
+            className={cn(selectWidth, value && "border-primary/60 text-primary")}
+          />
         );
       })}
       {active ? (

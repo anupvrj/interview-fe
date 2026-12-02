@@ -3,7 +3,7 @@
 import { useRef } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { controlClass } from "@/components/b2b/form";
+import { controlClass, SelectControl } from "@/components/b2b/form";
 import type { ScheduleQuestion, ScheduleTopic } from "@/lib/b2b/api";
 import { LIMITS, TOPIC_DEPTHS, TOPIC_WEIGHTS, moveItem, newQuestion, newTopic } from "@/lib/b2b/scheduleForm";
 import { cn } from "@/lib/utils";
@@ -70,20 +70,20 @@ export function TopicsEditor({ topics, onChange, error }: { topics: ScheduleTopi
                 maxLength={LIMITS.topicName}
                 className={cn(controlClass, "h-10")}
               />
-              <select value={t.weight} onChange={(e) => set(i, { weight: Number(e.target.value) as ScheduleTopic["weight"] })} aria-label={`Topic ${i + 1} weight`} className={cn(controlClass, "h-10")}>
-                {TOPIC_WEIGHTS.map((w) => (
-                  <option key={w} value={w}>
-                    Weight {w}
-                  </option>
-                ))}
-              </select>
-              <select value={t.depth} onChange={(e) => set(i, { depth: e.target.value as ScheduleTopic["depth"] })} aria-label={`Topic ${i + 1} depth`} className={cn(controlClass, "h-10")}>
-                {TOPIC_DEPTHS.map((d) => (
-                  <option key={d} value={d}>
-                    {DEPTH_LABEL[d]}
-                  </option>
-                ))}
-              </select>
+              <SelectControl
+                ariaLabel={`Topic ${i + 1} weight`}
+                className="h-10"
+                value={String(t.weight)}
+                onChange={(v) => set(i, { weight: Number(v) as ScheduleTopic["weight"] })}
+                options={TOPIC_WEIGHTS.map((w) => ({ value: String(w), label: `Weight ${w}` }))}
+              />
+              <SelectControl
+                ariaLabel={`Topic ${i + 1} depth`}
+                className="h-10"
+                value={t.depth}
+                onChange={(v) => set(i, { depth: v as ScheduleTopic["depth"] })}
+                options={TOPIC_DEPTHS.map((d) => ({ value: d, label: DEPTH_LABEL[d] }))}
+              />
               <Button type="button" variant="ghost" size="icon" onClick={() => onChange(topics.filter((_, j) => j !== i))} aria-label={`Remove topic ${i + 1}`} className="justify-self-end">
                 <Trash2 className="size-4" aria-hidden />
               </Button>

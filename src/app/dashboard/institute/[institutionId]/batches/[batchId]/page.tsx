@@ -401,9 +401,9 @@ function PickStudents({
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <span className="relative block">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or email" aria-label="Search students" className={cn(controlClass, "h-10 pl-9")} />
+          <span className="flex items-center gap-2">
+            <Search className="pointer-events-none size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or email" aria-label="Search students" className={cn(controlClass, "h-10 min-w-0 flex-1")} />
           </span>
           <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
             <input type="checkbox" checked={onlyNoBatch} onChange={(e) => setOnlyNoBatch(e.target.checked)} className="size-4 accent-primary" />

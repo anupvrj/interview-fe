@@ -247,6 +247,52 @@ export function SelectField({
   );
 }
 
+/**
+ * Bare themed single-select (no label/Field wrapper) — the drop-in replacement for a native
+ * `<select className={controlClass}>` in filter bars, toolbars and inline rows. Themes the open
+ * list (popover, not the OS-native "classic" list) and gives a padded chevron that never touches
+ * the edge. An option whose value is "" (e.g. "All departments") is handled transparently.
+ */
+export function SelectControl({
+  value,
+  onChange,
+  options,
+  placeholder = "Select…",
+  className,
+  disabled,
+  ariaLabel,
+  ariaInvalid,
+  ariaDescribedBy,
+  id,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  options: Option[];
+  placeholder?: string;
+  className?: string;
+  disabled?: boolean;
+  ariaLabel?: string;
+  ariaInvalid?: boolean;
+  ariaDescribedBy?: string;
+  id?: string;
+}) {
+  const enc = (v: string) => (v === "" ? EMPTY_VALUE : v);
+  return (
+    <Select value={enc(value)} onValueChange={(v) => onChange(v === EMPTY_VALUE ? "" : v)} disabled={disabled}>
+      <SelectTrigger id={id} aria-label={ariaLabel} aria-invalid={ariaInvalid} aria-describedby={ariaDescribedBy} className={cn(controlClass, "justify-between", className)}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((o) => (
+          <SelectItem key={o.value} value={enc(o.value)} disabled={o.disabled}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
 /** On/off row with a label and a sentence of explanation (settings and contract screens). */
 export function ToggleRow({
   label,

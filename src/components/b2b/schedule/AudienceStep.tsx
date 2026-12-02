@@ -141,9 +141,9 @@ function StudentPicker({ institutionId, picked, onAdd, onRemove }: { institution
           ))}
         </ul>
       ) : null}
-      <span className="relative block">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search students by name or email" aria-label="Search students" className={cn(controlClass, "pl-9")} />
+      <span className="flex items-center gap-2">
+        <Search className="pointer-events-none size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search students by name or email" aria-label="Search students" className={cn(controlClass, "min-w-0 flex-1")} />
       </span>
       {term ? (
         <ul className="max-h-64 space-y-1 overflow-y-auto" aria-label="Matching students" aria-live="polite">

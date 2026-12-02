@@ -8,7 +8,7 @@ import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { B2BPage, ConfirmDialog, DataTable, EmptyState, ExportButton, PageHero, PageTabPanel, PageTabs, SectionCard, StatusBadge, Toolbar, controlClass, usePageTab, type Column } from "@/components/b2b";
+import { B2BPage, ConfirmDialog, DataTable, EmptyState, ExportButton, PageHero, PageTabPanel, PageTabs, SectionCard, SelectControl, StatusBadge, Toolbar, controlClass, usePageTab, type Column } from "@/components/b2b";
 import { AddStudents } from "@/components/b2b/AddStudents";
 import { useActiveRole } from "@/components/roles/ActiveRoleProvider";
 import { B2BApiError, membersApi, rosterApi, type BatchDto, type InvitationDto, type StudentListDto, type StudentRow } from "@/lib/b2b/api";
@@ -171,14 +171,13 @@ export default function InstituteStudentsPage() {
   const select = (label: string, value: string, onChange: (v: string) => void, options: { value: string; label: string }[], allLabel?: string) => (
     <label className="flex min-w-0 flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:w-44">
       {label}
-      <select className={cn(controlClass, "h-10")} value={value} onChange={(e) => onChange(e.target.value)}>
-        {allLabel !== undefined ? <option value="">{allLabel}</option> : null}
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      <SelectControl
+        ariaLabel={label}
+        className="h-10"
+        value={value}
+        onChange={onChange}
+        options={allLabel !== undefined ? [{ value: "", label: allLabel }, ...options] : options}
+      />
     </label>
   );
 
@@ -223,9 +222,9 @@ export default function InstituteStudentsPage() {
             <Toolbar className="flex-col items-stretch gap-3 border-b border-border p-4 sm:flex-row sm:flex-wrap sm:items-end">
               <label className="flex min-w-0 flex-1 flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:min-w-[220px]">
                 Search
-                <span className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                  <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or email" aria-label="Search students" className={cn(controlClass, "h-10 pl-9")} />
+                <span className="flex items-center gap-2">
+                  <Search className="pointer-events-none size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or email" aria-label="Search students" className={cn(controlClass, "h-10 min-w-0 flex-1")} />
                 </span>
               </label>
               {select(
@@ -538,12 +537,18 @@ function Invitations({ institutionId, canManage, version, onChanged, batches }: 
       <Toolbar className="border-b border-border p-4">
         <label className="flex flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:w-48">
           Show
-          <select className={cn(controlClass, "h-10")} value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="pending">Pending</option>
-            <option value="expired">Expired</option>
-            <option value="accepted">Accepted</option>
-            <option value="revoked">Cancelled</option>
-          </select>
+          <SelectControl
+            ariaLabel="Show invites by status"
+            className="h-10"
+            value={status}
+            onChange={setStatus}
+            options={[
+              { value: "pending", label: "Pending" },
+              { value: "expired", label: "Expired" },
+              { value: "accepted", label: "Accepted" },
+              { value: "revoked", label: "Cancelled" },
+            ]}
+          />
         </label>
       </Toolbar>
       <DataTable

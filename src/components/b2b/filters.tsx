@@ -6,7 +6,7 @@ import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDashboardDarkClass } from "@/lib/dashboard-portal";
-import { controlClass, type Option } from "./form";
+import { controlClass, SelectControl, type Option } from "./form";
 
 export const DATE_PRESETS = [
   { value: "today", label: "Today" },
@@ -162,21 +162,13 @@ export function FilterBar({
     <div className={cn("space-y-2", className)}>
       <div className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2 sm:flex sm:flex-wrap sm:items-center">
         {showDate ? (
-          <label className="contents">
-            <span className="sr-only">Date range</span>
-            <select
-              value={values.range}
-              onChange={(e) => update({ range: e.target.value as DatePreset })}
-              className={cn(controlClass, "sm:w-auto sm:min-w-[170px]")}
-              aria-label="Date range"
-            >
-              {DATE_PRESETS.map((p) => (
-                <option key={p.value} value={p.value}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <SelectControl
+            ariaLabel="Date range"
+            value={values.range}
+            onChange={(v) => update({ range: v as DatePreset })}
+            options={DATE_PRESETS.map((p) => ({ value: p.value, label: p.label }))}
+            className="sm:w-auto sm:min-w-[170px]"
+          />
         ) : null}
         {showDate && values.range === "custom" ? (
           <>

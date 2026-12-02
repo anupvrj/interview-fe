@@ -8,12 +8,11 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/b2b/ConfirmDialog";
 import { DataTable, type Column } from "@/components/b2b/DataTable";
-import { controlClass } from "@/components/b2b/form";
+import { SelectControl } from "@/components/b2b/form";
 import { PageHero, SectionCard, Toolbar } from "@/components/b2b/layout";
 import { EmptyState } from "@/components/b2b/states";
 import { StatusBadge } from "@/components/b2b/StatusBadge";
 import { B2BApiError, RUBRIC_LIMITS, rubricApi, type RubricDto, type RubricInterviewType, type RubricStatus } from "@/lib/b2b/api";
-import { cn } from "@/lib/utils";
 import { ScheduleSectionTabs, rubricsHref } from "./RubricNav";
 import { typesSummary } from "./rubricModel";
 
@@ -167,13 +166,13 @@ export function RubricList({ institutionId, canManage, typeLabels }: Props) {
         <Toolbar className="border-b border-border p-4">
           <label className="flex min-w-0 flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:w-44">
             Status
-            <select className={cn(controlClass, "h-10")} value={status} onChange={(e) => setStatus(readStatus(e.target.value))}>
-              {STATUS_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+            <SelectControl
+              ariaLabel="Status"
+              className="h-10"
+              value={status}
+              onChange={(v) => setStatus(readStatus(v))}
+              options={STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+            />
           </label>
         </Toolbar>
         <DataTable

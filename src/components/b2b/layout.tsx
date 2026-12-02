@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
-import { ChevronRight, Info } from "lucide-react";
+import { ArrowUpRight, ChevronRight, Info } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDocumentTitle } from "@/lib/a11y/useDocumentTitle";
 import { Mono } from "@/components/marketing-2026/primitives";
 import { EASE, Eyebrow, dash2026Scope } from "@/components/dashboard-2026/ui";
+import { dashboardInsightThemes, type DashboardStatThemeKey } from "@/lib/dashboard-stat-themes";
 
 /**
  * B2B page wrapper: the 2026 type scope and the same width/spacing as the candidate dashboard.
@@ -66,6 +68,10 @@ export type Kpi = {
   /** Plain-language definition, shown on hover/focus (from the metric dictionary). */
   definition?: string;
   href?: string;
+  /** Optional icon badge (candidate-dashboard style: tinted square + coloured glyph). */
+  icon?: LucideIcon;
+  /** Colour for the icon badge; defaults to the primary tint. */
+  accent?: DashboardStatThemeKey;
 };
 
 /**
@@ -145,8 +151,24 @@ export function KpiStrip({ kpis, className }: { kpis: Kpi[]; className?: string 
       )}
     >
       {kpis.map((k) => {
+        const Icon = k.icon;
+        const accentIcon = k.accent ? dashboardInsightThemes[k.accent].icon : "bg-primary/10 text-primary";
         const body = (
           <>
+            {Icon || k.href ? (
+              <div className="mb-2.5 flex items-start justify-between gap-2">
+                {Icon ? (
+                  <span className={cn("grid size-9 shrink-0 place-items-center rounded-xl", accentIcon)} aria-hidden>
+                    <Icon className="size-[18px]" strokeWidth={2} />
+                  </span>
+                ) : (
+                  <span aria-hidden />
+                )}
+                {k.href ? (
+                  <ArrowUpRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-foreground" aria-hidden />
+                ) : null}
+              </div>
+            ) : null}
             <dt className="flex items-center gap-1 text-[12.5px] text-muted-foreground">
               <span className="truncate">{k.label}</span>
               {k.definition ? (
@@ -165,12 +187,12 @@ export function KpiStrip({ kpis, className }: { kpis: Kpi[]; className?: string 
           <Link
             key={k.label}
             href={k.href}
-            className="block min-w-0 px-5 py-4 transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none"
+            className="group block min-w-0 px-4 py-4 transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none sm:px-5"
           >
             {body}
           </Link>
         ) : (
-          <div key={k.label} className="min-w-0 px-5 py-4">
+          <div key={k.label} className="min-w-0 px-4 py-4 sm:px-5">
             {body}
           </div>
         );

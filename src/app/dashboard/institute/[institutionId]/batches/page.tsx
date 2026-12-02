@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Archive, ArchiveRestore, Layers, Pencil, Plus, Search } from "lucide-react";
+import { Archive, ArchiveRestore, Eye, Layers, Pencil, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { B2BPage, ConfirmDialog, DataTable, EmptyState, ExportButton, PageHero, SectionCard, StatusBadge, Toolbar, controlClass, type Column } from "@/components/b2b";
+import { B2BPage, ConfirmDialog, DataTable, EmptyState, ExportButton, PageHero, SectionCard, SelectControl, StatusBadge, Toolbar, controlClass, type Column } from "@/components/b2b";
 import { BatchForm } from "@/components/b2b/BatchForm";
 import { useActiveRole } from "@/components/roles/ActiveRoleProvider";
 import { B2BApiError, rosterApi, type AcademicConfig, type BatchDto, type BatchListDto } from "@/lib/b2b/api";
@@ -145,21 +145,20 @@ export default function InstituteBatchesPage() {
       key: "actions",
       header: "",
       align: "right",
-      cell: (b) => (caps.manageBatches ? <RowActions batch={b} onEdit={() => (setEditing(b), setFormOpen(true))} onArchive={() => setArchiving(b)} onRestore={() => void restore(b)} /> : null),
+      cell: (b) => <RowActions batch={b} institutionId={institutionId} canManage={caps.manageBatches} onEdit={() => (setEditing(b), setFormOpen(true))} onArchive={() => setArchiving(b)} onRestore={() => void restore(b)} />,
     },
   ];
 
   const filterSelect = (label: string, key: "department" | "academicYear" | "studyYear" | "status", options: { value: string; label: string }[], allLabel?: string) => (
     <label className="flex min-w-0 flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:w-44">
       {label}
-      <select className={cn(controlClass, "h-10")} value={filters[key]} onChange={(e) => setFilter({ [key]: e.target.value || null })}>
-        {allLabel ? <option value="">{allLabel}</option> : null}
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      <SelectControl
+        ariaLabel={label}
+        className="h-10"
+        value={filters[key]}
+        onChange={(v) => setFilter({ [key]: v || null })}
+        options={allLabel ? [{ value: "", label: allLabel }, ...options] : options}
+      />
     </label>
   );
 
@@ -196,9 +195,9 @@ export default function InstituteBatchesPage() {
         <Toolbar className="flex-col items-stretch gap-3 border-b border-border p-4 sm:flex-row sm:flex-wrap sm:items-end">
           <label className="flex min-w-0 flex-1 flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:min-w-[220px]">
             Search
-            <span className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, code, department or section" className={cn(controlClass, "h-10 pl-9")} aria-label="Search batches" />
+            <span className="flex items-center gap-2">
+              <Search className="pointer-events-none size-4 shrink-0 text-muted-foreground" aria-hidden />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, code, department or section" className={cn(controlClass, "h-10 min-w-0 flex-1")} aria-label="Search batches" />
             </span>
           </label>
           {filterSelect("Status", "status", STATUS_OPTIONS)}
@@ -248,9 +247,16 @@ export default function InstituteBatchesPage() {
   );
 }
 
-function RowActions({ batch, onEdit, onArchive, onRestore }: { batch: BatchDto; onEdit: () => void; onArchive: () => void; onRestore: () => void }) {
+function RowActions({ batch, institutionId, canManage, onEdit, onArchive, onRestore }: { batch: BatchDto; institutionId: string; canManage: boolean; onEdit: () => void; onArchive: () => void; onRestore: () => void }) {
   return (
     <div className="flex justify-end gap-1">
+      <Button asChild variant="ghost" size="icon" aria-label={`View ${batch.name}`}>
+        <Link href={`/dashboard/institute/${institutionId}/batches/${batch.id}`}>
+          <Eye className="size-4" aria-hidden />
+        </Link>
+      </Button>
+      {!canManage ? null : (
+        <>
       <Button type="button" variant="ghost" size="icon" onClick={onEdit} aria-label={`Edit ${batch.name}`}>
         <Pencil className="size-4" aria-hidden />
       </Button>
@@ -262,6 +268,8 @@ function RowActions({ batch, onEdit, onArchive, onRestore }: { batch: BatchDto; 
         <Button type="button" variant="ghost" size="icon" onClick={onArchive} aria-label={`Archive ${batch.name}`}>
           <Archive className="size-4" aria-hidden />
         </Button>
+      )}
+        </>
       )}
     </div>
   );

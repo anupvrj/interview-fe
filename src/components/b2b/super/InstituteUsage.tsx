@@ -12,6 +12,7 @@ import {
   FreshnessNote,
   PageHero,
   SectionCard,
+  SelectControl,
   StatusBadge,
   controlClass,
   useUrlFilters,
@@ -238,16 +239,13 @@ export function InstituteUsage() {
         description="What each institute's students did in the institute workspace. Students' personal practice isn't counted. Dates are whole days in UTC."
         actions={
           <>
-            <label className="contents">
-              <span className="sr-only">Date range</span>
-              <select aria-label="Date range" value={preset} onChange={(e) => update({ range: e.target.value as DatePreset })} className={cn(controlClass, "min-[420px]:w-auto min-[420px]:min-w-[170px]")}>
-                {USAGE_PRESETS.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SelectControl
+              ariaLabel="Date range"
+              value={preset}
+              onChange={(v) => update({ range: v as DatePreset })}
+              options={USAGE_PRESETS.map((p) => ({ value: p.value, label: p.label }))}
+              className="min-[420px]:w-auto min-[420px]:min-w-[170px]"
+            />
             {preset === "custom" ? (
               <>
                 <input type="date" aria-label="From date" value={values.from ?? ""} max={values.to || undefined} onChange={(e) => update({ from: e.target.value || null })} className={cn(controlClass, "min-[420px]:w-auto")} />

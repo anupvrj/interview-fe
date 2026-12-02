@@ -5,7 +5,7 @@ import { useParams, usePathname, useRouter, useSearchParams } from "next/navigat
 import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { B2BPage, PageTabPanel, PageTabs, BlockedState, DataTable, EmptyState, ErrorState, FormActions, FormSection, PageHero, SectionCard, SkeletonRows, ToggleRow, controlClass, type Column } from "@/components/b2b";
+import { B2BPage, PageTabPanel, PageTabs, BlockedState, DataTable, EmptyState, ErrorState, FormActions, FormSection, PageHero, SectionCard, SelectControl, SkeletonRows, ToggleRow, controlClass, type Column } from "@/components/b2b";
 import { AcademicStructure } from "@/components/b2b/AcademicStructure";
 import { STAFF_ROLE_LABEL, StaffManager } from "@/components/b2b/StaffManager";
 import { instituteCaps } from "@/lib/b2b/caps";
@@ -233,13 +233,14 @@ function PracticeRules({ institutionId, canEdit }: { institutionId: string; canE
       <SectionCard title="Time zone" description="Used for practice limits (they reset at midnight), deadlines and reports.">
         <label className="block max-w-sm text-[13px] font-medium text-foreground">
           Time zone
-          <select disabled={!canEdit} value={draft.timezone} onChange={(e) => set({ timezone: e.target.value })} className={cn(controlClass, "mt-1.5")}>
-            {[...new Set([draft.timezone, ...TIMEZONES])].map((tz) => (
-              <option key={tz} value={tz}>
-                {tz === "Asia/Kolkata" ? "India (IST)" : tz}
-              </option>
-            ))}
-          </select>
+          <SelectControl
+            ariaLabel="Time zone"
+            disabled={!canEdit}
+            value={draft.timezone}
+            onChange={(v) => set({ timezone: v })}
+            className="mt-1.5"
+            options={[...new Set([draft.timezone, ...TIMEZONES])].map((tz) => ({ value: tz, label: tz === "Asia/Kolkata" ? "India (IST)" : tz }))}
+          />
         </label>
       </SectionCard>
 

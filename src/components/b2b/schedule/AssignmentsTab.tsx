@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { CalendarClock, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DataTable, type Column } from "@/components/b2b/DataTable";
-import { controlClass } from "@/components/b2b/form";
+import { controlClass, SelectControl } from "@/components/b2b/form";
 import { Toolbar } from "@/components/b2b/layout";
 import { EmptyState } from "@/components/b2b/states";
 import { StatusBadge } from "@/components/b2b/StatusBadge";
@@ -139,14 +139,13 @@ export function AssignmentsTab({ institutionId, options, batches, canManage, onS
   const filterSelect = (label: string, key: "status" | "type" | "batch", opts: { value: string; label: string }[], allLabel?: string) => (
     <label className="flex min-w-0 flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:w-44">
       {label}
-      <select className={cn(controlClass, "h-10")} value={filters[key]} onChange={(e) => setFilter({ [key]: e.target.value || null })}>
-        {allLabel ? <option value="">{allLabel}</option> : null}
-        {opts.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      <SelectControl
+        ariaLabel={label}
+        className="h-10"
+        value={filters[key]}
+        onChange={(v) => setFilter({ [key]: v || null })}
+        options={allLabel ? [{ value: "", label: allLabel }, ...opts] : opts}
+      />
     </label>
   );
   const dateInput = (label: string, key: "from" | "to") => (
@@ -162,9 +161,9 @@ export function AssignmentsTab({ institutionId, options, batches, canManage, onS
       <Toolbar className="flex-col items-stretch gap-3 border-b border-border p-4 sm:flex-row sm:flex-wrap sm:items-end">
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:min-w-[220px]">
           Search
-          <span className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by title" className={cn(controlClass, "h-10 pl-9")} aria-label="Search scheduled interviews" />
+          <span className="flex items-center gap-2">
+            <Search className="pointer-events-none size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by title" className={cn(controlClass, "h-10 min-w-0 flex-1")} aria-label="Search scheduled interviews" />
           </span>
         </label>
         {filterSelect("Status", "status", STATUS_FILTER_OPTIONS)}

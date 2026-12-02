@@ -6,11 +6,11 @@ import { canAccessInstituteNav } from "@/lib/institute-access";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowRight, BarChart3 } from "lucide-react";
+import { ArrowRight, BarChart3, CalendarCheck, FileText, Layers, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { B2BPage, ErrorState, FreshnessNote, KpiStrip, PageHero, SectionCard, Skeleton, type Kpi } from "@/components/b2b";
 import { ActivityTrend, AverageScoreTrend } from "@/components/b2b/analytics/charts";
-import { countText, drillHref, drillSearch, numText, rateText, scoreText } from "@/components/b2b/analytics/display";
+import { countText, drillHref, drillSearch, numText, rateText } from "@/components/b2b/analytics/display";
 import { useLoad } from "@/components/b2b/analytics/useLoad";
 import { InstituteAdminHubCards } from "@/components/institute/InstituteAdminHubCards";
 import { analyticsApi, instituteApi } from "@/lib/b2b/api";
@@ -56,10 +56,12 @@ export default function InstituteOverviewPage() {
   const search = data ? drillSearch("", data.filters) : "";
   const heroKpis: Kpi[] | undefined = data
     ? [
-        { label: "Students", value: countText(data.adoption.students), hint: `${countText(data.adoption.seats.available)} seats free`, href: `${base}/candidates` },
-        { label: "Active batches", value: countText(data.adoption.activeBatches.count), hint: data.adoption.activeBatches.limit != null ? `of ${data.adoption.activeBatches.limit} allowed` : undefined, href: canOpen("batches") ? `${base}/batches` : undefined },
-        { label: "Completed", value: numText(data.interviews.completed), hint: "Last 30 days", href: drillHref(base, data.interviews.completed, search) },
-        { label: "Average score", value: scoreText(data.interviews.averageScore), hint: "Last 30 days, out of 100", href: drillHref(base, data.interviews.completed, search) },
+        { label: "Students", value: countText(data.adoption.students), hint: `${countText(data.adoption.seats.available)} seats free`, href: `${base}/candidates`, icon: Users, accent: "emerald" },
+        { label: "Active batches", value: countText(data.adoption.activeBatches.count), hint: data.adoption.activeBatches.limit != null ? `of ${data.adoption.activeBatches.limit} allowed` : undefined, href: canOpen("batches") ? `${base}/batches` : undefined, icon: Layers, accent: "violet" },
+        { label: "Interview Completed", value: numText(data.interviews.completed), hint: "Last 30 days", href: drillHref(base, data.interviews.completed, search), icon: CalendarCheck, accent: "sky" },
+        // Average score lives on the batch view, where it's clear which cohort it's for; the
+        // institute-wide average isn't meaningful here.
+        { label: "Resumes created", value: numText(data.resumes.created), hint: "Last 30 days", href: drillHref(base, data.resumes.created, search), icon: FileText, accent: "amber" },
       ]
     : undefined;
 
