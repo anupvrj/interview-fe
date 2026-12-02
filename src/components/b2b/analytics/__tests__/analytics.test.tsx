@@ -16,6 +16,11 @@ vi.mock("next/font/google", () => {
   const font = () => ({ className: "", variable: "", style: {} });
   return { Geist: font, Geist_Mono: font, Caveat: font };
 });
+// The overview's hub cards read the dashboard theme (provided by the dashboard layout in the app).
+vi.mock("@/components/dashboard-theme", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/dashboard-theme")>()),
+  useDashboardTheme: () => ({ theme: "light", resolvedTheme: "light", isDark: false, setTheme: () => undefined, toggleTheme: () => undefined }),
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 const role = vi.hoisted(() => ({ accessRole: "institution_admin" as string }));
