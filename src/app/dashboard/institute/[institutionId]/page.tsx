@@ -13,6 +13,7 @@ import { ActivityTrend, AverageScoreTrend } from "@/components/b2b/analytics/cha
 import { countText, drillHref, drillSearch, numText, rateText } from "@/components/b2b/analytics/display";
 import { useLoad } from "@/components/b2b/analytics/useLoad";
 import { InstituteAdminHubCards } from "@/components/institute/InstituteAdminHubCards";
+import { NeedsAttention } from "@/components/b2b/NeedsAttention";
 import { analyticsApi, instituteApi } from "@/lib/b2b/api";
 
 /**
@@ -94,6 +95,13 @@ export default function InstituteOverviewPage() {
       ) : (
         <Skeleton className="h-[260px] w-full rounded-[22px]" />
       )}
+
+      <NeedsAttention
+        institutionId={institutionId}
+        data={data ?? null}
+        isHead={role?.profile?.accessRole === "institution_admin" || role?.profile?.accessRole === "super_admin"}
+        canSchedules={canOpen("schedules")}
+      />
 
       <InstituteAdminHubCards institutionId={institutionId} />
 

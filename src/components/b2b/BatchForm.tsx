@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useActiveRole } from "@/components/roles/ActiveRoleProvider";
 import { adminApi } from "@/lib/api";
-import { B2BApiError, rosterApi, type AcademicConfig, type BatchDto, type BatchInput } from "@/lib/b2b/api";
+import { B2BApiError, academicApi, rosterApi, type AcademicConfig, type AcademicItem, type AcademicLevel, type BatchDto, type BatchInput } from "@/lib/b2b/api";
 import { instituteCaps } from "@/lib/b2b/caps";
 import { FormSection, SelectField, TextAreaField, TextField } from "./form";
+import { batchAcademicOptions, pruneAcademicSelection, type BatchAcademicSelection } from "./academic/model";
 
 type Draft = Record<
   "name" | "code" | "department" | "degree" | "specialisation" | "academicYear" | "graduationYear" | "studyYear" | "semester" | "section" | "maxStudents" | "startDate" | "endDate" | "notes",
@@ -92,7 +94,10 @@ export function BatchForm({
   const [errors, setErrors] = useState<Partial<Record<keyof Draft, string>>>({});
   const [saving, setSaving] = useState(false);
   // Only the placement head chooses who can see a batch; the list loads when the form opens.
-  const canAssignStaff = instituteCaps(useActiveRole()?.profile).manageSettings;
+  const caps = instituteCaps(useActiveRole()?.profile);
+  const canAssignStaff = caps.manageSettings;
+  // Linked academic lists (degree → department → specialisation/section). null = not loaded or failed: free text.
+  const [academicItems, setAcademicItems] = useState<AcademicItem[] | null>(null);
   const [staff, setStaff] = useState<StaffOption[] | null>(null);
   const [staffIds, setStaffIds] = useState<string[]>([]);
 
@@ -117,6 +122,40 @@ export function BatchForm({
     };
   }, [open, canAssignStaff, institutionId]);
 
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    Promise.resolve()
+      .then(() => academicApi.list(institutionId))
+      .then((res) => {
+        if (!live) return;
+        setAcademicItems(res.items);
+        // New batch: only pre-fill this year when it's one of the institute's academic years.
+        const years = res.items.filter((i) => i.level === "academicYears" && i.status === "active").map((i) => i.name);
+        if (!batch && years.length) setDraft((d) => (d.academicYear && !years.includes(d.academicYear) ? { ...d, academicYear: "" } : d));
+      })
+      .catch(() => live && setAcademicItems(null));
+    return () => {
+      live = false;
+    };
+  }, [open, institutionId, batch]);
+
+  const selection: BatchAcademicSelection = { degree: draft.degree, department: draft.department, specialisation: draft.specialisation, section: draft.section, academicYear: draft.academicYear };
+  const linked = useMemo(
+    () => (academicItems ? batchAcademicOptions(academicItems, selection) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [academicItems, draft.degree, draft.department, draft.specialisation, draft.section, draft.academicYear],
+  );
+  /** A level uses a select when the institute has active items for it; otherwise it stays free text. */
+  const hasList = (level: AcademicLevel) => !!academicItems?.some((i) => i.level === level && i.status === "active");
+  const pick = (k: keyof BatchAcademicSelection) => (v: string) =>
+    setDraft((d) => {
+      const next = { ...d, [k]: v };
+      if (!academicItems) return next;
+      const pruned = pruneAcademicSelection(academicItems, { degree: next.degree, department: next.department, specialisation: next.specialisation, section: next.section, academicYear: next.academicYear });
+      return { ...next, ...pruned };
+    });
+
   const toggleStaff = (clerkId: string) => setStaffIds((ids) => (ids.includes(clerkId) ? ids.filter((id) => id !== clerkId) : [...ids, clerkId]));
 
   const set = (k: keyof Draft) => (v: string) => setDraft((d) => ({ ...d, [k]: v }));
@@ -125,7 +164,7 @@ export function BatchForm({
   const save = async () => {
     const e: Partial<Record<keyof Draft, string>> = {};
     if (!draft.name.trim()) e.name = "Give the batch a name";
-    if (draft.academicYear && !/^\d{4}(-\d{2}|-\d{4})?$/.test(draft.academicYear.trim())) e.academicYear = "Use a year like 2026 or 2026-27";
+    if (!hasList("academicYears") && draft.academicYear && !/^\d{4}(-\d{2}|-\d{4})?$/.test(draft.academicYear.trim())) e.academicYear = "Use a year like 2026 or 2026-27";
     if (draft.graduationYear && !/^\d{4}$/.test(draft.graduationYear)) e.graduationYear = "Use a 4-digit year";
     if (draft.maxStudents && !(Number(draft.maxStudents) >= 1)) e.maxStudents = "Use 1 or more, or leave empty for no limit";
     if (draft.startDate && draft.endDate && draft.endDate < draft.startDate) e.endDate = "The end date is before the start date";
@@ -168,12 +207,56 @@ export function BatchForm({
               <TextField label="Code" value={draft.code} onChange={set("code")} error={err("code")} placeholder="CSE26A" hint="Short code used in CSV imports." />
               <TextField label="Capacity" type="number" min={1} value={draft.maxStudents} onChange={set("maxStudents")} error={err("maxStudents")} hint="Leave empty for no limit." />
             </FormSection>
-            <FormSection title="Academic details" description="Pick from your institute's lists, or type a new value." columns={2}>
-              <TextField label="Department / branch" value={draft.department} onChange={set("department")} error={err("department")} suggestions={academic?.departments} placeholder="Computer Science" />
-              <TextField label="Degree / programme" value={draft.degree} onChange={set("degree")} error={err("degree")} suggestions={academic?.degrees} placeholder="B.Tech" />
-              <TextField label="Specialisation" value={draft.specialisation} onChange={set("specialisation")} error={err("specialisation")} suggestions={academic?.specialisations} />
-              <TextField label="Section" value={draft.section} onChange={set("section")} error={err("section")} suggestions={academic?.sections} placeholder="A" />
-              <TextField label="Academic year" value={draft.academicYear} onChange={set("academicYear")} error={err("academicYear")} placeholder="2026-27" />
+            <FormSection
+              title="Academic details"
+              description={
+                <>
+                  {linked ? "Pick from your institute's lists." : "Pick from your institute's lists, or type a new value."}
+                  {caps.manageBatches ? (
+                    <>
+                      {" "}
+                      <Link href={`/dashboard/institute/${institutionId}/academic`} className="font-medium text-primary underline-offset-4 hover:underline">
+                        Manage lists
+                      </Link>
+                    </>
+                  ) : null}
+                </>
+              }
+              columns={2}
+            >
+              {linked && hasList("degrees") ? (
+                <SelectField label="Degree / programme" value={draft.degree} onChange={pick("degree")} error={err("degree")} emptyLabel="Not set" options={linked.degree} />
+              ) : (
+                <TextField label="Degree / programme" value={draft.degree} onChange={set("degree")} error={err("degree")} suggestions={academic?.degrees} placeholder="B.Tech" />
+              )}
+              {linked && hasList("departments") ? (
+                <SelectField
+                  label="Department / branch"
+                  value={draft.department}
+                  onChange={pick("department")}
+                  error={err("department")}
+                  emptyLabel="Not set"
+                  options={linked.department}
+                  hint={draft.degree && !linked.department.length ? "No departments under this degree yet." : undefined}
+                />
+              ) : (
+                <TextField label="Department / branch" value={draft.department} onChange={set("department")} error={err("department")} suggestions={academic?.departments} placeholder="Computer Science" />
+              )}
+              {linked && hasList("specialisations") ? (
+                <SelectField label="Specialisation" value={draft.specialisation} onChange={pick("specialisation")} error={err("specialisation")} emptyLabel="Not set" options={linked.specialisation} />
+              ) : (
+                <TextField label="Specialisation" value={draft.specialisation} onChange={set("specialisation")} error={err("specialisation")} suggestions={academic?.specialisations} />
+              )}
+              {linked && hasList("sections") ? (
+                <SelectField label="Section" value={draft.section} onChange={pick("section")} error={err("section")} emptyLabel="Not set" options={linked.section} />
+              ) : (
+                <TextField label="Section" value={draft.section} onChange={set("section")} error={err("section")} suggestions={academic?.sections} placeholder="A" />
+              )}
+              {linked && hasList("academicYears") ? (
+                <SelectField label="Academic year" value={draft.academicYear} onChange={pick("academicYear")} error={err("academicYear")} emptyLabel="Not set" options={linked.academicYear} />
+              ) : (
+                <TextField label="Academic year" value={draft.academicYear} onChange={set("academicYear")} error={err("academicYear")} placeholder="2026-27" />
+              )}
               <TextField label="Graduation year" type="number" value={draft.graduationYear} onChange={set("graduationYear")} error={err("graduationYear")} placeholder="2028" />
               <SelectField label="Year of study" value={draft.studyYear} onChange={set("studyYear")} error={err("studyYear")} emptyLabel="Not set" options={range(1, 6).map((v) => ({ value: v, label: `Year ${v}` }))} />
               <SelectField label="Semester" value={draft.semester} onChange={set("semester")} error={err("semester")} emptyLabel="Not set" options={range(1, 12).map((v) => ({ value: v, label: `Semester ${v}` }))} />

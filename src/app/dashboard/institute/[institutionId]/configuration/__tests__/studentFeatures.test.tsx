@@ -8,7 +8,7 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({ institutionId: "inst_1" }),
   useRouter: () => ({ replace: nav.replace, push: nav.push }),
   useSearchParams: () => new URLSearchParams(nav.search),
-  usePathname: () => "/dashboard/institute/inst_1/settings",
+  usePathname: () => "/dashboard/institute/inst_1/configuration",
 }));
 vi.mock("next/font/google", () => {
   const font = () => ({ className: "", variable: "", style: {} });
@@ -26,7 +26,7 @@ vi.mock("@/lib/b2b/api", async (importOriginal) => {
   return { ...real, instituteApi: { policy: api.policy, updateSettings: api.updateSettings, audit: api.audit } };
 });
 
-import InstituteSettingsPage from "@/app/dashboard/institute/[institutionId]/settings/page";
+import InstituteSettingsPage from "@/app/dashboard/institute/[institutionId]/configuration/page";
 
 const policyDto = (hiddenProducts: string[] = []): InstitutePolicyDto =>
   ({
@@ -58,7 +58,7 @@ function toggle(label: string): HTMLElement {
   return el;
 }
 
-describe("institute settings — what students can see", () => {
+describe("institute configuration — what students can see", () => {
   beforeEach(() => {
     api.policy.mockReset();
     api.updateSettings.mockReset();
@@ -84,7 +84,7 @@ describe("institute settings — what students can see", () => {
     click(toggle("AI connectors (ChatGPT/API)"));
     expect(toggle("AI connectors (ChatGPT/API)").getAttribute("aria-checked")).toBe("false");
 
-    click(button("Save rules"));
+    click(button("Save changes"));
     await flush();
     expect(api.updateSettings).toHaveBeenCalledWith(
       "inst_1",

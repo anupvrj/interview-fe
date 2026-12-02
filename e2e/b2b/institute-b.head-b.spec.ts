@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { INSTITUTE_A, INSTITUTE_B, api, closeTrialPopupWhenShown, settle } from "./helpers";
+import { INSTITUTE_A, INSTITUTE_B, api, closeTrialPopupWhenShown, settle, pickOption } from "./helpers";
 
 /**
  * Everything that runs as institute B's admin against institute B, in one serial file: the
@@ -51,7 +51,7 @@ test("the plan's batch limit is enforced; archiving frees a slot", async ({ page
   await page.getByRole("button", { name: "Archive batch" }).click();
   await expect(page.getByText(/archived$/).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "New batch" }).first()).toBeEnabled();
-  await page.getByLabel("Status").selectOption("archived");
+  await pickOption(page, page.getByLabel("Status"), /archived/i);
   await expect(page.getByRole("link", { name: new RegExp(`E2E-T Fill ${T}`) }).filter({ visible: true }).first()).toBeVisible();
 });
 

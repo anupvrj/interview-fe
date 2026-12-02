@@ -72,6 +72,10 @@ export type DashboardNavItem = {
   badge?: string;
   /** Rose pulsing chip. Used for time-sensitive items such as a live hackathon. */
   badgeTone?: "live";
+  /** Small group heading shown above this item in the sidebar (e.g. "Manage"). */
+  sectionLabel?: string;
+  /** Rendered at the bottom of the sidebar, below a spacer (e.g. Profile). */
+  pinBottom?: boolean;
 };
 
 const accent = {
@@ -256,23 +260,23 @@ export function getDashboardNavItems(
   if (isInstitutionAdmin && institutionId) {
     // One institute menu (src/lib/institute-nav.ts), filtered by what this role may open.
     const base = `/dashboard/institute/${institutionId}`;
-    const items: DashboardNavItem[] = INSTITUTE_NAV_ITEMS.filter((item) =>
+    const allowed = INSTITUTE_NAV_ITEMS.filter((item) =>
       canAccessInstituteNav(accessRole, (item.segment || "overview") as InstituteNavSegment),
-    ).map((item) => ({
-      title: item.title,
-      href: item.segment ? `${base}/${item.segment}` : base,
-      icon: item.icon,
-      accent: item.accent,
-    }));
-    return [
-      ...items,
-      {
-        title: "Your Profile",
-        href: "/dashboard/profile",
-        icon: User,
-        accent: accent.slate,
-      },
-    ];
+    );
+    let lastGroup = "";
+    const items: DashboardNavItem[] = allowed.map((item) => {
+      const showLabel = item.group === "Manage" && lastGroup !== "Manage";
+      lastGroup = item.group;
+      return {
+        title: item.title,
+        href: item.segment ? `${base}/${item.segment}` : base,
+        icon: item.icon,
+        accent: item.accent,
+        ...(showLabel ? { sectionLabel: "Manage" } : {}),
+        ...(item.pinBottom ? { pinBottom: true } : {}),
+      };
+    });
+    return items;
   }
 
   if (isInstitutionAdmin && !institutionId) {

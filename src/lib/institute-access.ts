@@ -27,7 +27,12 @@ export type InstituteNavSegment =
   | "schedules"
   | "analytics"
   | "settings"
-  | "billing";
+  | "billing"
+  | "academic"
+  | "team"
+  | "configuration"
+  | "activity"
+  | "profile";
 
 export function canAccessInstituteNav(
   accessRole: string | null | undefined,
@@ -48,8 +53,18 @@ export function canAccessInstituteNav(
         role === "institution_admin" ||
         role === "institution_interview_manager"
       );
+    case "profile":
+      return true;
+    case "academic":
+      return (
+        role === "institution_admin" ||
+        role === "institution_interview_manager"
+      );
     case "billing":
     case "settings":
+    case "team":
+    case "configuration":
+    case "activity":
       return role === "institution_admin";
     default:
       return false;

@@ -145,6 +145,9 @@ export type AuditEventDto = {
   action: string;
   target?: { type: string; id?: string; label?: string };
   note?: string;
+  /** Values before/after the change (secrets scrubbed on the server). */
+  before?: unknown;
+  after?: unknown;
   createdAt: string;
 };
 
@@ -207,7 +210,7 @@ export type InstitutePolicyDto = {
 export const instituteApi = {
   policy: (institutionId: string) => call<InstitutePolicyDto>(apiClient.get(`/institute/${institutionId}/policy`)),
   updateSettings: (institutionId: string, body: Partial<InstitutionSettings>) => call<InstitutePolicyDto>(apiClient.put(`/institute/${institutionId}/settings`, body)),
-  audit: (institutionId: string) => call<AuditEventDto[]>(apiClient.get(`/institute/${institutionId}/audit`)),
+  audit: (institutionId: string, q: { before?: string; limit?: number } = {}) => call<AuditEventDto[]>(apiClient.get(`/institute/${institutionId}/audit`, { params: q })),
 };
 
 export type InvitePreview =
@@ -407,6 +410,54 @@ export const rosterApi = {
   exportBatches: (id: string, q: Query = {}) => downloadCsv(`/institute/${id}/exports/batches.csv`, q),
   exportStudents: (id: string, q: Query = {}) => downloadCsv(`/institute/${id}/exports/students.csv`, q),
   exportBatchRoster: (id: string, batchId: string) => downloadCsv(`/institute/${id}/exports/batches/${batchId}/students.csv`),
+};
+
+// ---------- Academic structure: degrees, departments, specialisations, sections, academic years ----------
+
+export const ACADEMIC_LEVELS = ["degrees", "departments", "specialisations", "sections", "academicYears"] as const;
+export type AcademicLevel = (typeof ACADEMIC_LEVELS)[number];
+export type AcademicItemStatus = "active" | "archived";
+
+export type AcademicItem = {
+  id: string;
+  level: AcademicLevel;
+  name: string;
+  code: string;
+  parentId: string | null;
+  status: AcademicItemStatus;
+  order: number;
+  notes: string | null;
+  updatedAt: string;
+  usage: { batches: number; students: number };
+  /** Items that sit under this one (e.g. departments under a degree). */
+  children: number;
+};
+
+export type AcademicListDto = { items: AcademicItem[]; counts: Record<AcademicLevel, { active: number; archived: number }> };
+export type AcademicItemInput = { level: AcademicLevel; name: string; code?: string; parentId?: string | null; notes?: string | null };
+export type AcademicItemPatch = Partial<{ name: string; code: string; parentId: string | null; notes: string | null; order: number }>;
+export type AcademicImportRowInput = { name: string; code?: string; parent?: string };
+export type AcademicImportResult = "ready" | "exists" | "error";
+export type AcademicImportDto = {
+  rows: { row: number; name: string; code: string; parent: string; result: AcademicImportResult; message?: string }[];
+  summary: { ready: number; exists: number; errors: number };
+  created: number;
+};
+
+/**
+ * Errors (surfaced as B2BApiError with the server's message): 400 VALIDATION (with `field`), 409 DUPLICATE (`field` name|code),
+ * 409 HAS_CHILDREN, 409 IN_USE, 409 PARENT_ARCHIVED (restore), 409 LIMIT_REACHED (200 per level).
+ * Departments and specialisations need a parent; sections may have none. Import defaults to a dry run server-side.
+ */
+export const academicApi = {
+  list: (id: string) => call<AcademicListDto>(apiClient.get(`/institute/${id}/academic-items`)),
+  create: (id: string, body: AcademicItemInput) => call<AcademicItem>(apiClient.post(`/institute/${id}/academic-items`, body)),
+  update: (id: string, itemId: string, body: AcademicItemPatch) => call<AcademicItem>(apiClient.patch(`/institute/${id}/academic-items/${itemId}`, body)),
+  archive: (id: string, itemId: string) => call<AcademicItem>(apiClient.post(`/institute/${id}/academic-items/${itemId}/archive`)),
+  restore: (id: string, itemId: string) => call<AcademicItem>(apiClient.post(`/institute/${id}/academic-items/${itemId}/restore`)),
+  remove: (id: string, itemId: string) => call<{ id: string; deleted: true }>(apiClient.delete(`/institute/${id}/academic-items/${itemId}`)),
+  importRows: (id: string, body: { level: AcademicLevel; rows: AcademicImportRowInput[]; dryRun: boolean }) =>
+    call<AcademicImportDto>(apiClient.post(`/institute/${id}/academic-items/import`, body)),
 };
 
 // ---------- Phase 7: scheduling (API-A) and student practice limits (API-B) ----------

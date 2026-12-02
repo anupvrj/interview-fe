@@ -75,3 +75,18 @@ export async function closeTrialPopupWhenShown(page: Page) {
     await page.getByRole("button", { name: "Maybe later" }).click();
   });
 }
+
+/** Choose an option in a themed (Radix) select, or a native <select> where one is still used. */
+export async function pickOption(page: Page, control: import("@playwright/test").Locator, option: RegExp) {
+  const tag = await control.evaluate((el) => el.tagName.toLowerCase());
+  if (tag === "select") {
+    const value = await control.evaluate((el, src) => {
+      const re = new RegExp(src.source, src.flags);
+      return Array.from((el as HTMLSelectElement).options).find((o) => re.test(o.textContent ?? "") || re.test(o.value))?.value ?? "";
+    }, { source: option.source, flags: option.flags });
+    await control.selectOption(value);
+    return;
+  }
+  await control.click();
+  await page.getByRole("option", { name: option }).first().click();
+}

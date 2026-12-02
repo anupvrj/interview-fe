@@ -41,6 +41,11 @@ export function ProfileMenu({
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
+  // Institute staff in their workspace get the staff profile (name, photo, sign-in), not the candidate one.
+  const staffInstitutionId =
+    roleCtx?.activeRole === "institution_admin" ? (roleCtx.profile?.institutionId ?? null) : null;
+  const profileHref = staffInstitutionId ? `/dashboard/institute/${staffInstitutionId}/profile` : "/dashboard/profile";
+
   const canSwitchRole =
     Boolean(roleCtx?.activeRole) && (roleCtx?.availableRoles.length ?? 0) > 1;
 
@@ -167,7 +172,7 @@ export function ProfileMenu({
                 Dashboard
               </Link>
               <Link
-                href="/dashboard/profile"
+                href={profileHref}
                 className={menuItemClass}
                 onClick={() => setOpen(false)}
               >

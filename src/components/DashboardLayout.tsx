@@ -1,7 +1,7 @@
 "use client";
 
 import { ContextSwitch } from "@/components/b2b/ContextSwitch";
-import { ReactNode, useState, useEffect, useMemo, useRef } from "react";
+import { Fragment, ReactNode, useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { InterviewTrixLogo } from "@/components/InterviewTrixLogo";
 import { usePathname, useRouter } from "next/navigation";
@@ -829,7 +829,29 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-y-contain px-2.5 py-3 max-lg:pt-16"
             >
               {navReady ? (
-                menuItems.map((item) => renderNavItem(item))
+                <>
+                  {menuItems
+                    .filter((item) => !item.pinBottom)
+                    .map((item) => (
+                      <Fragment key={item.href}>
+                        {item.sectionLabel ? (
+                          sidebarOpen || mobileMenuOpen ? (
+                            <p className="px-3 pb-1.5 pt-4 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                              {item.sectionLabel}
+                            </p>
+                          ) : (
+                            <div className="mx-3 my-2 border-t border-sidebar-border/80" aria-hidden />
+                          )
+                        ) : null}
+                        {renderNavItem(item)}
+                      </Fragment>
+                    ))}
+                  {menuItems.some((item) => item.pinBottom) ? (
+                    <div className="mt-auto pt-3">
+                      {menuItems.filter((item) => item.pinBottom).map((item) => renderNavItem(item))}
+                    </div>
+                  ) : null}
+                </>
               ) : (
                 <NavSkeleton showLabels={sidebarOpen || mobileMenuOpen} />
               )}

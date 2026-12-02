@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
-import { api, expectNoHorizontalScroll, settle } from "./helpers";
+import { api, expectNoHorizontalScroll, settle, pickOption } from "./helpers";
 
 /**
  * Journeys 1–2: InterviewTrix super admin onboards an institute (plan, seats, batch limit,
@@ -56,7 +56,7 @@ test("onboard an institute with a reviewed contract", async ({ page }) => {
   // Step 3: switch salary negotiation off; 3 technical screening practices a week
   await page.getByRole("switch", { name: /Salary negotiation.* allowed/i }).click();
   const tech = page.getByRole("listitem").filter({ hasText: /Technical screening/i });
-  await tech.getByRole("combobox").selectOption("week");
+  await pickOption(page, tech.getByRole("combobox").first(), /week/i);
   await tech.getByRole("spinbutton").fill("3");
   await page.getByRole("button", { name: /^Next/ }).click();
   // Step 4: resumes limited to 4 per student

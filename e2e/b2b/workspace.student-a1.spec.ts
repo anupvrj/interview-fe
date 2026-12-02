@@ -55,7 +55,8 @@ test("plan, checkout and credits say the institute manages them; the server refu
   await idle(page);
   await expect(page.getByText(/Your plan is managed by E2E Sunrise Engineering College/).first()).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(/upgrade|start free trial|₹/i)).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Institute plan" }).first()).toBeVisible();
+  // Workspace students have no personal plan, so the plan item isn't in their menu (the page still explains).
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Institute plan|Subscription/ })).toHaveCount(0);
 
   for (const path of ["/checkout?plan=general_pass", "/purchase-credits"]) {
     await page.goto(path);

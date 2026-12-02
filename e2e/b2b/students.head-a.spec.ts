@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { INSTITUTE_A, api, closeTrialPopupWhenShown, expectNoHorizontalScroll, settle } from "./helpers";
+import { INSTITUTE_A, api, closeTrialPopupWhenShown, expectNoHorizontalScroll, settle, pickOption } from "./helpers";
 
 /** Journeys 6, 12–14: add students (CSV import, invitations, temporary password), roster actions, export. */
 test.describe.configure({ mode: "serial" });
@@ -64,7 +64,7 @@ test("suspend and restore a student; filters follow the URL", async ({ page }) =
   await page.getByRole("button", { name: /^Actions for / }).filter({ visible: true }).first().click();
   await page.getByRole("menuitem", { name: "Suspend" }).click();
   await expect(page.getByText(/suspended$/).first()).toBeVisible();
-  await page.getByLabel("Status").selectOption("suspended");
+  await pickOption(page, page.getByLabel("Status"), /suspended/i);
   await expect(page).toHaveURL(/status=suspended/);
   // Wait for the filtered list (the row now shows its Suspended badge) before opening its menu.
   await expect(page.getByText("Suspended", { exact: true }).filter({ visible: true }).first()).toBeVisible();
