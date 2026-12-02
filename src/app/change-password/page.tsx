@@ -1,8 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { useUser } from "@clerk/nextjs";
+import { useClerk, useUser } from "@clerk/nextjs";
 import { Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AuthCardLayout } from "@/components/app/AuthCardLayout";
@@ -17,6 +16,7 @@ import { cn } from "@/lib/utils";
  */
 export default function ChangePasswordPage() {
   const { isLoaded } = useUser();
+  const { signOut } = useClerk();
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -44,7 +44,7 @@ export default function ChangePasswordPage() {
   };
 
   return (
-    <AuthCardLayout title="Choose your password" subtitle="You signed in with the temporary password from your placement office. Pick your own to continue." footer={<Link href="/sign-in" className="font-medium text-primary hover:underline">Not you? Sign out</Link>}>
+    <AuthCardLayout title="Choose your password" subtitle="You signed in with the temporary password from your placement office. Pick your own to continue." footer={<button type="button" onClick={() => void signOut({ redirectUrl: "/sign-in-email" })} className="font-medium text-primary hover:underline">Not you? Sign out</button>}>
       <form noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }} className="space-y-4">
         <TextField label="New password" type="password" autoComplete="new-password" required value={next} onChange={setNext} error={errors.next} />
         <ul className="-mt-1 space-y-1" aria-label="Password rules">

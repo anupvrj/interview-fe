@@ -89,7 +89,7 @@ export default function InvitePage() {
           <span className={cn("grid size-14 place-items-center rounded-full", p.tone)} aria-hidden><p.icon className="size-6" /></span>
           <h1 className="text-[22px] font-bold tracking-tight text-foreground">{p.title}</h1>
           <p className="text-[14px] text-muted-foreground">{p.body}</p>
-          <Button asChild variant="outline" className="mt-2 h-11 w-full rounded-xl"><Link href="/sign-in">Go to sign in</Link></Button>
+          <Button asChild variant="outline" className="mt-2 h-11 w-full rounded-xl"><Link href="/sign-in-email">Go to sign in</Link></Button>
         </div>
       </AuthCardLayout>
     );
@@ -299,7 +299,7 @@ function ExistingAccount({ token, preview, signIn, activate, onDone }: { token: 
         <>
           <Field label="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           <div className="flex justify-end">
-            <Link href={`/sign-in?redirect_url=${encodeURIComponent(`/invite/${token}`)}#/factor-one`} className="text-[13px] font-medium text-primary hover:underline">Forgot password?</Link>
+            <Link href={`/sign-in-email?mode=reset&email=${encodeURIComponent(preview.email)}&redirect_url=${encodeURIComponent(`/invite/${token}`)}`} className="text-[13px] font-medium text-primary hover:underline">Forgot password?</Link>
           </div>
         </>
       ) : codeSent ? (

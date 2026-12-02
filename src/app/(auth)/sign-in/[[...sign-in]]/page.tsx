@@ -49,6 +49,12 @@ export default function SignInPage() {
               Sign up
             </Link>
           </p>
+          <p className="mt-2">
+            Joined through your college?{" "}
+            <Link href="/sign-in-email" className="font-semibold text-primary hover:underline">
+              Sign in with email
+            </Link>
+          </p>
           <Link
             href="/"
             className="mt-4 inline-flex items-center gap-2 text-muted-foreground transition-colors hover:text-primary"
