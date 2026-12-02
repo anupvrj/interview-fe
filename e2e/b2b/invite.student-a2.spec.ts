@@ -4,9 +4,9 @@ import { INSTITUTE_A, api, expectNoHorizontalScroll } from "./helpers";
 import { unlinkStudentA2 } from "./reset";
 
 /**
- * Journeys 7–8: an existing personal user is invited by Institute A, accepts with their own sign-in,
- * gets the Personal / Institute choice, and the choice is remembered on the next visit. Their
- * personal plan isn't changed and no duplicate account is created.
+ * Journeys 7–8: an existing personal user is invited by Institute A and accepts with one click while
+ * signed in. They land in the institute workspace (remembered); they can switch to Personal from the
+ * top bar. Their personal plan isn't changed and no duplicate account is created.
  */
 test.describe.configure({ mode: "serial" });
 test.beforeAll(() => unlinkStudentA2());
@@ -25,21 +25,18 @@ test("institute admin invites a student who already has a personal account", asy
   await head.close();
 });
 
-test("the student accepts, chooses the institute workspace, and it's remembered", async ({ page }) => {
+test("the student accepts with one click and lands in the institute workspace", async ({ page }) => {
   const before = await (async () => {
     await page.goto("/dashboard");
     return (await api(page, "get", "/users/me/profile")).body.data as { _id: string; subscription?: { plan?: string } };
   })();
   await page.goto(new URL(inviteUrl).pathname);
   await expect(page.getByRole("heading", { name: /Join E2E Sunrise Engineering College/ })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText(/b\*+2@example\.com|b\*+.+@example\.com/)).toBeVisible();
+  await expect(page.getByLabel("Invited email")).toHaveText(String(process.env.B2B_STUDENT_A2_EMAIL));
   await expectNoHorizontalScroll(page);
-  await page.getByRole("button", { name: /Join E2E Sunrise/ }).click();
-
-  await page.waitForURL(/\/choose-context/, { timeout: 30_000 });
-  await expect(page.getByText("My personal account")).toBeVisible();
-  if (process.env.E2E_SHOT_DIR) await page.screenshot({ path: path.join(process.env.E2E_SHOT_DIR, "b2b-choose-context.png") });
-  await page.getByRole("listitem").filter({ hasText: "E2E Sunrise Engineering College" }).click();
+  await page.getByRole("button", { name: "Accept & join" }).click();
+  await expect(page.getByRole("heading", { name: /You're in/ })).toBeVisible({ timeout: 30_000 });
+  if (process.env.E2E_SHOT_DIR) await page.screenshot({ path: path.join(process.env.E2E_SHOT_DIR, "b2b-invite-done.png") });
   await page.waitForURL(/\/dashboard(\/|$)/, { timeout: 30_000 });
   const cookies = await page.context().cookies();
   expect(cookies.find((c) => c.name === "ix_ctx")?.value).toBe("institute");

@@ -219,7 +219,12 @@ export type InvitePreview =
       status: "valid" | "expired" | "revoked" | "used";
       institutionName: string;
       institutePaused: boolean;
+      /** The invited email (shown in full only while the link is valid). */
       email: string;
+      /** True when this email already has an InterviewTrix account (sign in to join, no new password). */
+      hasAccount?: boolean;
+      /** Name the institute typed when inviting, to prefill. */
+      name?: string | null;
       role: "student" | "institution_admin" | "institution_interview_manager" | "institution_moderator";
       roleLabel: string;
       expiresAt: string;
@@ -259,7 +264,12 @@ export const membersApi = {
   previewInvite: (token: string) => call<InvitePreview>(apiClient.get(`/b2b/invitations/${encodeURIComponent(token)}`)),
   acceptInvite: (token: string) =>
     call<{ institutionId: string; role: string; alreadyAccepted: boolean; linkedExistingAccount: boolean }>(apiClient.post(`/b2b/invitations/${encodeURIComponent(token)}/accept`)),
-  /** First sign-in: swap the temporary password for the student's own (checked and set on the server). */
+  /** New person from the emailed link: name + password → account, joined, and a one-time sign-in ticket. */
+  registerInvite: (token: string, body: { name: string; password: string }) =>
+    call<{ institutionId: string; role: string; alreadyAccepted: boolean; linkedExistingAccount: boolean; ticket: string }>(
+      apiClient.post(`/b2b/invitations/${encodeURIComponent(token)}/register`, body),
+    ),
+  /** First sign-in: choose your own password. The temporary one is optional (this session already proves it). */
   changeTemporaryPassword: (currentPassword: string, newPassword: string) =>
     apiClient.post("/users/me/temporary-password", { currentPassword, newPassword }).then(() => undefined).catch((e) => {
       throw toB2BError(e);

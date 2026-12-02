@@ -17,9 +17,12 @@ test("someone signed in with another email can't accept the invitation", async (
   await head.close();
 
   await page.goto(new URL(url).pathname);
-  await page.getByRole("button", { name: /Join E2E Sunrise/ }).click();
-  await expect(page.getByText(/This invitation is for b\*+t@example\.com/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sign out and use the invited email" })).toBeVisible();
+  await expect(page.getByText("You're signed in with a different account.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/This invitation is for/)).toContainText("b2b-wrong-target+clerk_test@example.com");
+  await expect(page.getByRole("button", { name: "Sign out and continue" })).toBeVisible();
+  // The server refuses too, whatever the browser does.
+  const token = new URL(url).pathname.split("/").pop()!;
+  expect((await api(page, "post", `/b2b/invitations/${token}/accept`)).status).toBe(403);
 
   await page.goto(new URL(url2).pathname);
   await expect(page.getByRole("heading", { name: "This invitation was cancelled" })).toBeVisible();
