@@ -392,6 +392,7 @@ function CheckRow({
   onShowAbove,
   items,
   activeId,
+  activeIds,
   renderCard,
   onAddSkill,
   liveText,
@@ -403,13 +404,15 @@ function CheckRow({
   onShowAbove?: (item: FixItem) => void;
   items: FixItem[];
   activeId: string | null;
+  activeIds?: string[];
   renderCard: (item: FixItem) => React.ReactNode;
   onAddSkill?: (skill: string) => void;
   liveText?: string;
 }) {
   const open = items.filter((i) => !i.incomplete);
   const incomplete = items.some((i) => i.incomplete);
-  const holdsActive = !cardsAbove && open.some((i) => i.id === activeId);
+  const selected = activeIds?.length ? activeIds : activeId ? [activeId] : [];
+  const holdsActive = !cardsAbove && open.some((i) => selected.includes(i.id));
   const [expanded, setExpanded] = useState(false);
   const isOpen = expanded || holdsActive;
   const score = handled && check.status === "pass" ? 100 : check.score;
@@ -566,7 +569,7 @@ function IssueCard({
   skillPlacement?: SkillPlacementApi;
   item: FixItem;
   active: boolean;
-  onLocate: () => void;
+  onLocate: (opts?: { toggle?: boolean }) => void;
   onApply: (improved: string) => boolean;
   /**
    * Put a reworded sentence in (edited or not). `previous`: what this card last put in and
@@ -608,6 +611,13 @@ function IssueCard({
   const canAskAi =
     !role && !!excerpt && !isWord && !isBlank && !STRUCTURE_CHECKS.has(check.id) && excerpt.split(/\s+/).length >= 4 && !/^(sample|your)\b/i.test(excerpt);
   const howToFix = issue.fixBody || issue.suggestion;
+  /** Generic / vague lines: coach suggestions are starters — user must add real details. */
+  const needsDetails =
+    !isWord &&
+    !isBlank &&
+    /vague|generic|lack of specific|too general|not specific|add (more )?detail|specificity|without (clear |concrete )?detail/i.test(
+      `${issue.title} ${issue.description} ${howToFix ?? ""}`,
+    );
   // Skills listed but never shown in the work: these need adding in the right place, not replacing.
   const orphanSkills =
     check.id === "skillEvidence" && skillPlacement && /orphan|not (evidenced|shown|backed|mentioned)|listed but/i.test(`${issue.title} ${issue.description}`)
@@ -667,12 +677,17 @@ function IssueCard({
       ref={cardRef}
       role={locatable ? "button" : undefined}
       tabIndex={locatable ? 0 : undefined}
-      onClick={locatable ? onLocate : undefined}
+      onClick={
+        locatable
+          ? (e) => onLocate({ toggle: e.metaKey || e.ctrlKey || e.shiftKey })
+          : undefined
+      }
       onKeyDown={(e) => {
-        if (locatable && e.key === "Enter") onLocate();
+        if (locatable && e.key === "Enter") onLocate({ toggle: e.metaKey || e.ctrlKey || e.shiftKey });
       }}
       data-guide="ats-finding"
       data-active={active || undefined}
+      title={locatable ? "Click to highlight · Cmd/Ctrl+click to select several" : undefined}
       className={cn(
         "rounded-[14px] border bg-card p-3 text-left transition-shadow",
         locatable && "cursor-pointer",
@@ -709,6 +724,11 @@ function IssueCard({
       {!isWord && issue.description ? <p className="mt-1 text-xs text-muted-foreground">{issue.description}</p> : null}
       {issue.interviewQuestion ? (
         <p className="mt-1.5 text-xs italic text-muted-foreground">A recruiter may ask: “{issue.interviewQuestion}”</p>
+      ) : null}
+      {needsDetails ? (
+        <p className="mt-1.5 rounded-md border border-amber-300/60 bg-amber-50 px-2 py-1.5 text-xs leading-relaxed text-amber-950 dark:border-amber-800 dark:bg-amber-950/35 dark:text-amber-100">
+          <span className="font-semibold">This is vague.</span> A canned rewrite won&apos;t fix it alone — add what you actually did (tools, scope, who for, result).
+        </p>
       ) : null}
       {!isWord && !isBlank && howToFix && howToFix !== issue.description ? (
         <p className="mt-1.5 text-xs text-foreground/80">
@@ -771,6 +791,7 @@ function IssueCard({
           <SuggestionPicker
             options={ai.options}
             applyLabel="Add this line"
+            needsDetails={needsDetails}
             onUndo={onUndo}
             onApply={(text) => {
               const ok = onAddRoleLine!(role, text);
@@ -783,10 +804,14 @@ function IssueCard({
       {!role && onApplyRewrite && !orphanSkills.length && (canTapRewrite || ai.options.length) ? (
         <>
           {canTapRewrite && !ai.options.length ? (
-            <p className="mt-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Suggested wording — tap to edit and use</p>
+            <p className={cn("mt-2 text-[11px] font-semibold", needsDetails ? "text-amber-800 dark:text-amber-200" : "text-emerald-700 dark:text-emerald-300")}>
+              {needsDetails ? "Starter wording — edit with your details before using" : "Suggested wording — tap to edit and use"}
+            </p>
           ) : null}
           <SuggestionPicker
             options={[...(canTapRewrite ? [issue.rewriteSuggestion!] : []), ...ai.options].filter((o, i, all) => all.indexOf(o) === i)}
+            needsDetails={needsDetails}
+            applyLabel={needsDetails ? "Put in after editing" : "Put this in"}
             onUndo={
               onUndo
                 ? () => {
@@ -841,6 +866,7 @@ export function FixMistakesPanel({
   edited,
   resolved,
   activeId,
+  activeIds,
   onLocate,
   onApply,
   onIgnore,
@@ -898,7 +924,9 @@ export function FixMistakesPanel({
   edited: boolean;
   resolved: Set<string>;
   activeId: string | null;
-  onLocate: (id: string) => void;
+  /** Multi-selected finding ids (Cmd/Ctrl+click). Falls back to [activeId]. */
+  activeIds?: string[];
+  onLocate: (id: string, opts?: { toggle?: boolean }) => void;
   onApply: (item: FixItem, improved: string) => boolean;
   onIgnore: (item: FixItem) => void;
   onRecheck: () => void;
@@ -1010,7 +1038,11 @@ export function FixMistakesPanel({
             {open > 0 ? `${open} thing${open === 1 ? "" : "s"} to improve` : "Nothing urgent to improve"}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {checking ? "Checking your resume again…" : edited ? "You've edited since the last check — re-run to update." : "Score out of 100 from our ATS check."}
+            {checking
+              ? "Checking your resume again…"
+              : edited
+                ? "You've edited since the last check — re-run to update."
+                : "How clean the resume reads. For fit to a posting, use Job match."}
           </p>
           {!edited && typeof improvedFrom === "number" && typeof score === "number" && score > improvedFrom ? (
             <p className="mt-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
@@ -1048,7 +1080,7 @@ export function FixMistakesPanel({
         </Button>
         <Button type="button" size="sm" variant="outline" className="flex-1" onClick={onTailor}>
           <Target className="mr-1.5 h-3.5 w-3.5" />
-          Match a job
+          Job match
         </Button>
       </div>
 
@@ -1084,7 +1116,12 @@ export function FixMistakesPanel({
         if (!visible.length) return null;
         return (
           <div className="space-y-4">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-primary">Fix these first</p>
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-wider text-primary">Fix these first</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                Borders are tinted by section (summary, experience, skills…). Cmd/Ctrl+click to keep several highlighted.
+              </p>
+            </div>
             {visible.map((group) => (
               <section key={group.title}>
                 <div className="mb-2 flex items-center justify-between">
@@ -1096,8 +1133,8 @@ export function FixMistakesPanel({
                     <IssueCard
                       key={item.id}
                       item={item}
-                      active={activeId === item.id}
-                      onLocate={() => onLocate(item.id.replace(/~next$/, ""))}
+                      active={(activeIds?.length ? activeIds : activeId ? [activeId] : []).includes(item.id) || activeId === item.id}
+                      onLocate={(opts) => onLocate(item.id.replace(/~next$/, ""), opts)}
                       onApply={(improved) => onApply(item, improved)}
                       onApplyRewrite={rewriteFor(item)}
                       onUndo={onUndo}
@@ -1146,15 +1183,16 @@ export function FixMistakesPanel({
                       check={check}
                       handled={section.handled}
                       cardsAbove={section.cardsAbove}
-                      onShowAbove={(item) => onLocate(item.id.replace(/~next$/, ""))}
+                      onShowAbove={(item) => onLocate(item.id.replace(/~next$/, ""), undefined)}
                       items={groups.flatMap((g) => g.items).filter((i) => i.check.id === check.id && !resolved.has(i.id))}
                       activeId={activeId}
+                      activeIds={activeIds}
                       renderCard={(item) => (
                         <IssueCard
                           key={item.id}
                           item={item}
-                          active={activeId === item.id}
-                          onLocate={() => onLocate(item.id.replace(/~next$/, ""))}
+                          active={(activeIds?.length ? activeIds : activeId ? [activeId] : []).includes(item.id) || activeId === item.id}
+                          onLocate={(opts) => onLocate(item.id.replace(/~next$/, ""), opts)}
                           onApply={(improved) => onApply(item, improved)}
                           onApplyRewrite={rewriteFor(item)}
                           onUndo={onUndo}
@@ -1182,7 +1220,6 @@ export function FixMistakesPanel({
       {onHiddenGroupsChange ? (
         <section className="border-t border-border pt-3">
           <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Show suggestions for</p>
-          {/* Buttons, not <label>: the editor sidebar styles every label as a small block caption. */}
           <div className="mt-1.5 divide-y divide-border/60">
             {[...TOP_GROUPS].map((title) => {
               const on = !hiddenGroups?.has(title);

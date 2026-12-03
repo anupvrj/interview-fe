@@ -3,7 +3,6 @@
 import { isATSReportV3 } from "@/types/atsReport";
 import type { ATSCheckId, ATSReportV3 } from "@/types/atsReport";
 import type { LegacyATSFeedback } from "@/lib/api";
-import { filterSuppressedChecks } from "@/lib/atsReportFilters";
 import {
   applyPersistedJobMatchScore,
   normalizeATSReportV3,
@@ -17,7 +16,7 @@ interface ATSReportViewProps {
   feedback: ATSReportV3 | LegacyATSFeedback;
   resumeId?: string;
   onImprove?: () => void;
-  /** Hide checks that were addressed by Improve-from-ATS flow */
+  /** @deprecated Suppression no longer paints checks as pass; re-score is the reward. */
   suppressedCheckIds?: ATSCheckId[];
   onRunJobMatch?: (jobDescription: string) => void | Promise<void>;
   jobMatchRunning?: boolean;
@@ -41,7 +40,7 @@ export function ATSReportView({
   feedback,
   resumeId,
   onImprove,
-  suppressedCheckIds,
+  suppressedCheckIds: _suppressedCheckIds,
   onRunJobMatch,
   jobMatchRunning,
   initialJobDescription,
@@ -59,11 +58,8 @@ export function ATSReportView({
       normalizeATSReportV3(feedback),
       jobMatchScore,
     );
-    if (suppressedCheckIds?.length) {
-      report = filterSuppressedChecks(report, suppressedCheckIds);
-    }
     return report;
-  }, [feedback, suppressedCheckIds, jobMatchScore]);
+  }, [feedback, jobMatchScore]);
 
   if (filteredReport) {
     const dashboard = (

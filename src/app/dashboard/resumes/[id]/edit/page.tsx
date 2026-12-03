@@ -534,7 +534,8 @@ export default function EditResumePage() {
   const downloadFilenameRef = useRef<string | null>(null);
   /** Score panel: issues fixed/ignored this session, and the one picked to show on the page. */
   const [fixResolved, setFixResolved] = useState<Set<string>>(() => new Set());
-  const [activeMarkId, setActiveMarkId] = useState<string | null>(null);
+  const [activeMarkIds, setActiveMarkIds] = useState<string[]>([]);
+  const activeMarkId = activeMarkIds[activeMarkIds.length - 1] ?? null;
   /** First-run editor guide (tour, setup checklist, beacons). */
   const guideRef = useRef<EditorGuideHandle>(null);
   /** Sample text still on the resume (live check — the same one downloads and submits use). */
@@ -645,6 +646,12 @@ export default function EditResumePage() {
   useEffect(() => {
     hasChangesRef.current = hasChanges;
   }, [hasChanges]);
+
+  /** Keep the ref in step with setState — blur→recheck races the effect otherwise. */
+  const markResumeDirty = useCallback(() => {
+    hasChangesRef.current = true;
+    setHasChanges(true);
+  }, []);
 
   const editorHistory = useResumeEditorHistory();
   const isApplyingHistoryRef = useRef(false);
@@ -991,6 +998,11 @@ export default function EditResumePage() {
   };
 
   const ensureResumePersisted = useCallback(async () => {
+    // Commit any in-progress canvas field first — blur writes into resumeRef synchronously,
+    // but React's hasChanges effect can lag one tick behind a "Run check again" click.
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.isContentEditable && active.closest(".resume-page")) active.blur();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     const current = resumeRef.current;
     if (!current || !hasChangesRef.current) return;
     await persistResumeToServer(current);
@@ -2648,6 +2660,28 @@ export default function EditResumePage() {
     [],
   );
 
+  /** Drop one skill name from the Skills section (array, CSV string, or HTML list). */
+  const removeSkillFromContent = useCallback((skill: string) => {
+    const current = resumeRef.current;
+    if (!current) return;
+    const needle = skill.trim().toLowerCase();
+    if (!needle) return;
+    const skills = current.content.skills as unknown;
+    let next: unknown = skills;
+    if (Array.isArray(skills)) {
+      next = skills.filter((s) => !(typeof s === "string" && s.trim().toLowerCase() === needle));
+    } else if (typeof skills === "string" && /<\/li>/i.test(skills)) {
+      next = skills.replace(new RegExp(`<li[^>]*>\\s*${skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*</li>`, "gi"), "");
+    } else if (typeof skills === "string") {
+      next = skills
+        .split(/[,;\n|]+/)
+        .map((s) => s.trim())
+        .filter((s) => s && s.toLowerCase() !== needle)
+        .join(", ");
+    }
+    updateContent({ skills: next } as Partial<Resume["content"]>);
+  }, []);
+
   /** Orphan skills → the jobs/projects as they are now, and how to put a placement in. */
   const skillPlacementApi: SkillPlacementApi = {
     entries: () => {
@@ -2666,6 +2700,27 @@ export default function EditResumePage() {
     vocabulary: () => JSON.stringify(resumeRef.current?.content ?? {}).toLowerCase().replace(/<[^>]+>/g, " "),
     targetRole: resume?.content.personalInfo?.portfolio,
     cacheKey: resumeId ?? undefined,
+    removeSkill: async (skill) => {
+      removeSkillFromContent(skill);
+      if (resumeId) {
+        try {
+          const updated = await resumeApi.ignoreATSIssue(resumeId, {
+            checkId: "skillEvidence",
+            issue: { title: "Skills not shown in your work", description: "", excerpt: skill } as import("@/types/atsReport").ATSIssue,
+            skills: [skill],
+          });
+          setResumeState((prev) =>
+            prev
+              ? { ...prev, atsScore: updated.atsScore, atsFeedback: updated.atsFeedback, atsIgnoredIssues: updated.atsIgnoredIssues }
+              : prev,
+          );
+          setDisplayAtsScore(typeof updated.atsScore === "number" ? updated.atsScore : null);
+        } catch {
+          /* skill already removed from content; report catches up on next check */
+        }
+      }
+      showCanvasNotice(`Removed “${skill}” from Skills.`);
+    },
     ignoreSkill: async (skill) => {
       if (!resumeId) return;
       const updated = await resumeApi.ignoreATSIssue(resumeId, {
@@ -2675,7 +2730,7 @@ export default function EditResumePage() {
       });
       setResumeState((prev) => (prev ? { ...prev, atsScore: updated.atsScore, atsFeedback: updated.atsFeedback, atsIgnoredIssues: updated.atsIgnoredIssues } : prev));
       setDisplayAtsScore(typeof updated.atsScore === "number" ? updated.atsScore : null);
-      showCanvasNotice(`${skill} won't be suggested again for this resume.`);
+      showCanvasNotice(`Keeping “${skill}” in Skills — we won't flag it as unproven again.`);
     },
     rewrite: (place) =>
       applySuggestionInEditor({
@@ -2696,7 +2751,7 @@ export default function EditResumePage() {
       setResumeState(updated);
       resumeRef.current = updated;
       suppressHistoryRef.current = false;
-      setHasChanges(true);
+      markResumeDirty();
       invalidateAtsScoreDisplay();
       flashAppliedChange(at, place.text);
       return at;
@@ -2892,7 +2947,7 @@ export default function EditResumePage() {
     const next = { ...base, content: mergedContent };
     resumeRef.current = next;
     setResumeState(next);
-    setHasChanges(true);
+    markResumeDirty();
     invalidateAtsScoreDisplay();
   };
 
@@ -3393,7 +3448,7 @@ export default function EditResumePage() {
     }
     doneLoading.current = true; // the save below still sees the old list this time round
     setFixResolved(new Set(Array.isArray(saved) ? (saved as string[]) : []));
-    setActiveMarkId(null);
+    setActiveMarkIds([]);
   }, [doneKey]);
   useEffect(() => {
     if (doneLoading.current) {
@@ -3486,10 +3541,18 @@ export default function EditResumePage() {
   useEffect(() => {
     if (peekId && (canvasPanel !== "fix" || !isMobile || peekIndex < 0)) setPeekId(null);
   }, [peekId, canvasPanel, isMobile, peekIndex]);
-  /** Select an issue again (re-runs the page scroll and the card scroll). */
-  const pickMark = useCallback((id: string) => {
-    setActiveMarkId(null);
-    requestAnimationFrame(() => setActiveMarkId(id));
+  /**
+   * Select an issue (re-runs page + card scroll). Cmd/Ctrl/Shift+click toggles multi-select
+   * so several findings stay highlighted on the page at once.
+   */
+  const pickMark = useCallback((id: string, opts?: { toggle?: boolean }) => {
+    if (opts?.toggle) {
+      setActiveMarkIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+      return;
+    }
+    // Clear then set so re-clicking the same card still re-scrolls the page/card.
+    setActiveMarkIds([]);
+    requestAnimationFrame(() => setActiveMarkIds([id]));
   }, []);
 
   const rejectAiReview = () => {
@@ -3823,13 +3886,15 @@ export default function EditResumePage() {
         setResume((prev) => {
           if (!prev) return prev;
           const content = prev.content as Resume["content"] & { profileSummary?: unknown };
-          return {
+          const next = {
             ...prev,
             profileSummary: value,
             content: (typeof content.profileSummary === "string" ? { ...content, profileSummary: value } : prev.content) as Resume["content"],
           };
+          resumeRef.current = next;
+          return next;
         });
-        setHasChanges(true);
+        markResumeDirty();
         invalidateAtsScoreDisplay();
         return;
       }
@@ -5036,12 +5101,12 @@ export default function EditResumePage() {
               edited={displayAtsScore === null}
               resolved={fixResolved}
               activeId={activeMarkId}
-              onLocate={(id) => {
-                // Re-picking the same issue should scroll to it again.
-                pickMark(id);
+              activeIds={activeMarkIds}
+              onLocate={(id, opts) => {
+                pickMark(id, opts);
                 // Phones: the sheet covers the page, so step aside to show the marked text,
                 // zoomed in enough to read it (the page is fitted to the screen, ~40%).
-                if (isMobile) {
+                if (isMobile && !opts?.toggle) {
                   setPeekId(id);
                   previewRef.current?.zoomAtLeast(MOBILE_ISSUE_ZOOM);
                 }
@@ -5060,7 +5125,7 @@ export default function EditResumePage() {
               onFixAll={() => void handleFixAllWithAi()}
               skillPlacement={skillPlacementApi}
               fixingAll={fixingAll}
-              onTailor={() => setMatchJobOpen(true)}
+              onTailor={() => openCanvasPanel("tailor")}
               targetRole={resume.content.personalInfo?.portfolio}
               extra={
                 peerSkills ? (
@@ -8710,8 +8775,8 @@ export default function EditResumePage() {
                       .flatMap((g) => g.items)
                       .find((item) => item.check.id === checkId && !item.incomplete && !fixResolved.has(item.id));
                     openCanvasPanel("fix");
-                    setActiveMarkId(null);
-                    if (target) requestAnimationFrame(() => setActiveMarkId(target.id));
+                    setActiveMarkIds([]);
+                    if (target) requestAnimationFrame(() => setActiveMarkIds([target.id]));
                   }}
                   summaryText={htmlToPlainText(resume.profileSummary ?? "")}
                   onApplySummary={(text) => commitCanvasFieldRef.current?.("@profileSummary", `<p>${escapeHtmlText(text)}</p>`)}
@@ -8820,16 +8885,18 @@ export default function EditResumePage() {
                       revision={previewResume}
                       marks={canvasMarks}
                       activeMarkId={activeMarkId}
-                      onMarkClick={(id, tone) => {
+                      activeMarkIds={activeMarkIds}
+                      onMarkClick={(id, tone, event) => {
+                        const toggle = !!(event && (event.metaKey || event.ctrlKey || event.shiftKey));
                         if (tone === "ai") {
                           // An AI change: open the list of changes on it.
                           setAiReviewListOpen(true);
-                          pickMark(id);
+                          pickMark(id, { toggle });
                           return;
                         }
                         if (tone === "keyword") return;
                         if (canvasPanel !== "fix") openCanvasPanel("fix");
-                        pickMark(id);
+                        pickMark(id, { toggle });
                       }}
                     />
                   ) : null
@@ -8887,8 +8954,8 @@ export default function EditResumePage() {
                                 type="button"
                                 onClick={() => {
                                   const at = aiReview.lines.indexOf(change.after);
-                                  setActiveMarkId(null);
-                                  requestAnimationFrame(() => setActiveMarkId(`ai:${at >= 0 ? at : i}`));
+                                  setActiveMarkIds([]);
+                                  requestAnimationFrame(() => setActiveMarkIds([`ai:${at >= 0 ? at : i}`]));
                                 }}
                                 className="min-w-0 flex-1 text-left"
                               >

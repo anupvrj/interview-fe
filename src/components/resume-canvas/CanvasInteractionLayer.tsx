@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -69,18 +69,45 @@ export interface CanvasMark {
 }
 
 /**
- * ATS findings (error/weak) are red boxes with a border so they stand out on the page;
+ * ATS findings get a border tinted by resume section so summary vs experience vs skills read apart;
  * keywords are a green underline and AI edits a dashed indigo one.
  */
 const WAVY =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='3'%3E%3Cpath d='M0 2.5 Q1.5 0 3 2.5 T6 2.5' fill='none' stroke='%23e11d48' stroke-width='1'/%3E%3C/svg%3E\")";
 const MARK_STYLE: Record<CanvasMark["tone"], string> = {
-  error: "rounded-[3px] border border-rose-600/80 bg-rose-500/[0.14]",
-  weak: "rounded-[3px] border border-rose-500/70 bg-rose-500/[0.08]",
+  error: "rounded-[3px] border",
+  weak: "rounded-[3px] border",
   keyword: "border-b-2 border-teal-500",
   ai: "border-b-2 border-dashed border-indigo-500 bg-indigo-500/[0.06]",
 };
-const MARK_INLINE: Partial<Record<CanvasMark["tone"], React.CSSProperties>> = {};
+
+/**
+ * Error/weak borders only — never green/teal (those read as “fine”).
+ * Warm/alert hues stay distinct by section while still looking like problems.
+ */
+export const SECTION_MARK_COLORS: Record<string, { border: string; fill: string; activeShadow: string }> = {
+  personalInfo: { border: "rgba(217, 119, 6, 0.9)", fill: "rgba(245, 158, 11, 0.16)", activeShadow: "rgba(217, 119, 6, 0.22)" },
+  profileSummary: { border: "rgba(217, 119, 6, 0.9)", fill: "rgba(245, 158, 11, 0.16)", activeShadow: "rgba(217, 119, 6, 0.22)" },
+  summary: { border: "rgba(217, 119, 6, 0.9)", fill: "rgba(245, 158, 11, 0.16)", activeShadow: "rgba(217, 119, 6, 0.22)" },
+  experience: { border: "rgba(225, 29, 72, 0.9)", fill: "rgba(244, 63, 94, 0.14)", activeShadow: "rgba(225, 29, 72, 0.2)" },
+  education: { border: "rgba(37, 99, 235, 0.85)", fill: "rgba(59, 130, 246, 0.14)", activeShadow: "rgba(37, 99, 235, 0.2)" },
+  skills: { border: "rgba(192, 38, 211, 0.85)", fill: "rgba(217, 70, 239, 0.12)", activeShadow: "rgba(192, 38, 211, 0.18)" },
+  technicalSkills: { border: "rgba(192, 38, 211, 0.85)", fill: "rgba(217, 70, 239, 0.12)", activeShadow: "rgba(192, 38, 211, 0.18)" },
+  projects: { border: "rgba(234, 88, 12, 0.9)", fill: "rgba(249, 115, 22, 0.14)", activeShadow: "rgba(234, 88, 12, 0.2)" },
+  certificates: { border: "rgba(124, 58, 237, 0.85)", fill: "rgba(139, 92, 246, 0.12)", activeShadow: "rgba(124, 58, 237, 0.18)" },
+  awards: { border: "rgba(124, 58, 237, 0.85)", fill: "rgba(139, 92, 246, 0.12)", activeShadow: "rgba(124, 58, 237, 0.18)" },
+  languages: { border: "rgba(190, 24, 93, 0.85)", fill: "rgba(219, 39, 119, 0.12)", activeShadow: "rgba(190, 24, 93, 0.18)" },
+  interests: { border: "rgba(190, 24, 93, 0.85)", fill: "rgba(219, 39, 119, 0.12)", activeShadow: "rgba(190, 24, 93, 0.18)" },
+  custom: { border: "rgba(100, 116, 139, 0.9)", fill: "rgba(148, 163, 184, 0.16)", activeShadow: "rgba(100, 116, 139, 0.2)" },
+  additional: { border: "rgba(100, 116, 139, 0.9)", fill: "rgba(148, 163, 184, 0.16)", activeShadow: "rgba(100, 116, 139, 0.2)" },
+};
+const DEFAULT_SECTION_COLOR = { border: "rgba(225, 29, 72, 0.85)", fill: "rgba(244, 63, 94, 0.12)", activeShadow: "rgba(225, 29, 72, 0.18)" };
+
+export function markColorForSection(sectionType?: string | null) {
+  if (!sectionType) return DEFAULT_SECTION_COLOR;
+  return SECTION_MARK_COLORS[sectionType] ?? DEFAULT_SECTION_COLOR;
+}
+
 /** Typos keep a wavy line under the word inside the red box. */
 const TYPO_WAVE: React.CSSProperties = { backgroundImage: WAVY, backgroundRepeat: "repeat-x", backgroundPosition: "left bottom", backgroundSize: "6px 3px" };
 
@@ -290,6 +317,7 @@ export function CanvasInteractionLayer({
   revision,
   marks = [],
   activeMarkId = null,
+  activeMarkIds,
   onMarkClick,
 }: {
   /** Element wrapping the rendered pages; overlay coordinates are relative to it. */
@@ -304,11 +332,21 @@ export function CanvasInteractionLayer({
   /** Changes whenever the rendered resume changes, so boxes are re-measured. */
   revision: unknown;
   marks?: CanvasMark[];
-  /** The mark the user picked in a panel: outlined and scrolled into view. */
+  /** Primary mark (scrolled into view). Prefer activeMarkIds when set. */
   activeMarkId?: string | null;
+  /** All selected marks — each gets a strong outline. */
+  activeMarkIds?: string[];
   /** A click landed on a marked finding on the page: show its explanation (the panel card). */
-  onMarkClick?: (id: string, tone: CanvasMark["tone"]) => void;
+  onMarkClick?: (id: string, tone: CanvasMark["tone"], event?: MouseEvent) => void;
 }) {
+  const selectedMarkIds = activeMarkIds?.length
+    ? activeMarkIds
+    : activeMarkId
+      ? [activeMarkId]
+      : [];
+  const selectedMarkSet = useMemo(() => new Set(selectedMarkIds), [selectedMarkIds.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  const primaryMarkId = selectedMarkIds[selectedMarkIds.length - 1] ?? null;
+
   const [hover, setHover] = useState<CanvasFocus | null>(null);
   const [focusBoxes, setFocusBoxes] = useState<Box[]>([]);
   const [hoverBoxes, setHoverBoxes] = useState<Box[]>([]);
@@ -320,7 +358,7 @@ export function CanvasInteractionLayer({
   /** Where a photo would go on a design that has one, when there is none yet. */
   const [photoSlotBox, setPhotoSlotBox] = useState<Box | null>(null);
   const [photoMenu, setPhotoMenu] = useState(false);
-  const [markBoxes, setMarkBoxes] = useState<Array<Box & { id: string; tone: CanvasMark["tone"]; typo: boolean }>>([]);
+  const [markBoxes, setMarkBoxes] = useState<Array<Box & { id: string; tone: CanvasMark["tone"]; typo: boolean; sectionType?: string }>>([]);
   const markBoxesRef = useRef(markBoxes);
   markBoxesRef.current = markBoxes;
   const onMarkClickRef = useRef(onMarkClick);
@@ -342,7 +380,7 @@ export function CanvasInteractionLayer({
       const hit = markBoxesRef.current.find(
         (b) => x >= b.left - 2 && x <= b.left + b.width + 2 && y >= b.top - 2 && y <= b.top + b.height + 2,
       );
-      if (hit) onMarkClickRef.current(hit.id, hit.tone);
+      if (hit) onMarkClickRef.current(hit.id, hit.tone, e);
     };
     // Capture phase: page elements that handle their own click (skills open an editor) may stop it.
     root.addEventListener("click", onClick, true);
@@ -432,35 +470,39 @@ export function CanvasInteractionLayer({
         // Keywords: every mention; typos: up to 2; a quoted sentence: where it is, once.
         const hits = locateMark(root, mark, mark.tone === "keyword" ? 6 : mark.wholeWord ? 2 : 1);
         if (hits.length) {
-          return hits.flatMap((hit) =>
-            hit.rects.map((r) => ({
+          return hits.flatMap((hit) => {
+            const sectionId = hit.field?.closest("[data-section]")?.getAttribute("data-section") ?? "";
+            const sectionType =
+              sectionsRef.current.find((s) => s.id === sectionId)?.type ?? mark.section;
+            return hit.rects.map((r) => ({
               id: mark.id,
               tone: mark.tone,
               typo: !!mark.wholeWord,
+              sectionType,
               top: r.top - origin.top - 1,
               left: r.left - origin.left - 1,
               width: r.width + 2,
               height: r.height + 2,
-            })),
-          );
+            }));
+          });
         }
         // Nothing quotable (e.g. "Missing LinkedIn"): outline its section once it's picked.
-        if (mark.section && mark.id === activeMarkId) {
+        if (mark.section && selectedMarkSet.has(mark.id)) {
           return sectionElementsOfType(root, sectionsRef.current, mark.section)
             .slice(0, 1)
             .flatMap((el) => boxesFor(root, [el], 3))
-            .map((b) => ({ ...b, id: mark.id, tone: mark.tone, typo: false }));
+            .map((b) => ({ ...b, id: mark.id, tone: mark.tone, typo: false, sectionType: mark.section }));
         }
         return [];
       }),
     );
-  }, [rootRef, focus, hover, marks, keepFocusInPlace, activeMarkId]);
+  }, [rootRef, focus, hover, marks, keepFocusInPlace, selectedMarkSet]);
 
-  // Bring the picked issue into view.
+  // Bring the latest picked issue into view.
   useEffect(() => {
     const root = rootRef.current;
-    if (!root || !activeMarkId) return;
-    const mark = marks.find((m) => m.id === activeMarkId);
+    if (!root || !primaryMarkId) return;
+    const mark = marks.find((m) => m.id === primaryMarkId);
     if (!mark) return;
     const hit = locateMark(root, mark, 1)[0];
     const rect =
@@ -479,7 +521,7 @@ export function CanvasInteractionLayer({
         behavior: "smooth",
       });
     }
-  }, [activeMarkId, marks, rootRef]);
+  }, [primaryMarkId, marks, rootRef]);
 
   useLayoutEffect(measure, [measure, revision]);
 
@@ -950,21 +992,39 @@ export function CanvasInteractionLayer({
       {hoverBoxes.map((b, i) => (
         <div key={`hover-${i}`} className="absolute rounded-md bg-primary/[0.025]" style={{ top: b.top, left: b.left, width: b.width, height: b.height }} />
       ))}
-      {markBoxes.map((b, i) => (
-        <div
-          key={`mark-${b.id}-${i}`}
-          data-rx-mark={b.tone}
-          className={cn(
-            "absolute transition-shadow",
-            MARK_STYLE[b.tone],
-            b.id === activeMarkId &&
-              (b.tone === "error" || b.tone === "weak"
-                ? "z-10 border-2 border-rose-600 bg-rose-500/20 shadow-[0_0_0_4px_rgba(225,29,72,0.18)]"
-                : "rounded-sm bg-primary/10 ring-2 ring-primary/60"),
-          )}
-          style={{ top: b.top, left: b.left, width: b.width, height: b.height, ...MARK_INLINE[b.tone], ...(b.typo && b.tone === "error" ? TYPO_WAVE : {}) }}
-        />
-      ))}
+      {markBoxes.map((b, i) => {
+        const sectionColor = b.tone === "error" || b.tone === "weak" ? markColorForSection(b.sectionType) : null;
+        const selected = selectedMarkSet.has(b.id);
+        return (
+          <div
+            key={`mark-${b.id}-${i}`}
+            data-rx-mark={b.tone}
+            data-rx-section={b.sectionType || undefined}
+            className={cn(
+              "absolute transition-shadow",
+              MARK_STYLE[b.tone],
+              selected &&
+                (b.tone === "error" || b.tone === "weak"
+                  ? "z-10 border-2"
+                  : "rounded-sm bg-primary/10 ring-2 ring-primary/60"),
+            )}
+            style={{
+              top: b.top,
+              left: b.left,
+              width: b.width,
+              height: b.height,
+              ...(sectionColor
+                ? {
+                    borderColor: sectionColor.border,
+                    backgroundColor: selected ? sectionColor.fill.replace(/[\d.]+\)$/, "0.22)") : sectionColor.fill,
+                    boxShadow: selected ? `0 0 0 4px ${sectionColor.activeShadow}` : undefined,
+                  }
+                : null),
+              ...(b.typo && b.tone === "error" ? TYPO_WAVE : {}),
+            }}
+          />
+        );
+      })}
       {emptyTagBoxes.map((b) => (
         <button
           key={`add-tags-${b.sectionId}`}
