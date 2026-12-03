@@ -35,6 +35,7 @@ import {
   FileText,
 } from "lucide-react";
 import { userApi, adminApi } from "@/lib/api";
+import { studentProfileApi } from "@/lib/b2b/api";
 import { AdminResumePreviewDialog } from "@/components/super-admin/AdminResumePreviewDialog";
 import { canViewInstitutePage } from "@/lib/institute-access";
 import { toast } from "sonner";
@@ -96,12 +97,10 @@ export default function InstitutionCandidateReportsPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [inv, res] = await Promise.all([
-        adminApi.getUserInterviews(clerkId),
-        adminApi.getUserResumes(clerkId),
-      ]);
-      setInterviews(inv);
-      setResumes(res);
+      // Older admin lists: placement heads only. Coordinators still get the resume preview below.
+      const [inv, res] = await Promise.allSettled([adminApi.getUserInterviews(clerkId), adminApi.getUserResumes(clerkId)]);
+      if (inv.status === "fulfilled") setInterviews(inv.value);
+      if (res.status === "fulfilled") setResumes(res.value);
     } catch (e) {
       console.error(e);
     } finally {
@@ -113,10 +112,10 @@ export default function InstitutionCandidateReportsPage() {
     setResumePreviewLoading(true);
     setResumePreview(null);
     try {
-      const data = await adminApi.getResumeForAdmin(resumeId);
+      const data = await studentProfileApi.resume(institutionId, clerkId, resumeId);
       setResumePreview(data);
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Failed to load resume");
+      toast.error(err?.response?.data?.message || err?.message || "Failed to load resume");
     } finally {
       setResumePreviewLoading(false);
     }

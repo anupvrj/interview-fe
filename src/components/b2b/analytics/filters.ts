@@ -230,7 +230,8 @@ export function changeText(now: number | null | undefined, before: number | null
     if (before === 0) return { text: `${arrow} ${Math.abs(diff).toLocaleString("en-IN")} new`, good: diff > 0 === higherIsBetter };
     text = `${arrow} ${Math.round((Math.abs(diff) / before) * 100)}%`;
   } else if (kind === "rate") {
-    text = `${arrow} ${Math.round(Math.abs(diff) * 100)} pts`;
+    // Rates arrive as percentages (97 = 97%), so the change is already in points.
+    text = `${arrow} ${Math.round(Math.abs(diff))} pts`;
   } else {
     text = `${arrow} ${Math.round(Math.abs(diff) * 10) / 10} pts`;
   }

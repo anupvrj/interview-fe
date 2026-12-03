@@ -831,6 +831,16 @@ export const resumePolicyApi = {
 export const studentProfileApi = {
   get: (id: string, clerkId: string) => call<StudentProfileDto>(apiClient.get(`/institute/${id}/students/${clerkId}/profile`)),
   exportActivity: (id: string, clerkId: string) => downloadCsv(`/institute/${id}/exports/students/${clerkId}/activity.csv`),
+  /** One resume (full document) for the staff preview. */
+  resume: (id: string, clerkId: string, resumeId: string) => call<Record<string, unknown>>(apiClient.get(`/institute/${id}/students/${clerkId}/resumes/${encodeURIComponent(resumeId)}`)),
+  /** One interview's stored report; coordinators get it for students of their batches. */
+  interviewReport: (id: string, clerkId: string, interviewId: string) =>
+    call<StudentInterviewReportDto>(apiClient.get(`/institute/${id}/students/${clerkId}/interviews/${encodeURIComponent(interviewId)}/report`)),
+};
+
+export type StudentInterviewReportDto = {
+  interview: { interviewId: string; role: string | null; interviewCategory: string | null; status: string | null; createdAt: string | null; completedAt: string | null };
+  report: import("@/lib/api").InterviewReport;
 };
 
 // ---------- Phase 10: analytics, toppers, drill-down, super-admin usage ----------

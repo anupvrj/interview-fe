@@ -302,7 +302,18 @@ export function resolveInitialActiveRole(
     writeStoredRole(userId, roles[0]);
     return roles[0];
   }
+  // Institute staff start in the institute workspace; they can still switch from the header.
+  const staffDefault = defaultStaffRole(roles);
+  if (staffDefault) {
+    writeStoredRole(userId, staffDefault);
+    return staffDefault;
+  }
   return null;
+}
+
+/** Institute staff (not super admins) go straight to the institute workspace instead of a chooser. */
+export function defaultStaffRole(roles: ActiveRole[]): ActiveRole | null {
+  return roles.includes("institution_admin") && !roles.includes("super_admin") ? "institution_admin" : null;
 }
 
 /** When the URL implies a role view (e.g. super-admin tools), return it if allowed. */

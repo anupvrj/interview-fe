@@ -283,6 +283,7 @@ describe("filters ↔ URL", () => {
     expect(changeText(70, 73, "points")).toEqual({ text: "▼ 3 pts", good: false });
     expect(changeText(5, 2, "count", false)).toEqual({ text: "▲ 150%", good: false });
     expect(changeText(4, 0, "count")).toEqual({ text: "▲ 4 new", good: true });
+    expect(changeText(97, 87.9, "rate")).toEqual({ text: "▲ 9 pts", good: true });
   });
 
   it("says when a shared link had filters it couldn't use", async () => {

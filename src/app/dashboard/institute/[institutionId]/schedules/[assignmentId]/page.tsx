@@ -125,7 +125,7 @@ export default function AssignmentDetailPage() {
       header: "Student",
       cell: (s) => (
         <div className="min-w-0">
-          <Link href={`${base}/candidates/${encodeURIComponent(s.clerkId)}/reports`} className="font-semibold text-foreground hover:text-primary hover:underline">
+          <Link href={`${base}/candidates/${encodeURIComponent(s.clerkId)}`} className="font-semibold text-foreground hover:text-primary hover:underline">
             {s.name || s.email || "Student"}
           </Link>
           {s.name && s.email ? <p className="truncate text-[12.5px] text-muted-foreground">{s.email}</p> : null}
