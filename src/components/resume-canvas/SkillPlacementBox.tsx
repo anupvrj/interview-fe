@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, EyeOff, Loader2, MapPin, Plus, RefreshCw } from "lucide-react";
+import { Check, EyeOff, Loader2, MapPin, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { resumeApi, type SkillPlacement, type SkillPlacementEntry } from "@/lib/api";
 import type { SuggestionAt } from "@/lib/suggestionApply";
 import { cn } from "@/lib/utils";
@@ -19,8 +19,10 @@ export type SkillPlacementApi = {
   onUndo?: () => void;
   /** This resume: placements already worked out are kept (also across reloads) instead of asked again. */
   cacheKey?: string;
-  /** "Not relevant": set this skill aside on the resume, so no check lists it again. */
+  /** Keep the skill in Skills, but stop flagging it as unproven. */
   ignoreSkill?: (skill: string) => Promise<void>;
+  /** Delete the skill from the Skills section (and clear the finding). */
+  removeSkill?: (skill: string) => Promise<void>;
 };
 
 /** Placements already worked out, per resume and skill (memory + this browser). */
@@ -73,6 +75,7 @@ export function SkillPlacementBox({ skills, api }: { skills: string[]; api: Skil
   });
   const [done, setDone] = useState<Record<string, boolean>>({});
   const [ignored, setIgnored] = useState<Record<string, "saving" | "done">>({});
+  const [removing, setRemoving] = useState<Record<string, boolean>>({});
   const asking = useRef(false);
 
   /** Ask the AI only for skills it hasn't placed yet (or all of them on Refresh). */
@@ -106,7 +109,7 @@ export function SkillPlacementBox({ skills, api }: { skills: string[]; api: Skil
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown.join("|")]);
 
-  const notRelevant = async (skill: string) => {
+  const keepListed = async (skill: string) => {
     if (!api.ignoreSkill) return;
     setIgnored((m) => ({ ...m, [skill]: "saving" }));
     try {
@@ -114,6 +117,23 @@ export function SkillPlacementBox({ skills, api }: { skills: string[]; api: Skil
       setIgnored((m) => ({ ...m, [skill]: "done" }));
     } catch {
       setIgnored((m) => {
+        const next = { ...m };
+        delete next[skill];
+        return next;
+      });
+    }
+  };
+
+  const removeFromSkills = async (skill: string) => {
+    if (!api.removeSkill) return;
+    setRemoving((m) => ({ ...m, [skill]: true }));
+    try {
+      await api.removeSkill(skill);
+      setIgnored((m) => ({ ...m, [skill]: "done" }));
+    } catch {
+      /* leave visible so they can retry */
+    } finally {
+      setRemoving((m) => {
         const next = { ...m };
         delete next[skill];
         return next;
@@ -165,7 +185,7 @@ export function SkillPlacementBox({ skills, api }: { skills: string[]; api: Skil
             ) : p.why ? (
               <p className="mt-1 text-[11px] text-muted-foreground">{p.why}</p>
             ) : null}
-            <div className="mt-2 flex items-center gap-2">
+            <div className="mt-2 flex flex-wrap items-center gap-2">
               {isDone ? (
                 <>
                   <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
@@ -197,16 +217,28 @@ export function SkillPlacementBox({ skills, api }: { skills: string[]; api: Skil
                   {place.mode === "rewrite" ? "Update this line" : "Add here if true"}
                 </button>
               )}
+              {!isDone && api.removeSkill ? (
+                <button
+                  type="button"
+                  disabled={!!removing[p.skill] || !!ignored[p.skill]}
+                  title={`Delete ${p.skill} from your Skills section`}
+                  onClick={() => void removeFromSkills(p.skill)}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40 disabled:opacity-50"
+                >
+                  {removing[p.skill] ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
+                  Remove from Skills
+                </button>
+              ) : null}
               {!isDone && api.ignoreSkill ? (
                 <button
                   type="button"
-                  disabled={!!ignored[p.skill]}
-                  title={`Don't suggest ${p.skill} again for this resume`}
-                  onClick={() => void notRelevant(p.skill)}
+                  disabled={!!ignored[p.skill] || !!removing[p.skill]}
+                  title={`Keep ${p.skill} in Skills, but stop flagging it as unproven`}
+                  onClick={() => void keepListed(p.skill)}
                   className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                 >
                   {ignored[p.skill] === "saving" ? <Loader2 className="h-3 w-3 animate-spin" /> : <EyeOff className="h-3 w-3" />}
-                  Not relevant
+                  Keep listed, stop nagging
                 </button>
               ) : null}
             </div>
@@ -214,16 +246,41 @@ export function SkillPlacementBox({ skills, api }: { skills: string[]; api: Skil
         );
       })}
 
-      {noPlace.length ? (
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          <span className="font-semibold text-foreground">No clear place yet for {noPlace.map((p) => p.skill).join(", ")}.</span> If you used{" "}
-          {noPlace.length > 1 ? "them" : "it"} in a job, add a line there saying what you did with {noPlace.length > 1 ? "each" : "it"} — or ask the AI Coach on
-          that job&apos;s bullet.
-        </p>
-      ) : null}
+      {noPlace.map((p) => (
+        <div key={`no-place-${p.skill}`} className="rounded-lg border border-border bg-background p-2.5 text-xs">
+          <p className="font-semibold text-foreground">{p.skill}</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            No clear place in your jobs yet. Add a line where you used it, remove it from Skills, or keep it listed without proof.
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {api.removeSkill ? (
+              <button
+                type="button"
+                disabled={!!removing[p.skill] || !!ignored[p.skill]}
+                onClick={() => void removeFromSkills(p.skill)}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/40 disabled:opacity-50"
+              >
+                {removing[p.skill] ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
+                Remove from Skills
+              </button>
+            ) : null}
+            {api.ignoreSkill ? (
+              <button
+                type="button"
+                disabled={!!ignored[p.skill] || !!removing[p.skill]}
+                onClick={() => void keepListed(p.skill)}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+              >
+                {ignored[p.skill] === "saving" ? <Loader2 className="h-3 w-3 animate-spin" /> : <EyeOff className="h-3 w-3" />}
+                Keep listed, stop nagging
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ))}
       {setAside.length ? (
         <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
-          <EyeOff className="h-3 w-3" /> Won&apos;t suggest again: {setAside.join(", ")}.
+          <EyeOff className="h-3 w-3" /> Cleared for this resume: {setAside.join(", ")}.
         </p>
       ) : null}
       {state.placements.length && !state.loading ? (

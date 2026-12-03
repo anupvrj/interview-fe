@@ -24,17 +24,15 @@ function ScoreBar({ score }: { score: number }) {
   );
 }
 
-/** What the job checklist reads from the last ATS report, in the order a recruiter would. */
-const CHECKLIST: Array<{ id: ATSCheckId; label: string }> = [
+/** Fit-only checklist — spelling/repetition/contact stay on ATS score. */
+const FIT_CHECKLIST: Array<{ id: ATSCheckId; label: string }> = [
   { id: "titleMatch", label: "Job title" },
   { id: "mustHaveSkillsMatch", label: "Must-have skills" },
   { id: "experienceMatch", label: "Years of experience" },
   { id: "educationMatch", label: "Education" },
   { id: "responsibilitiesMatch", label: "Responsibilities" },
-  { id: "quantifyingImpact", label: "Results with numbers" },
-  { id: "spellingGrammar", label: "Spelling" },
-  { id: "repetition", label: "Repeated words" },
-  { id: "contactInformation", label: "Contact details" },
+  { id: "preferredSkillsMatch", label: "Nice-to-have skills" },
+  { id: "certificationMatch", label: "Certifications" },
 ];
 
 const PRAISE = new Set(["positive", "credibility_positive", "skill_present"]);
@@ -272,7 +270,7 @@ export function TailorPanel({
         <section className="space-y-1.5">
           <h4 className="text-sm font-semibold text-foreground">Job checklist</h4>
           <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border text-xs">
-            {CHECKLIST.map(({ id, label }) => {
+            {FIT_CHECKLIST.map(({ id, label }) => {
               const check = findCheck(report, id);
               if (!check || check.status === "skipped") return null;
               const findings = check.issues.filter((i) => !PRAISE.has(i.kind ?? ""));

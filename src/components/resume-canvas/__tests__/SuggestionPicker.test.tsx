@@ -17,7 +17,8 @@ function type(value: string) {
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-const optionButtons = () => [...document.querySelectorAll("button")].filter((b) => /Use & edit/.test(b.textContent ?? ""));
+const optionButtons = () =>
+  [...document.querySelectorAll("button")].filter((b) => /Use & edit|Edit with your details/.test(b.textContent ?? ""));
 
 describe("SuggestionPicker", () => {
   it("picking an option shows only that one, editable; the edited text goes in and the card turns green", async () => {
@@ -35,6 +36,16 @@ describe("SuggestionPicker", () => {
     expect(onApply).toHaveBeenCalledWith("Led a 7-person team that shipped weekly releases.");
     expect(text()).toContain("In your resume");
     expect(box()).toBeNull(); // the chosen text isn't repeated
+  });
+
+  it("vague findings tell the user to add real details, not just paste a rewrite", async () => {
+    render(<SuggestionPicker options={[A]} onApply={() => true} needsDetails />);
+    expect(text()).toMatch(/Vague as written/i);
+    expect(optionButtons()[0].textContent).toMatch(/Edit with your details/);
+    click(button(A));
+    await flush();
+    expect(text()).toMatch(/too vague/i);
+    expect(button(/Put in after editing/)).toBeTruthy();
   });
 
   it("Back returns to all the options, keeping the edit", async () => {
