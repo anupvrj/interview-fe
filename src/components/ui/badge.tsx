@@ -27,11 +27,11 @@ const Badge = React.forwardRef<HTMLDivElement, BadgeProps>(
           variant === "outline" &&
             "border border-border bg-card text-foreground",
           variant === "success" &&
-            "border-transparent bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
+            "border-transparent bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300",
           variant === "warning" &&
             "border-transparent bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
           variant === "info" &&
-            "border-transparent bg-primary-muted text-primary dark:bg-primary-muted dark:text-primary",
+            "border-transparent bg-primary-muted text-primary dark:bg-primary-muted dark:text-[hsl(211_100%_70%)]",
           variant === "neutral" &&
             "border-transparent bg-muted text-muted-foreground",
           variant === "danger" &&

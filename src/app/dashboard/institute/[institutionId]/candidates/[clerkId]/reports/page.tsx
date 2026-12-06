@@ -23,7 +23,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -36,6 +35,8 @@ import {
   FileText,
 } from "lucide-react";
 import { userApi, adminApi } from "@/lib/api";
+import { studentProfileApi } from "@/lib/b2b/api";
+import { AdminResumePreviewDialog } from "@/components/super-admin/AdminResumePreviewDialog";
 import { canViewInstitutePage } from "@/lib/institute-access";
 import { toast } from "sonner";
 import { formatDate, getScoreColor } from "@/lib/utils";
@@ -49,6 +50,7 @@ export default function InstitutionCandidateReportsPage() {
   const institutionId = params.institutionId as string;
   const nameQ = searchParams.get("name") || "";
   const emailQ = searchParams.get("email") || "";
+  const resumeQ = searchParams.get("resume") || "";
 
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -71,6 +73,13 @@ export default function InstitutionCandidateReportsPage() {
     }
   }, [profile, clerkId, institutionId, router]);
 
+  // Opened from the student profile's "Open" on a resume: show that resume's preview.
+  useEffect(() => {
+    if (profile && canViewInstitutePage(profile, institutionId, "candidates") && resumeQ) {
+      openResumePreview(resumeQ);
+    }
+  }, [profile, institutionId, resumeQ]);
+
   const loadProfile = async () => {
     if (!user) return;
     try {
@@ -88,12 +97,10 @@ export default function InstitutionCandidateReportsPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [inv, res] = await Promise.all([
-        adminApi.getUserInterviews(clerkId),
-        adminApi.getUserResumes(clerkId),
-      ]);
-      setInterviews(inv);
-      setResumes(res);
+      // Older admin lists: placement heads only. Coordinators still get the resume preview below.
+      const [inv, res] = await Promise.allSettled([adminApi.getUserInterviews(clerkId), adminApi.getUserResumes(clerkId)]);
+      if (inv.status === "fulfilled") setInterviews(inv.value);
+      if (res.status === "fulfilled") setResumes(res.value);
     } catch (e) {
       console.error(e);
     } finally {
@@ -105,10 +112,10 @@ export default function InstitutionCandidateReportsPage() {
     setResumePreviewLoading(true);
     setResumePreview(null);
     try {
-      const data = await adminApi.getResumeForAdmin(resumeId);
+      const data = await studentProfileApi.resume(institutionId, clerkId, resumeId);
       setResumePreview(data);
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Failed to load resume");
+      toast.error(err?.response?.data?.message || err?.message || "Failed to load resume");
     } finally {
       setResumePreviewLoading(false);
     }
@@ -160,6 +167,9 @@ export default function InstitutionCandidateReportsPage() {
             <ArrowLeft className="h-4 w-4" />
             Candidates
           </Link>
+        </Button>
+        <Button variant="outline" size="sm" asChild>
+          <Link href={`/dashboard/institute/${institutionId}/candidates/${encodeURIComponent(clerkId)}`}>Back to profile</Link>
         </Button>
       </div>
 
@@ -415,83 +425,17 @@ export default function InstitutionCandidateReportsPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog
+      <AdminResumePreviewDialog
         open={!!resumePreview || resumePreviewLoading}
+        loading={resumePreviewLoading}
+        resume={resumePreview}
         onOpenChange={(o) => {
           if (!o) {
             setResumePreview(null);
             setResumePreviewLoading(false);
           }
         }}
-      >
-        <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{resumePreview?.title ?? "Resume"}</DialogTitle>
-            <DialogDescription>
-              Read-only preview · Template {resumePreview?.templateId ?? ""}
-            </DialogDescription>
-          </DialogHeader>
-          {resumePreviewLoading && (
-            <div className="flex justify-center py-8">
-              <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            </div>
-          )}
-          {resumePreview && !resumePreviewLoading && (
-            <div className="space-y-4 text-sm">
-              <div className="rounded-lg border bg-muted/20 p-3">
-                <p className="font-semibold text-foreground">
-                  {resumePreview.content?.personalInfo?.fullName ?? "—"}
-                </p>
-                <p className="text-muted-foreground">
-                  {resumePreview.content?.personalInfo?.email ?? ""}{" "}
-                  {resumePreview.content?.personalInfo?.phone
-                    ? ` · ${resumePreview.content.personalInfo.phone}`
-                    : ""}
-                </p>
-              </div>
-              {resumePreview.profileSummary && (
-                <div>
-                  <h5 className="mb-1 font-medium text-foreground">Summary</h5>
-                  <p className="whitespace-pre-wrap text-foreground">
-                    {typeof resumePreview.profileSummary === "string"
-                      ? resumePreview.profileSummary.replace(/<[^>]+>/g, " ")
-                      : ""}
-                  </p>
-                </div>
-              )}
-              {Array.isArray(resumePreview.content?.experience) &&
-                resumePreview.content.experience.length > 0 && (
-                  <div>
-                    <h5 className="mb-1 font-medium text-foreground">Experience</h5>
-                    <ul className="list-inside list-disc space-y-1 text-foreground">
-                      {resumePreview.content.experience.slice(0, 8).map((ex: any) => (
-                        <li key={ex.id}>
-                          {ex.position} at {ex.company}{" "}
-                          {ex.startDate
-                            ? `(${ex.startDate}${ex.endDate ? ` – ${ex.endDate}` : ""})`
-                            : ""}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              {Array.isArray(resumePreview.content?.education) &&
-                resumePreview.content.education.length > 0 && (
-                  <div>
-                    <h5 className="mb-1 font-medium text-foreground">Education</h5>
-                    <ul className="list-inside list-disc text-foreground">
-                      {resumePreview.content.education.slice(0, 5).map((ed: any) => (
-                        <li key={ed.id}>
-                          {ed.degree} — {ed.institution}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      />
     </div>
   );
 }

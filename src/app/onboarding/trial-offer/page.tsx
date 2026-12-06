@@ -7,8 +7,9 @@ import { Loader2 } from "lucide-react";
 import { InterviewTrixLogo } from "@/components/InterviewTrixLogo";
 import { TrialOfferStep } from "@/components/onboarding/TrialOfferStep";
 import { entitlementApi } from "@/lib/api";
+import { InstituteManagedGate } from "@/components/b2b/workspace/ManagedByInstitute";
 
-export default function TrialOfferPage() {
+function TrialOfferContent() {
   const { user, isLoaded } = useUser();
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -36,7 +37,7 @@ export default function TrialOfferPage() {
   if (!isLoaded || loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
-        <Loader2 className="h-8 w-8 animate-spin text-[#7367F0]" />
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     );
   }
@@ -55,5 +56,14 @@ export default function TrialOfferPage() {
       </div>
       <TrialOfferStep hasPurchasedTrial={hasPurchasedTrial} />
     </div>
+  );
+}
+
+/** Institute workspace: no trial offer; the institute manages the plan. */
+export default function TrialOfferPage() {
+  return (
+    <InstituteManagedGate className="min-h-screen bg-background">
+      <TrialOfferContent />
+    </InstituteManagedGate>
   );
 }

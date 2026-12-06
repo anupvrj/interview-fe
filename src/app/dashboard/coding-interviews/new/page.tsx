@@ -57,6 +57,10 @@ import {
 import { UpgradeUpsellDialog } from "@/components/upsell/UpgradeUpsellDialog";
 import { TrialUpsellDialog } from "@/components/upsell/TrialUpsellDialog";
 import { useUpsellState } from "@/components/upsell/useUpsellState";
+import { ManagedByInstituteNote } from "@/components/b2b/workspace/ManagedByInstitute";
+import { PracticeReadyBadge } from "@/components/b2b/workspace/PracticeReadyBadge";
+import { PracticeLimitNotice } from "@/components/b2b/student/PracticeLimitNotice";
+import { usePracticeGuard } from "@/components/b2b/student/usePracticeGuard";
 
 const disciplineOptionsByDepartment: Record<
   string,
@@ -224,6 +228,11 @@ export default function NewCodingInterviewPage() {
   const [upgradeUpsellOpen, setUpgradeUpsellOpen] = useState(false);
   const [trialUpsellOpen, setTrialUpsellOpen] = useState(false);
   const { showTrialUpsell, data: entitlements } = useUpsellState();
+  // Institute workspace: no credit balance, plan names or upgrade buttons (the institute pays).
+  const inWorkspace = Boolean(entitlements?.workspace);
+  // Institute workspace: the self-practice allowance for coding rounds (null when it can start).
+  const practiceGuard = usePracticeGuard("coding_practice");
+  const practiceNotice = practiceGuard.notice;
 
   const filledForm = useMemo(
     () =>
@@ -389,6 +398,8 @@ export default function NewCodingInterviewPage() {
       return;
     }
 
+    if (practiceNotice) return;
+
     const limitResult = await paymentApi.checkInterviewLimit("codingRound");
     if (!limitResult.allowed) {
       setLimitCheck(limitResult);
@@ -430,12 +441,13 @@ export default function NewCodingInterviewPage() {
           return jd.length >= MIN_JOB_DESCRIPTION_CHARS ? jd : undefined;
         })(),
       });
-      await invalidate(["codingInterviews", "entitlements", "interviewSetup"]);
+      await Promise.all([invalidate(["codingInterviews", "entitlements", "interviewSetup"]), practiceGuard.refreshAllowance()]);
       router.push(
         `/dashboard/coding-interviews/${res.data.interviewId}?autostart=1`,
       );
     } catch (err: unknown) {
       console.error("Error creating coding session:", err);
+      if (practiceGuard.handleRefusal(err)) return;
       const data = (err as { response?: { data?: { code?: string; message?: string } } })
         ?.response?.data;
       if (data?.code === "BIOMETRIC_REQUIRED") {
@@ -479,6 +491,7 @@ export default function NewCodingInterviewPage() {
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px] xl:items-stretch">
       <div className={cn(resumeBuilderCard, "flex flex-col")}>
         <form onSubmit={handleSubmit} className="flex flex-1 flex-col p-5 sm:p-7">
+          {practiceNotice ? <PracticeLimitNotice className="mb-5" notice={practiceNotice} timeZone={practiceGuard.timeZone} /> : null}
           {currentStep === 1 ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start min-[1400px]:grid-cols-3">
               <FormField label="Role you're preparing for" htmlFor="role">
@@ -726,7 +739,7 @@ export default function NewCodingInterviewPage() {
             <Button
               type="submit"
               className={cn(resumeBuilderPrimaryButton, "w-full sm:ml-auto sm:w-auto")}
-              disabled={loading || (limitCheck && !limitCheck.allowed)}
+              disabled={loading || (limitCheck && !limitCheck.allowed) || Boolean(practiceNotice)}
             >
               {loading ? (
                 <>
@@ -763,7 +776,7 @@ export default function NewCodingInterviewPage() {
         </dl>
         <div aria-hidden className="min-h-3 flex-1" />
         <p className="rounded-xl bg-muted/50 px-3.5 py-3 text-[12.5px] leading-relaxed text-muted-foreground">
-          Sessions use <b className="font-semibold text-foreground">5 credits/min</b>, same rules as AI interviews. The discussion needs a microphone.
+          {inWorkspace ? null : <>Sessions use <b className="font-semibold text-foreground">5 credits/min</b>, same rules as AI interviews. </>}The discussion needs a microphone.
         </p>
       </aside>
     </div>
@@ -800,13 +813,10 @@ export default function NewCodingInterviewPage() {
             {checkingLimit || !profileReady ? (
               <span className="inline-flex w-fit items-center gap-2 rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-[13px] text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                {checkingLimit ? "Checking your credits…" : "Loading your profile…"}
+                {checkingLimit ? (inWorkspace ? "Checking your access…" : "Checking your credits…") : "Loading your profile…"}
               </span>
             ) : creditsReady ? (
-              <span className="inline-flex w-fit items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.07] px-3.5 py-2.5 text-[13px] text-foreground">
-                <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500 opacity-60" /><span className="relative inline-flex size-2 rounded-full bg-emerald-500" /></span>
-                Ready · <b className="font-[family-name:var(--font-geist-mono)] font-medium">{(limitCheck.creditsAvailable || 0).toLocaleString()}</b> credits
-              </span>
+              <PracticeReadyBadge creditsAvailable={limitCheck.creditsAvailable} />
             ) : null}
           </div>
         </div>
@@ -849,19 +859,26 @@ export default function NewCodingInterviewPage() {
               <div className="min-w-0 flex-1 space-y-4">
                 <div>
                   <h3 className="text-[20px] font-bold tracking-tight text-foreground">
-                    {limitCheck.isExpired
+                    {inWorkspace
+                      ? "You can't start a coding round right now"
+                      : limitCheck.isExpired
                       ? "Subscription expired"
                       : limitCheck.gate === "upgrade_required"
                         ? "Upgrade required"
                         : "Not enough credits"}
                   </h3>
+                  {inWorkspace ? (
+                    <ManagedByInstituteNote className="mt-1 text-[14px]" />
+                  ) : (
                   <p className="mt-1 text-[14px] text-muted-foreground">
                     {limitCheck.reason ||
                       "Coding rounds require Tech Basic or sufficient credits."}
                   </p>
+                  )}
                 </div>
 
-                {limitCheck.creditsAvailable !== undefined &&
+                {!inWorkspace &&
+                limitCheck.creditsAvailable !== undefined &&
                 limitCheck.minimumRequired !== undefined ? (
                   <div className="grid w-fit grid-cols-2 divide-x divide-border rounded-xl border border-border">
                     <div className="px-4 py-2.5">
@@ -876,7 +893,7 @@ export default function NewCodingInterviewPage() {
                 ) : null}
 
                 <div className="flex flex-wrap gap-2">
-                  {limitCheck.gate === "upgrade_required" ||
+                  {inWorkspace ? null : limitCheck.gate === "upgrade_required" ||
                   limitCheck.creditsAvailable === undefined ? (
                     <Button onClick={() => setUpgradeUpsellOpen(true)} className={resumeBuilderPrimaryButton}>
                       Upgrade to Tech Basic

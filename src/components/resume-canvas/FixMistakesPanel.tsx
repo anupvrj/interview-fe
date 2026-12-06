@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, CheckCircle2, ChevronDown, Copy, EyeOff, Info, Loader2, Lock, MapPin, RefreshCw, Sparkles } from "lucide-react";
 import { resumeApi } from "@/lib/api";
+import { resumeRefusalFrom } from "@/components/b2b/student/ResumePolicyGuard";
 import type { ATSCheckId, ATSCheckResult, ATSIssue, ATSReportV3 } from "@/types/atsReport";
 import { countSetAsideIssues } from "@/types/atsReport";
 import { SetAsideLink } from "@/components/ats-checker/SetAsideLink";
@@ -593,7 +594,10 @@ function IssueCard({
   skillPlacement,
   roleOf,
   onAddRoleLine,
+  aiOff = false,
 }: {
+  /** No AI rewrites here (institute plan without the AI writer). */
+  aiOff?: boolean;
   roleOf?: (quote: string) => RoleRef | null;
   onAddRoleLine?: (role: RoleRef, text: string) => boolean;
   /** Orphan skills: find where each belongs and add it there (not a replacement). */
@@ -640,7 +644,7 @@ function IssueCard({
   // A finding about a role as a whole (it quotes the role's heading): add a line there instead.
   const role = excerpt && roleOf && onAddRoleLine && !isWord && !isBlank ? roleOf(excerpt) : null;
   const canAskAi =
-    !role && !!excerpt && !isWord && !isBlank && !STRUCTURE_CHECKS.has(check.id) && excerpt.split(/\s+/).length >= 4 && !/^(sample|your)\b/i.test(excerpt);
+    !aiOff && !role && !!excerpt && !isWord && !isBlank && !STRUCTURE_CHECKS.has(check.id) && excerpt.split(/\s+/).length >= 4 && !/^(sample|your)\b/i.test(excerpt);
   const howToFix = issue.fixBody || issue.suggestion;
   /** Generic / vague lines: coach suggestions are starters — user must add real details. */
   const needsDetails =
@@ -683,8 +687,8 @@ function IssueCard({
         const goal = [issue.title, issue.description, howToFix].filter(Boolean).join(" — ");
         const options = await resumeApi.aiRewrite({ text: role.lines.join("\n") || role.title, kind: "newBullet", role: role.title, company: role.company, targetRole, goal });
         setAi({ loading: false, options, error: options.length ? undefined : "Couldn't write a new line from what this role already says. Add one yourself on the page." });
-      } catch {
-        setAi({ loading: false, options: [], error: "Couldn't reach AI. Try again." });
+      } catch (e) {
+        setAi({ loading: false, options: [], error: resumeRefusalFrom(e)?.message ?? "Couldn't reach AI. Try again." });
       }
       return;
     }
@@ -698,8 +702,8 @@ function IssueCard({
       const focus = line !== excerpt ? ` — the problem is in: “${excerpt}”` : "";
       const options = await resumeApi.aiRewrite({ text: line, kind: "bullet", targetRole, goal: `${goal}${focus}`, minWords: floor });
       setAi({ loading: false, options, error: options.length ? undefined : "No better wording found." });
-    } catch {
-      setAi({ loading: false, options: [], error: "Couldn't reach AI. Try again." });
+    } catch (e) {
+      setAi({ loading: false, options: [], error: resumeRefusalFrom(e)?.message ?? "Couldn't reach AI. Try again." });
     }
   };
 
@@ -925,6 +929,7 @@ export function FixMistakesPanel({
   fixAllLocked = false,
   skillPlacement,
   onTailor,
+  aiOff = false,
   onCheckAtsParse,
   targetRole,
   liveText,
@@ -980,7 +985,13 @@ export function FixMistakesPanel({
   onApply: (item: FixItem, improved: string) => boolean;
   onIgnore: (item: FixItem) => void;
   onRecheck: () => void;
-  onTailor: () => void;
+  /** Absent: no "Match a job" button. */
+  onTailor?: () => void;
+  /**
+   * Institute plan without the AI writer: no AI rewrites on the cards (the page also leaves out
+   * Fix all, Match a job, new role lines and skill placement).
+   */
+  aiOff?: boolean;
   /** How ATS read the resume (builds the real PDF; run on demand). */
   onCheckAtsParse?: () => Promise<AtsParseResult>;
   /** "Fix all with AI": rewrite to fix every AI-fixable finding, then review each change. */
@@ -1137,13 +1148,15 @@ export function FixMistakesPanel({
             <ScoreBreakdown report={report} />
           </div>
         ) : null}
-        <p className="mt-3 text-[11px] text-muted-foreground">
-          How clean the resume reads. For fit to a posting, use{" "}
-          <button type="button" onClick={onTailor} className="font-semibold text-primary hover:underline">
-            Job match
-          </button>
-          .
-        </p>
+        {onTailor ? (
+          <p className="mt-3 text-[11px] text-muted-foreground">
+            How clean the resume reads. For fit to a posting, use{" "}
+            <button type="button" onClick={onTailor} className="font-semibold text-primary hover:underline">
+              Job match
+            </button>
+            .
+          </p>
+        ) : null}
       </div>
       {top}
       {onFixAll && report && report.issueCount > 0 ? (
@@ -1214,6 +1227,7 @@ export function FixMistakesPanel({
                       skillPlacement={placementFor(item)}
                       roleOf={roleOf}
                       onAddRoleLine={onAddRoleLine}
+                      aiOff={aiOff}
                     />
                   ))}
                 </div>
@@ -1274,6 +1288,7 @@ export function FixMistakesPanel({
                           skillPlacement={placementFor(item)}
                           roleOf={roleOf}
                           onAddRoleLine={onAddRoleLine}
+                          aiOff={aiOff}
                         />
                       )}
                       onAddSkill={onAddSkill}

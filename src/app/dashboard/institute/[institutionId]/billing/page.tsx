@@ -1,272 +1,161 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Coins, CreditCard, ExternalLink, Receipt, ShieldCheck, Users } from "lucide-react";
-import { userApi, adminApi } from "@/lib/api";
+import { AlertTriangle, CalendarDays, Check, Mail, ReceiptText, Users } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { B2BPage, ErrorState, PageHero, SectionCard, SkeletonRows } from "@/components/b2b";
+import { instituteApi, membersApi, type InstitutePolicyDto, type SeatsDto } from "@/lib/b2b/api";
 import { cn } from "@/lib/utils";
-import {
-  InstituteLoader,
-  InstitutePageHeader,
-  InstituteStatCard,
-  InstituteTableShell,
-  institutePanelClass,
-} from "@/components/institute/InstituteChrome";
 
-const PLAN_LABELS: Record<string, string> = {
-  free: "Free",
-  tech_basic: "Tech Basic",
-  tech_pro: "Tech Pro",
-  enterprise: "Enterprise",
-  general_pass: "General Pass",
-};
+const fmtDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : null);
+const n = (v: number) => v.toLocaleString("en-IN");
 
-const PAYMENT_TYPE_LABEL: Record<string, string> = {
-  credit_purchase: "Credit purchase",
-  renewal: "Renewal",
-  subscription: "Subscription",
-};
+/**
+ * Plan & seats: just what an institute needs — seats (total, used, available), the contract period
+ * and what it includes. Payment is arranged offline with InterviewTrix, so there's no checkout here.
+ */
+export default function InstitutePlanUsagePage() {
+  const { institutionId } = useParams() as { institutionId: string };
+  const [policy, setPolicy] = useState<InstitutePolicyDto | null>(null);
+  const [seats, setSeats] = useState<SeatsDto | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-export default function InstituteBillingPage() {
-  const params = useParams();
-  const institutionId = params.institutionId as string;
-  const [profile, setProfile] = useState<any>(null);
-  const [dashboard, setDashboard] = useState<any>(null);
-  const [payments, setPayments] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const [p, s] = await Promise.all([instituteApi.policy(institutionId), membersApi.seats(institutionId).catch(() => null)]);
+      setPolicy(p);
+      setSeats(s);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [institutionId]);
   useEffect(() => {
-    userApi.getMyProfile().then(setProfile).catch(() => {});
-  }, []);
+    void load();
+  }, [load]);
 
-  useEffect(() => {
-    if (!profile) return;
-    setLoading(true);
-    Promise.all([
-      adminApi.getInstitutionDashboard(institutionId),
-      adminApi.getInstitutionPayments(institutionId),
-    ])
-      .then(([d, p]) => {
-        setDashboard(d);
-        const rows = Array.isArray(p) ? p : p?.data ?? [];
-        setPayments(rows);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [profile, institutionId]);
+  const hero = <PageHero eyebrow="Manage" title="Plan" accent="& seats" description="Your seats and what your plan includes. Payment is arranged directly with InterviewTrix." />;
+  if (error) return <B2BPage>{hero}<SectionCard><ErrorState message={error} onRetry={() => void load()} /></SectionCard></B2BPage>;
+  if (!policy) return <B2BPage>{hero}<SkeletonRows rows={4} /></B2BPage>;
 
-  if (!profile || loading) {
-    return <InstituteLoader />;
-  }
+  const { contract, institution, effective } = policy;
+  const total = seats?.seats ?? contract.seats;
+  const used = seats ? seats.used : policy.usage.students;
+  const held = seats?.reserved ?? policy.usage.invitedStudents;
+  const available = Math.max(0, total - used - held);
+  const pctUsed = total > 0 ? Math.min(100, ((used + held) / total) * 100) : 0;
+  const low = total > 0 && available / total <= 0.1;
+  const starts = fmtDate(contract.startsAt);
+  const ends = fmtDate(contract.endsAt);
+  const daysLeft = contract.endsAt ? Math.max(0, Math.ceil((new Date(contract.endsAt).getTime() - Date.now()) / 86_400_000)) : null;
+  const mail = `mailto:support@interviewtrix.com?subject=${encodeURIComponent(`Plan / seats — ${institution.name}`)}`;
 
-  const planCounts = dashboard?.planCounts || {};
-  const planSeats = dashboard?.planSeats || [];
-  const seatRows = (planSeats as Array<{ purchased: number; used: number }>).filter(
-    (s) => s.purchased > 0 || s.used > 0,
-  );
-  const seatsPurchased = seatRows.reduce((n, s) => n + s.purchased, 0);
-  const seatsUsed = seatRows.reduce((n, s) => n + s.used, 0);
-  const creditsPool = dashboard?.creditsPool ?? 0;
-  const userCount = dashboard?.userCount ?? 0;
-  const maxUsers = dashboard?.institution?.maxUsers as number | null | undefined;
+  const included = [
+    ...effective.catalogue.filter((t) => contract.interviewTypes[t.key]?.enabled).map((t) => t.label),
+    ...(contract.resume.mode !== "off" ? [contract.resume.mode === "unlimited" ? "Resume builder" : `Resume builder (${contract.resume.limit} per student)`] : []),
+    ...(contract.selfPracticeAllowed ? ["Self-practice"] : []),
+  ];
 
   return (
-    <div className="space-y-8">
-      <InstitutePageHeader
-        hideBack
-        title="Plans & payments"
-        description="Purchased seat packs, member plan mix, credits across candidates, and institute payment history."
-      />
+    <B2BPage>
+      {hero}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <InstituteStatCard
-          icon={ShieldCheck}
-          label="Plan seats used"
-          value={seatsPurchased > 0 ? `${seatsUsed} / ${seatsPurchased}` : "—"}
-          footer={
-            seatsPurchased > 0
-              ? `${Math.round((seatsUsed / seatsPurchased) * 100)}% utilization · ${seatsPurchased - seatsUsed} open`
-              : "No purchased seat packs"
-          }
-        />
-        <InstituteStatCard
-          icon={Users}
-          label="Members enrolled"
-          value={String(userCount)}
-          footer={maxUsers != null ? `Institution cap ${maxUsers}` : "No member cap set"}
-        />
-        <InstituteStatCard
-          icon={Coins}
-          label="Credits pool"
-          value={creditsPool.toLocaleString()}
-          footer="Sum of available credits (all candidates)"
-        />
-        <InstituteStatCard
-          icon={CreditCard}
-          label="Active plan types"
-          value={String(Object.keys(planCounts).length)}
-          footer="Distribution by plan below"
-        />
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:gap-6">
+        {/* Seats */}
+        <SectionCard>
+          <div className="flex items-center gap-3">
+            <span className="grid size-11 place-items-center rounded-xl bg-primary/12 text-primary" aria-hidden><Users className="size-5" /></span>
+            <div>
+              <h2 className="text-[17px] font-bold tracking-tight text-foreground">Student seats</h2>
+              <p className="text-[13px] text-muted-foreground">One seat per student who has joined or been invited.</p>
+            </div>
+          </div>
+
+          <dl className="mt-6 grid grid-cols-3 gap-3">
+            {[
+              ["Total", n(total), "text-foreground"],
+              ["In use", n(used + held), "text-foreground"],
+              ["Available", n(available), low ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"],
+            ].map(([k, v, c]) => (
+              <div key={k} className="rounded-xl border border-border bg-background px-3.5 py-3">
+                <dt className="text-[12px] text-muted-foreground">{k}</dt>
+                <dd className={cn("mt-1 font-mono text-[26px] font-medium tabular-nums", c)}>{v}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <div className="mt-5">
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted" role="meter" aria-valuemin={0} aria-valuemax={total} aria-valuenow={used + held} aria-label={`${Math.round(pctUsed)}% of seats in use`}>
+              <div className={cn("h-full rounded-full", low ? "bg-amber-500" : "bg-primary")} style={{ width: `${pctUsed}%` }} />
+            </div>
+            <p className="mt-2 text-[12.5px] text-muted-foreground">
+              {n(used)} joined{held ? ` · ${n(held)} held by pending invites` : ""}
+            </p>
+          </div>
+
+          {low ? (
+            <p className="mt-4 flex items-start gap-2 rounded-xl bg-amber-500/12 px-3 py-2.5 text-[13px] text-foreground">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+              Only {n(available)} seat{available === 1 ? "" : "s"} left. New invites stop when seats run out — ask InterviewTrix for more before your next intake.
+            </p>
+          ) : null}
+        </SectionCard>
+
+        {/* Plan */}
+        <SectionCard>
+          <div className="flex items-start gap-3">
+            <span className="grid size-11 place-items-center rounded-xl bg-primary/12 text-primary" aria-hidden><CalendarDays className="size-5" /></span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[17px] font-bold tracking-tight text-foreground">Your plan</h2>
+              <p className="text-[13px] text-muted-foreground">{starts && ends ? `${starts} – ${ends}` : ends ? `Renews ${ends}` : "Annual contract"}</p>
+            </div>
+            <span className={cn("shrink-0 rounded-full px-2.5 py-1 text-[12px] font-medium", institution.mode === "live" ? "bg-emerald-500/14 text-emerald-700 dark:text-emerald-300" : "bg-amber-500/14 text-amber-700 dark:text-amber-300")}>
+              {institution.mode === "live" ? "Active" : "Setting up"}
+            </span>
+          </div>
+
+          {daysLeft != null ? (
+            <p className="mt-4 text-[13px] text-foreground">
+              <span className="font-mono text-[20px] font-medium tabular-nums">{daysLeft}</span> <span className="text-muted-foreground">days until renewal</span>
+            </p>
+          ) : null}
+
+          {included.length ? (
+            <div className="mt-4">
+              <p className="mb-2 text-[12px] font-medium uppercase tracking-wider text-muted-foreground">Included</p>
+              <ul className="flex flex-wrap gap-1.5">
+                {included.map((x) => (
+                  <li key={x} className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-[12.5px] text-foreground">
+                    <Check className="size-3 text-emerald-600 dark:text-emerald-400" aria-hidden /> {x}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <Link href={`/dashboard/institute/${institutionId}/configuration`} className="mt-4 inline-block text-[13px] font-medium text-primary hover:underline">
+            Set limits for your students →
+          </Link>
+        </SectionCard>
       </div>
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold text-foreground">Seat quotas by plan</h2>
-        <p className="text-sm text-muted-foreground">
-          Purchased seats are allocated by Interview Trix. You can enroll candidates only while seats
-          remain on each plan. Credits and features match consumer (B2C) plans.
-        </p>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {planSeats
-            .filter((row: { purchased: number }) => row.purchased > 0)
-            .map((row: { planId: string; purchased: number; used: number; remaining: number }) => (
-              <InstituteStatCard
-                key={row.planId}
-                icon={Receipt}
-                label={PLAN_LABELS[row.planId] || row.planId}
-                value={`${row.used} / ${row.purchased}`}
-                footer={`${row.remaining} remaining`}
-              />
-            ))}
-          {planSeats.filter((r: { purchased: number }) => r.purchased > 0).length === 0 && (
-            <Card className={cn(institutePanelClass, "sm:col-span-2")}>
-              <CardContent className="pt-6">
-                <p className="text-sm text-muted-foreground">
-                  No purchased seat packs yet. Contact your account manager or use member cap only.
-                </p>
-              </CardContent>
-            </Card>
-          )}
+      {/* Billing */}
+      <SectionCard>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground" aria-hidden><ReceiptText className="size-5" /></span>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[15px] font-semibold text-foreground">Payment is handled offline</h2>
+            <p className="text-[13px] text-muted-foreground">Invoices, renewals and extra seats are arranged directly with your InterviewTrix account manager. Nothing is charged here.</p>
+          </div>
+          <Button asChild variant="outline" className="h-11 rounded-xl">
+            <a href={mail}>
+              <Mail className="mr-2 size-4" aria-hidden /> Contact InterviewTrix
+            </a>
+          </Button>
         </div>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold text-foreground">Candidate plan mix</h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {Object.entries(planCounts).map(([plan, count]) => (
-            <InstituteStatCard
-              key={plan}
-              icon={CreditCard}
-              label={PLAN_LABELS[plan] || plan}
-              value={String(count)}
-              footer="active members"
-            />
-          ))}
-        </div>
-      </section>
-
-      <Card className={cn(institutePanelClass, "overflow-hidden shadow-xl")}>
-        <CardHeader className="border-b border-border/60 bg-gradient-to-r from-muted/40 to-card">
-          <CardTitle>Recent payments</CardTitle>
-          <CardDescription>
-            Charges to this institution’s billing account (plans and credit purchases from your
-            institution admin). Receipts and invoices for these transactions live here — not
-            individual candidate subscriptions.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="p-0 sm:p-0">
-          {payments.length === 0 ? (
-            <p className="px-6 py-10 text-center text-sm text-muted-foreground">
-              No institute payments recorded yet. When an institution admin completes checkout for a
-              plan or credits, it will appear here.
-            </p>
-          ) : (
-            <InstituteTableShell>
-              <Table>
-                <TableHeader>
-                  <TableRow className="border-b border-border/80 bg-muted/30 hover:bg-muted/30">
-                    <TableHead className="font-semibold text-foreground">Date</TableHead>
-                    <TableHead className="hidden font-semibold text-foreground sm:table-cell">
-                      Type
-                    </TableHead>
-                    <TableHead className="font-semibold text-foreground">Amount</TableHead>
-                    <TableHead className="font-semibold text-foreground">Status</TableHead>
-                    <TableHead className="font-semibold text-foreground">Paid by</TableHead>
-                    <TableHead className="text-right font-semibold text-foreground">Receipt</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {payments.map((row: any) => {
-                    const typeLabel =
-                      (row.paymentType && PAYMENT_TYPE_LABEL[row.paymentType]) ||
-                      row.paymentType ||
-                      "—";
-                    const payer =
-                      row.payerName && row.userEmail
-                        ? `${row.payerName} (${row.userEmail})`
-                        : row.payerName ||
-                          row.userEmail ||
-                          row.name ||
-                          row.clerkId ||
-                          row.userId ||
-                          "—";
-                    const razorpayPaymentId = row.razorpayPaymentId as string | undefined;
-                    const receiptUrl = razorpayPaymentId
-                      ? `https://dashboard.razorpay.com/app/payments/${encodeURIComponent(razorpayPaymentId)}`
-                      : null;
-                    return (
-                      <TableRow
-                        key={row._id || row.id}
-                        className="border-border hover:bg-muted/40"
-                      >
-                        <TableCell className="whitespace-nowrap text-foreground">
-                          {row.createdAt ? new Date(row.createdAt).toLocaleString() : "—"}
-                        </TableCell>
-                        <TableCell className="hidden text-sm text-foreground sm:table-cell">
-                          {typeLabel}
-                        </TableCell>
-                        <TableCell className="font-medium tabular-nums text-foreground">
-                          {row.amount != null && row.currency
-                            ? `${Number(row.amount).toLocaleString(undefined, {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })} ${String(row.currency).toUpperCase()}`
-                            : row.amount != null
-                              ? String(row.amount)
-                              : "—"}
-                        </TableCell>
-                        <TableCell className="capitalize text-foreground">{row.status || "—"}</TableCell>
-                        <TableCell className="max-w-[200px] truncate text-sm" title={String(payer)}>
-                          {payer}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          {receiptUrl && row.status === "paid" ? (
-                            <a
-                              href={receiptUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
-                            >
-                              Open
-                              <ExternalLink className="h-3.5 w-3.5" />
-                            </a>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </InstituteTableShell>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+      </SectionCard>
+    </B2BPage>
   );
 }

@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { resumeApi } from "@/lib/api";
+import { resumeRefusalFrom, useResumePolicyGuard } from "@/components/b2b/student/ResumePolicyGuard";
+import { ResumeFeatureOffNotice } from "@/components/b2b/student/ResumePolicyNotice";
 import { cn } from "@/lib/utils";
 
 const TONES = ["Warm and direct", "Formal", "Short and punchy"];
@@ -33,6 +35,7 @@ export function CoverLetterDialog({
   const [tone, setTone] = useState(TONES[0]);
   const [state, setState] = useState<{ loading: boolean; text?: string; dropped?: number; error?: string }>({ loading: false });
   const [copied, setCopied] = useState(false);
+  const { featureOff } = useResumePolicyGuard();
 
   const run = async () => {
     setState({ loading: true });
@@ -41,7 +44,7 @@ export function CoverLetterDialog({
       setState({ loading: false, text: r.text, dropped: r.dropped });
     } catch (e) {
       const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      setState({ loading: false, error: msg ?? "Couldn't write the cover letter right now. Try again." });
+      setState({ loading: false, error: resumeRefusalFrom(e)?.message ?? msg ?? "Couldn't write the cover letter right now. Try again." });
     }
   };
 
@@ -73,7 +76,9 @@ export function CoverLetterDialog({
           <DialogTitle>Cover letter</DialogTitle>
           <DialogDescription>Written from your resume — only your real experience and numbers. Add the job post for a letter aimed at that role.</DialogDescription>
         </DialogHeader>
-        {!state.text ? (
+        {featureOff.coverLetter ? (
+          <ResumeFeatureOffNotice feature="coverLetter" />
+        ) : !state.text ? (
           <div className="space-y-3">
             <div className="grid gap-2 sm:grid-cols-2">
               <input aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Role (optional)" className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground" />

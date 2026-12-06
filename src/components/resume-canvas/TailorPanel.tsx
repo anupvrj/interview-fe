@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, EyeOff, FileText, Loader2, RotateCcw, Sparkles, Target, X, XCircle } from "lucide-react";
 import { resumeApi, type Resume } from "@/lib/api";
+import { resumeRefusalFrom } from "@/components/b2b/student/ResumePolicyGuard";
 import type { ATSCheckId, ATSCheckResult, ATSReportV3 } from "@/types/atsReport";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -160,8 +161,8 @@ export function TailorPanel({
       const avoidTerms = rows.filter((r) => !r.found).flatMap((r) => r.keyword.split(/\s+or\s+|\s*\/\s*/i));
       const options = await resumeApi.aiRewrite({ text: summaryText, kind: "summary", targetRole, jobDescription, avoidTerms });
       setSummaryAi({ loading: false, options, error: options.length ? undefined : "No better wording found." });
-    } catch {
-      setSummaryAi((prev) => ({ ...prev, loading: false, error: "Couldn't reach AI. Try again." }));
+    } catch (e) {
+      setSummaryAi((prev) => ({ ...prev, loading: false, error: resumeRefusalFrom(e)?.message ?? "Couldn't reach AI. Try again." }));
     }
   };
 

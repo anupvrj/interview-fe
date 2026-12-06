@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { AlertTriangle, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { paymentApi, type Subscription } from "@/lib/api";
+import { useInstituteWorkspace } from "@/components/b2b/workspace/useInstituteWorkspace";
 
 export function SubscriptionExpiredBanner() {
   const pathname = usePathname();
@@ -30,6 +31,10 @@ export function SubscriptionExpiredBanner() {
     !!subscription?.expiredPlanId;
 
   const isTrialExpired = subscription?.expiredPlanId === "trial";
+  const { inWorkspace } = useInstituteWorkspace();
+
+  // Institute workspace: the institute's contract, not a personal plan, decides access.
+  if (inWorkspace) return null;
 
   // Plan page has its own full-screen renewal gate
   if (pathname === "/dashboard/plan") {

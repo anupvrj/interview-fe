@@ -13,7 +13,9 @@ import {
   type OnboardingPath,
 } from "@/components/onboarding/OnboardingPathChooser";
 import {
+  isInstituteStudent,
   leaveOnboarding,
+  leaveOnboardingToInstitute,
   resolveCompletedOnboardingPath,
 } from "@/lib/post-onboarding-redirect";
 import {
@@ -29,7 +31,7 @@ import { RESUME_BUILDER_FLOW_PATH, inResumeBuilderFlow } from "@/lib/resumeBuild
 function OnboardingFallback() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background">
-      <Loader2 className="h-8 w-8 animate-spin text-[#7367F0]" />
+      <Loader2 className="h-8 w-8 animate-spin text-primary" />
     </div>
   );
 }
@@ -49,6 +51,9 @@ function OnboardingPageContent() {
   const [onboardingPath, setOnboardingPath] = useState<OnboardingPath | null>(
     null,
   );
+  // Institute students are always candidates: skip the chooser and land back in the institute
+  // workspace when they finish (never the personal role picker / trial upsell).
+  const [instituteStudent, setInstituteStudent] = useState(false);
 
   useEffect(() => {
     if (hackathonLeavePath) {
@@ -87,6 +92,18 @@ function OnboardingPageContent() {
         didRedirect = true;
         leaveOnboarding(resolveCompletedOnboardingPath());
         return;
+      }
+
+      // Institute students skip the path chooser (always a candidate) and finish in the institute
+      // workspace. The full profile carries the membership the created-user response doesn't.
+      try {
+        const profile = await userApi.getMyProfile();
+        if (isInstituteStudent(profile)) {
+          setInstituteStudent(true);
+          setOnboardingPath("candidate");
+        }
+      } catch {
+        /* no profile / non-institute sign-up: keep the full flow */
       }
     } catch (error) {
       console.error("Error checking onboarding status:", error);
@@ -156,16 +173,20 @@ function OnboardingPageContent() {
       </div>
 
       <div className="relative z-10 mx-auto w-full max-w-3xl space-y-4">
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => setOnboardingPath(null)}
-          className="-ml-2 text-muted-foreground"
-        >
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          Choose a different path
-        </Button>
-        <CandidateOnboardingForm />
+        {instituteStudent ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => setOnboardingPath(null)}
+            className="-ml-2 text-muted-foreground"
+          >
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Choose a different path
+          </Button>
+        )}
+        <CandidateOnboardingForm
+          onComplete={instituteStudent ? leaveOnboardingToInstitute : undefined}
+        />
       </div>
     </div>
   );

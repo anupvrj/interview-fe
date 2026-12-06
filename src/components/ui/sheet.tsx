@@ -5,6 +5,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDashboardDarkClass } from "@/lib/dashboard-portal";
+import { useFocusReturn } from "@/lib/a11y/useFocusReturn";
 
 const Sheet = DialogPrimitive.Root;
 const SheetTrigger = DialogPrimitive.Trigger;
@@ -32,8 +33,9 @@ const SheetContent = React.forwardRef<
     overlayClassName?: string;
     hideClose?: boolean;
   }
->(({ className, overlayClassName, children, hideClose, ...props }, ref) => {
+>(({ className, overlayClassName, children, hideClose, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
   const dashboardDark = useDashboardDarkClass();
+  const focusReturn = useFocusReturn(onOpenAutoFocus, onCloseAutoFocus);
 
   return (
     <SheetPortal>
@@ -48,11 +50,12 @@ const SheetContent = React.forwardRef<
           className,
         )}
         {...props}
+        {...focusReturn}
       >
         {children}
         {hideClose ? null : (
           <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" aria-hidden />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>
         )}

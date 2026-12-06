@@ -1,7 +1,10 @@
+"use client";
+
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { InterviewTrixLogo } from "@/components/InterviewTrixLogo";
 import { cn } from "@/lib/utils";
+import { useDocumentTitle } from "@/lib/a11y/useDocumentTitle";
 
 export function AuthCardLayout({
   children,
@@ -9,15 +12,19 @@ export function AuthCardLayout({
   subtitle,
   footer,
   className,
+  documentTitle,
 }: {
   children: ReactNode;
   title?: string;
   subtitle?: string;
   footer?: ReactNode;
   className?: string;
+  /** Browser tab title (before " | Interview Trix"). Defaults to `title`. */
+  documentTitle?: string;
 }) {
+  useDocumentTitle(documentTitle ?? title);
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-12 sm:px-6 sm:py-16">
+    <main className="relative flex min-h-screen items-center justify-center bg-background px-4 py-12 sm:px-6 sm:py-16">
       <div
         aria-hidden
         className="pointer-events-none absolute left-[8%] top-[12%] h-48 w-48 rounded-full bg-primary/10 blur-3xl"
@@ -74,6 +81,6 @@ export function AuthCardLayout({
           </div>
         ) : null}
       </div>
-    </div>
+    </main>
   );
 }

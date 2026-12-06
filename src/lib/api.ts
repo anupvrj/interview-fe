@@ -1,3 +1,9 @@
+import { readContextCookie } from "@/lib/b2b/context";
+import {
+  MANAGED_BY_INSTITUTE_TOAST_ID,
+  isManagedByInstituteError,
+  managedByInstituteErrorMessage,
+} from "@/lib/b2b/managedByInstitute";
 import { atsDeviceId } from "@/lib/atsGuestState";
 import axios, {
   AxiosInstance,
@@ -104,7 +110,7 @@ export async function getAuthToken(): Promise<string | null> {
   return tokenGetter();
 }
 
-// Request interceptor to add auth token and userId
+// Request interceptor to add the auth token
 apiClient.interceptors.request.use(
   async (config) => {
     // Signed-out ATS checks are limited per browser as well as per IP (shared phone IPs).
@@ -112,13 +118,14 @@ apiClient.interceptors.request.use(
       const device = atsDeviceId();
       if (device) config.headers.set("x-ats-device", device);
     }
+    // Remembered workspace (personal / institute); the server re-checks it every time.
+    if (typeof window !== "undefined") {
+      const ctx = readContextCookie();
+      if (ctx) config.headers.set("x-ix-context", ctx);
+    }
     if (typeof window !== "undefined") {
       try {
-        const userId = localStorage.getItem("clerk-user-id");
-        if (userId) {
-          config.headers["x-user-id"] = userId;
-        }
-        // Add JWT for backend verification when available
+        // The backend only trusts a verified Clerk token (the old x-user-id header is ignored).
         if (tokenGetter) {
           const token = await tokenGetter();
           if (token) {
@@ -168,6 +175,15 @@ function rememberFromWrite(payload: unknown) {
  * first recover quietly — fresh token, re-link the account — and retry the request once.
  */
 export const AUTH_LOST_EVENT = "auth:lost";
+/** 403 code the backend sends while the signed-in user still has to replace a temporary password. */
+export const PASSWORD_CHANGE_REQUIRED = "PASSWORD_CHANGE_REQUIRED";
+
+/** Where to send the browser for a response, or null: /change-password for PASSWORD_CHANGE_REQUIRED. */
+export function passwordChangeRedirect(status: number | undefined, data: unknown, pathname: string): string | null {
+  if (status !== 403) return null;
+  if ((data as { code?: string } | null | undefined)?.code !== PASSWORD_CHANGE_REQUIRED) return null;
+  return pathname.startsWith("/change-password") ? null : "/change-password";
+}
 let authRecovery: Promise<boolean> | null = null;
 
 function recoverAuth(needsAccount: boolean): Promise<boolean> {
@@ -251,6 +267,18 @@ apiClient.interceptors.response.use(
         new CustomEvent<ResumeConflictDetail>(RESUME_CONFLICT_EVENT, { detail: { resumeId, latest: conflict.data ?? null } }),
       );
     }
+    // Institute workspace: payments and trials are the institute's. One plain toast, wherever it came from.
+    if (typeof window !== "undefined" && isManagedByInstituteError(error)) {
+      const message = managedByInstituteErrorMessage(error);
+      void import("sonner")
+        .then(({ toast }) => toast.error(message, { id: MANAGED_BY_INSTITUTE_TOAST_ID }))
+        .catch(() => undefined);
+    }
+    // A temporary password must be changed first (the backend refuses everything else).
+    if (typeof window !== "undefined") {
+      const target = passwordChangeRedirect(error.response?.status, error.response?.data, window.location.pathname);
+      if (target) window.location.assign(target);
+    }
     if (error.response?.status === 401) {
       if (typeof window !== "undefined") {
         const returnPath = `${window.location.pathname}${window.location.search}`;
@@ -273,9 +301,38 @@ apiClient.interceptors.response.use(
 );
 
 // API Types
-export type AccessRole = "super_admin" | "institution_admin" | "user";
+/** Stored platform role. The three institution_* values are institute staff (head, coordinator, faculty). */
+export type AccessRole =
+  | "super_admin"
+  | "institution_admin"
+  | "institution_interview_manager"
+  | "institution_moderator"
+  | "user";
+
+export type B2BMembership = {
+  institutionId: string;
+  role: "student" | "institution_admin" | "institution_interview_manager" | "institution_moderator";
+  status: "invited" | "active" | "suspended" | "removed";
+  batchIds: string[];
+  primaryBatchId: string | null;
+  linkedExistingAccount: boolean;
+};
+
+export type B2BInstituteSummary = {
+  id: string;
+  name: string;
+  mode: "demo" | "live";
+  accountStatus: "active" | "suspended" | "archived";
+  suspensionReason: string | null;
+};
 
 export interface User {
+  /** B2B: one institute membership (personal account is separate). */
+  membership?: B2BMembership | null;
+  institute?: B2BInstituteSummary | null;
+  activeContext?: "personal" | "institute";
+  needsContextChoice?: boolean;
+  mustChangePassword?: boolean;
   _id: string;
   clerkId: string;
   email: string;
@@ -1803,6 +1860,20 @@ export type ResolvedEntitlements = {
   hasActiveTrial: boolean;
   canPurchaseTrial: boolean;
   showTrialUpsell: boolean;
+  /**
+   * Set when the request runs in the institute workspace: the institute's contract decides access
+   * (students) and no trial or upgrade is offered (everyone). Null in personal context.
+   */
+  workspace?: InstituteWorkspace | null;
+};
+
+export type InstituteWorkspace = {
+  context: "institute";
+  role: "student" | "staff";
+  institution: { id: string; name: string };
+  products: { aiMockInterview: boolean; codingRound: boolean; systemDesign: boolean } | null;
+  /** Students only: personal-account menu items this institute shows (null for staff). */
+  studentMenu: Record<import("@/lib/b2b/studentMenu").StudentMenuKey, boolean> | null;
 };
 
 export const entitlementApi = {
@@ -3759,20 +3830,7 @@ export const adminApi = {
     return response.data.data;
   },
 
-  getBatchReport: async (batchId: string): Promise<any> => {
-    const response = await apiClient.get<{ success: boolean; data: any }>(
-      `/admin/batches/${batchId}/report`,
-    );
-    return response.data.data;
-  },
 
-  exportBatchCandidatesCsv: async (batchId: string): Promise<string> => {
-    const response = await apiClient.get<string>(
-      `/admin/batches/${batchId}/export/candidates.csv`,
-      { responseType: "text" as "json" },
-    );
-    return response.data as unknown as string;
-  },
 
   updateBatchScheduleRun: async (
     batchId: string,
@@ -3804,38 +3862,6 @@ export const adminApi = {
     return response.data.data;
   },
 
-  /** Scores & leaderboard for interviews tied to this batch (bulk-scheduled runs). */
-  getBatchPerformance: async (batchId: string): Promise<{
-    memberCount: number;
-    schedulesWithBatchTag: number;
-    interviewsStarted: number;
-    reportsCompleted: number;
-    totalPassed: number;
-    totalFailed: number;
-    gradedWithThreshold: number;
-    averageScore: number | null;
-    highestScore: number | null;
-    topPerformers: Array<{
-      rank: number;
-      clerkId: string;
-      name: string | null;
-      email: string | null;
-      overallScore: number;
-      interviewId: string;
-      scheduledAt: string;
-    }>;
-    inProgress: Array<{
-      clerkId: string;
-      name: string | null;
-      email: string | null;
-      interviewId: string;
-    }>;
-  }> => {
-    const response = await apiClient.get<{ success: boolean; data: any }>(
-      `/admin/batches/${batchId}/performance`
-    );
-    return response.data.data;
-  },
 
   listInstitutionBatchScheduleRuns: async (
     institutionId: string,
@@ -4054,16 +4080,6 @@ export const adminApi = {
     return response.data.data;
   },
 
-  getInstitutionAnalytics: async (
-    institutionId: string,
-    days = 14,
-  ): Promise<import("@/lib/institute-analytics").InstituteAnalyticsData> => {
-    const response = await apiClient.get<{ success: boolean; data: any }>(
-      `/admin/institutions/${institutionId}/analytics`,
-      { params: { days } },
-    );
-    return response.data.data;
-  },
 
   /** Payments from the institution admin account (plans/credits), not candidate subscriptions. */
   getInstitutionPayments: async (
@@ -4518,10 +4534,40 @@ export const adminApi = {
   },
 };
 
+/** One scheduled interview as the candidate sees it (GET /interview-schedules/me). */
+export interface CandidateInterviewSchedule {
+  _id: string;
+  scheduledAt: string;
+  /** Last moment to start; older rows may not have one. */
+  expiresAt?: string | null;
+  role: string;
+  experience?: number;
+  language?: "en" | "hi";
+  targetCompany?: string | null;
+  interviewDuration?: number;
+  notes?: string | null;
+  roundType?: import("@/lib/institute-schedule-round").InstituteScheduleRoundType;
+  status: "scheduled" | "started" | "completed" | "missed" | "cancelled";
+  interviewId?: string | null;
+  systemDesignSessionId?: string | null;
+  // Phase 7 fields. Optional: older servers and older rows don't send them.
+  assignmentId?: string | null;
+  title?: string | null;
+  interviewType?: import("@/lib/b2b/api").InterviewTypeKey;
+  interviewTypeLabel?: string;
+  displayStatus?: import("@/lib/b2b/api").ScheduleDisplayStatus;
+  opensAt?: string;
+  closesAt?: string | null;
+  durationMinutes?: number;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  missedAt?: string | null;
+}
+
 /** Scheduled interviews (candidate: list mine, start). */
 export const interviewScheduleApi = {
-  listMine: async (): Promise<any[]> => {
-    const response = await apiClient.get<{ success: boolean; data: any[] }>(
+  listMine: async (): Promise<CandidateInterviewSchedule[]> => {
+    const response = await apiClient.get<{ success: boolean; data: CandidateInterviewSchedule[] }>(
       "/interview-schedules/me"
     );
     return response.data.data;

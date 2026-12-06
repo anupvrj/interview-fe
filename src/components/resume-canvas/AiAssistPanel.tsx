@@ -6,6 +6,7 @@ import { Check, ChevronRight, Gauge, Info, Loader2, MessageCircleQuestion, Penci
 import { resumeApi, type SectionAiResult } from "@/lib/api";
 import { sectionChips, type ChipContext } from "@/lib/sectionChips";
 import { DoneRow } from "./DoneRow";
+import { resumeRefusalFrom } from "@/components/b2b/student/ResumePolicyGuard";
 import type { SuggestionAt } from "@/lib/suggestionApply";
 import { spliceSelection, type AiSelection } from "@/lib/aiSelection";
 import { SuggestionPicker } from "./SuggestionPicker";
@@ -180,8 +181,8 @@ export function AiAssistPanel({
       });
       setSuggestions(out);
       if (out.length === 0) setError("No better wording found — try adding a little more detail first.");
-    } catch {
-      setError("Couldn't get suggestions right now. Your resume is unchanged — try again in a moment.");
+    } catch (e) {
+      setError(resumeRefusalFrom(e)?.message ?? "Couldn't get suggestions right now. Your resume is unchanged — try again in a moment.");
     } finally {
       setLoading(false);
     }
@@ -217,8 +218,8 @@ export function AiAssistPanel({
       const useful = r.options.filter((o) => o.entries.some((e) => e.lines.length));
       setBlockOptions(useful);
       if (!useful.length) setError("Nothing came back for this — add a little more detail and try again.");
-    } catch {
-      setError("Couldn't write this right now. Your resume is unchanged — try again in a moment.");
+    } catch (e) {
+      setError(resumeRefusalFrom(e)?.message ?? "Couldn't write this right now. Your resume is unchanged — try again in a moment.");
     } finally {
       setLoading(false);
     }
@@ -239,8 +240,8 @@ export function AiAssistPanel({
       const out = await resumeApi.aiDefend({ text: currentText, role: target.role, company: target.company, targetRole });
       setDefend(out);
       if (!out.length) setError("No questions for this line — add a little more detail first.");
-    } catch {
-      setError("Couldn't get questions right now. Try again in a moment.");
+    } catch (e) {
+      setError(resumeRefusalFrom(e)?.message ?? "Couldn't get questions right now. Try again in a moment.");
     } finally {
       setDefendLoading(false);
     }

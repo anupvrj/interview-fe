@@ -9,6 +9,7 @@ import { ResumeBuilderVoicePanel } from "@/components/resume-builder/ResumeBuild
 import type { AiBuildMeta, ChatCollectedProfile, Resume } from "@/lib/api";
 import { buildResumeWithMeta, LIVE_BUILD_STEPS, liveBuildStepIndex, mapExtractedSectionsToContent } from "@/lib/resume-data-import";
 import { cn } from "@/lib/utils";
+import { resumeRefusalFrom } from "@/components/b2b/student/ResumePolicyGuard";
 
 type Mode = "choose" | "chat" | "voice" | "paste" | "building";
 
@@ -53,7 +54,7 @@ export function TellUsAboutYouDialog({
       onOpenChange(false);
       reset();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't write your resume. Please try again.");
+      setError(resumeRefusalFrom(e)?.message ?? (e instanceof Error ? e.message : "Couldn't write your resume. Please try again."));
       setMode("choose");
     }
   };
