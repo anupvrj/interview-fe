@@ -3,6 +3,58 @@
 import React, { useCallback } from "react";
 import type { CanvasEditApi } from "./CanvasEditContext";
 import { plainFieldText, sanitizeRichHtml } from "./canvasOps";
+import { pastedToHtml } from "@/lib/aiFormat";
+
+/**
+ * Paste into a rich field, keeping lists, paragraphs, bold, italic and links (Word, Google Docs,
+ * web pages, PDF text) in the editor's own markup; fonts, colours and sizes are dropped.
+ * Inside a bullet list each pasted line or item becomes its own bullet.
+ */
+function pasteRich(field: HTMLElement, html: string, text: string): void {
+  const converted = pastedToHtml(html, text);
+  const clean = converted ? sanitizeRichHtml(converted) : "";
+  if (!clean) {
+    document.execCommand("insertText", false, text);
+    return;
+  }
+  const sel = window.getSelection();
+  const anchor = sel?.anchorNode ?? null;
+  const inItem = !!anchor && field.contains(anchor) && !!(anchor instanceof Element ? anchor : anchor.parentElement)?.closest("li");
+  const tpl = document.createElement("template");
+  tpl.innerHTML = clean;
+  const blocks = Array.from(tpl.content.querySelectorAll("li, p")).filter((b) => !b.querySelector("li, p"));
+  if (inItem && blocks.length) {
+    // A list inside a bullet would nest: each pasted item becomes a sibling bullet instead.
+    const li = (anchor instanceof Element ? anchor : anchor!.parentElement)!.closest("li")!;
+    const range = sel!.getRangeAt(0);
+    const after = document.createRange();
+    after.selectNodeContents(li);
+    after.setStart(range.endContainer, range.endOffset);
+    // Caret at the end of a line that has text: the paste starts on a new bullet; otherwise the
+    // first item goes in at the caret. The rest are new bullets right after (built directly, so
+    // one item's bold never carries on to the next the way Enter + insert would).
+    // (One pasted phrase just goes in at the caret.)
+    const startNew = blocks.length > 1 && !!li.textContent?.trim() && !after.toString().trim();
+    const rest = startNew ? blocks : blocks.slice(1);
+    if (!startNew) document.execCommand("insertHTML", false, blocks[0].innerHTML);
+    let prev: Element = li;
+    for (const b of rest) {
+      const item = document.createElement("li");
+      item.innerHTML = b.innerHTML;
+      prev.after(item);
+      prev = item;
+    }
+    if (prev !== li) {
+      const end = document.createRange();
+      end.selectNodeContents(prev);
+      end.collapse(false);
+      sel!.removeAllRanges();
+      sel!.addRange(end);
+    }
+    return;
+  }
+  document.execCommand("insertHTML", false, clean);
+}
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -254,7 +306,7 @@ export function richEditProps(
     },
     onPaste: (e: React.ClipboardEvent<HTMLElement>) => {
       e.preventDefault();
-      document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
+      pasteRich(e.currentTarget, e.clipboardData.getData("text/html"), e.clipboardData.getData("text/plain"));
     },
   };
 }

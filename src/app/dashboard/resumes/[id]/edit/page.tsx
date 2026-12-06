@@ -176,10 +176,10 @@ import { TemplateTryOn } from "@/components/resume-canvas/TemplateTryOn";
 import { atsPlainText } from "@/components/resume-canvas/atsPlainText";
 import { summaryVisible, visibleResumeContent } from "@/lib/resume-visible-content";
 import type { CanvasMark } from "@/components/resume-canvas/CanvasInteractionLayer";
-import { AiAssistPanel, type AiTarget } from "@/components/resume-canvas/AiAssistPanel";
+import { AiAssistPanel, type AiBlock, type AiScope, type AiTarget } from "@/components/resume-canvas/AiAssistPanel";
+import { rebuildLike } from "@/lib/aiFormat";
 import { WhatsLeftCard } from "@/components/resume-canvas/WhatsLeftCard";
 import { TellUsAboutYouDialog } from "@/components/resume-canvas/TellUsAboutYouDialog";
-import { SectionAiDialog, type SectionAiTarget } from "@/components/resume-canvas/SectionAiDialog";
 import { CoverLetterDialog } from "@/components/resume-canvas/CoverLetterDialog";
 import { PanelHeader } from "@/components/resume-canvas/PanelHeader";
 import { StylePanel } from "@/components/resume-canvas/StylePanel";
@@ -190,7 +190,7 @@ import { explainChanges, type AiChange } from "@/lib/aiChangeReasons";
 import { nextFitStep } from "@/lib/fitLayout";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { track } from "@/lib/analytics/productEvents";
-import { addBullet, addLine, bulletsOf, fillSlot, personalFieldsToClear, removeLine, roleForQuote, toList, whatsLeft } from "@/lib/aiBuildMetaApply";
+import { addBullet, addLine, bulletsOf, fillSlot, personalFieldsToClear, removeLine, roleForQuote, whatsLeft } from "@/lib/aiBuildMetaApply";
 import type { SkillPlacementApi } from "@/components/resume-canvas/SkillPlacementBox";
 import { selectionInLine } from "@/lib/aiSelection";
 import {
@@ -2419,17 +2419,33 @@ export default function EditResumePage() {
 
   const [coverLetterOpen, setCoverLetterOpen] = useState(false);
   /** ✦ Section AI: the section (or one entry) being written/rewritten. */
-  const [sectionAi, setSectionAi] = useState<SectionAiTarget | null>(null);
-  const openSectionAi = (sectionId: string, entryIndex: number | null) => {
+  /**
+   * The AI panel's "whole block": a section (or one job / project / degree of it) to write when
+   * empty or rewrite when filled. Built from the saved resume, so it is what the page shows.
+   */
+  const [aiBlock, setAiBlock] = useState<AiBlock | null>(null);
+  const [aiScope, setAiScope] = useState<AiScope>("line");
+  /** What the block's fields held when it was read, and after the last version went in (stale check). */
+  const aiBlockBaseRef = useRef<{ fields: Record<number, string>; applied: Record<number, string> | null }>({ fields: {}, applied: null });
+  const aiBlockFieldOf = (type: string, sectionId: string, index: number): string => {
+    const c = (resumeRef.current?.content ?? {}) as unknown as Record<string, unknown>;
+    const raw = (v: unknown) => (Array.isArray(v) ? v.join("\n") : String(v ?? ""));
+    if (type === "profileSummary") return raw(c.profileSummary);
+    if (type === "skills") return JSON.stringify(c.skills ?? "");
+    if (type === "custom") return raw(((c.customSections as Array<Record<string, unknown>>) ?? []).find((x) => x.id === sectionId)?.content);
+    return raw(((c[type] as Array<Record<string, unknown>>) ?? [])[index]?.description);
+  };
+  const buildAiBlock = (sectionId: string, entryIndex: number | null, quiet = false): AiBlock | null => {
     const current = resumeRef.current;
     const section = sections.find((s) => s.id === sectionId);
-    if (!current || !section) return;
+    if (!current || !section) return null;
     const c = current.content as unknown as Record<string, unknown>;
     const type = section.type as string;
     const list = (k: string) => (Array.isArray(c[k]) ? (c[k] as Array<Record<string, unknown>>) : []);
     const join = (...v: unknown[]) => v.map((x) => String(x ?? "").trim()).filter(Boolean).join(" at ");
-    let entries: SectionAiTarget["entries"] = [];
-    if (type === "profileSummary") entries = [{ index: 0, title: "Summary", lines: bulletsOf(c.profileSummary).length ? [bulletsOf(c.profileSummary).join(" ")] : [] }];
+    let entries: AiBlock["entries"] = [];
+    // The summary goes paragraph by paragraph, so a two-paragraph summary comes back as two.
+    if (type === "profileSummary") entries = [{ index: 0, title: "Summary", lines: bulletsOf(c.profileSummary) }];
     else if (type === "skills") {
       const sk = c.skills as unknown;
       const names = Array.isArray(sk) ? sk.map((x) => (typeof x === "string" ? x : String((x as { name?: string })?.name ?? ""))) : String(sk ?? "").replace(/<[^>]+>/g, ",").split(/[,|•\n]+/);
@@ -2441,19 +2457,28 @@ export default function EditResumePage() {
       const cs = list("customSections").find((x) => x.id === sectionId);
       entries = [{ index: 0, title: String(cs?.title ?? section.title ?? "Section"), lines: bulletsOf(cs?.content) }];
     } else {
-      showCanvasNotice("AI writing isn't available for this section yet — try Summary, Experience, Projects, Skills or Education.");
-      return;
+      if (!quiet) showCanvasNotice("AI writing isn't available for this section yet — try Summary, Experience, Projects, Skills or Education.");
+      return null;
     }
     if (entryIndex !== null && entries.length > 1) entries = entries.filter((e) => e.index === entryIndex);
     if (!entries.length) {
-      showCanvasNotice("Add an entry first (＋), then AI can write it.");
-      return;
+      if (!quiet) showCanvasNotice("Add an entry first (＋), then AI can write it.");
+      return null;
     }
+    const title = String(section.title ?? type);
+    const label =
+      entries.length === 1
+        ? ["profileSummary", "skills", "custom"].includes(type)
+          ? type === "profileSummary" ? "summary" : title
+          : entries[0].title || title
+        : `${title} (${entries.length})`;
     const brief = (current.aiBuildMeta as { brief?: { roleFamily?: string; seniority?: string; industry?: string; targetTitle?: string } } | undefined)?.brief;
-    setSectionAi({
+    aiBlockBaseRef.current = { fields: Object.fromEntries(entries.map((e) => [e.index, aiBlockFieldOf(type, sectionId, e.index)])), applied: null };
+    return {
       sectionId,
       sectionType: type,
-      title: String(section.title ?? type),
+      sectionTitle: title,
+      label,
       entries,
       context: {
         roleFamily: brief?.roleFamily,
@@ -2462,28 +2487,83 @@ export default function EditResumePage() {
         targetRole: brief?.targetTitle || current.content.personalInfo?.portfolio,
       },
       resumeText: resumeRawText,
-    });
+      requestId: Date.now(),
+    };
   };
-  const applySectionAi = (target: SectionAiTarget, result: Array<{ index: number; lines: string[] }>) => {
+  /** Item menu / command palette "Write or rewrite with AI": the whole section or entry, in the AI panel. */
+  const openSectionAi = (sectionId: string, entryIndex: number | null) => {
+    const block = buildAiBlock(sectionId, entryIndex);
+    if (!block) return;
+    flushCanvasEdit();
+    setAiBlock(block);
+    setAiScope("block");
+    if (canvasPanel !== "ai") openCanvasPanel("ai");
+  };
+  /**
+   * Put a chosen version in, shaped like what was there: a numbered list stays numbered, bullets
+   * stay bullets, paragraphs stay paragraphs, and bold / links go back on the words still there.
+   * Refused if the field changed since it was read (typing meanwhile must never be overwritten).
+   * One undo step.
+   */
+  const applyAiBlock = (block: AiBlock, result: Array<{ index: number; lines: string[] }>): boolean => {
     const current = resumeRef.current;
-    if (!current) return;
+    if (!current) return false;
+    const type = block.sectionType;
+    const base = aiBlockBaseRef.current;
+    const changed = result.some((r) => {
+      const now = aiBlockFieldOf(type, block.sectionId, r.index);
+      return now !== base.fields[r.index] && now !== base.applied?.[r.index];
+    });
+    if (changed) {
+      showCanvasNotice("This part changed since AI read it. Press Reword again to work on the new text.");
+      return false;
+    }
     const c = current.content as unknown as Record<string, unknown>;
-    const type = target.sectionType;
     const first = result[0];
-    if (type === "profileSummary") updateContent({ profileSummary: `<p>${first.lines.join(" ").replace(/</g, "&lt;")}</p>` } as Partial<Resume["content"]>);
-    else if (type === "skills") updateContent({ skills: first.lines } as Partial<Resume["content"]>);
+    if (type === "profileSummary") {
+      const before = String(c.profileSummary ?? "");
+      const paragraphs = block.entries[0]?.lines.length ?? 0;
+      // Several paragraphs in, the same number back: keep them; otherwise one paragraph.
+      const lines = paragraphs > 1 && first.lines.length === paragraphs ? first.lines : [first.lines.join(" ")];
+      updateContent({ profileSummary: rebuildLike(before, lines, "paragraphs") } as Partial<Resume["content"]>);
+    } else if (type === "skills") updateContent({ skills: first.lines } as Partial<Resume["content"]>);
     else if (type === "custom") {
-      const cs = ((c.customSections as Array<Record<string, unknown>>) ?? []).map((x) => (x.id === target.sectionId ? { ...x, content: toList(first.lines) } : x));
+      const cs = ((c.customSections as Array<Record<string, unknown>>) ?? []).map((x) =>
+        x.id === block.sectionId ? { ...x, content: rebuildLike(String(x.content ?? ""), first.lines, "ul") } : x,
+      );
       updateContent({ customSections: cs } as Partial<Resume["content"]>);
     } else {
       const key = type as "experience" | "projects" | "education";
       const next = [...((c[key] as Array<Record<string, unknown>>) ?? [])];
-      for (const r of result) if (next[r.index]) next[r.index] = { ...next[r.index], description: toList(r.lines) };
+      for (const r of result) {
+        if (!next[r.index]) continue;
+        const d = next[r.index].description;
+        next[r.index] = { ...next[r.index], description: rebuildLike(Array.isArray(d) ? d.join("\n") : String(d ?? ""), r.lines, "ul") };
+      }
       updateContent({ [key]: next } as Partial<Resume["content"]>);
       flashAppliedChange({ path: `${key}.${first.index}.description`, index: 0 }, first.lines[0] ?? "");
     }
+    aiBlockBaseRef.current = { ...base, applied: Object.fromEntries(result.map((r) => [r.index, aiBlockFieldOf(type, block.sectionId, r.index)])) };
     track("resume_ai_enhancement_applied", { kind: `section_${type}` });
-    showCanvasNotice("Done — Undo puts the old version back.");
+    return true;
+  };
+  /** Which section / entry a rich field belongs to ("experience.2.description" → that job). */
+  const blockForPath = (path: string): AiBlock | null => {
+    if (path === "@profileSummary" || path === "profileSummary") {
+      const s = sections.find((x) => x.type === "profileSummary");
+      return s ? buildAiBlock(s.id, null, true) : null;
+    }
+    const m = /^(experience|projects|education)\.(\d+)\./.exec(path);
+    if (m) {
+      const s = sections.find((x) => x.type === m[1]);
+      return s ? buildAiBlock(s.id, Number(m[2]), true) : null;
+    }
+    const cm = /^customSections\.(\d+)\./.exec(path);
+    if (cm) {
+      const id = ((resumeRef.current?.content as unknown as Record<string, unknown>)?.customSections as Array<{ id?: string }> | undefined)?.[Number(cm[1])]?.id;
+      return id ? buildAiBlock(id, null, true) : null;
+    }
+    return null;
   };
 
   /** Little or nothing real to improve: ask the person (questions / voice / paste) instead. */
@@ -4180,7 +4260,8 @@ export default function EditResumePage() {
     onOpenDetails: (sectionId) => openCanvasPanel("details", sectionId),
     onSectionAi: (sectionId, entryIndex) => openSectionAi(sectionId, entryIndex),
     onAskAi: () => {
-      // The line under the caret (or the words selected in it), read before anything blurs.
+      // The line under the caret (or the words selected in it), read before anything blurs,
+      // and the whole field / job it sits in. An empty line or field: help writing it.
       const last = lastRichFieldRef.current;
       if (!last || !last.element.isConnected) {
         showCanvasNotice("Click into a bullet point or your summary first.");
@@ -4188,12 +4269,16 @@ export default function EditResumePage() {
       }
       const known = aiTargetRef.current;
       const target = readAiTarget(last.path, last.element, true) ?? (known?.path === last.path ? { ...known, selection: undefined } : null);
-      if (!target) {
+      flushCanvasEdit(); // save what was typed, so the rewrite starts from the saved line
+      const block = blockForPath(last.path);
+      if (!target && !block) {
         showCanvasNotice("Write a few words in this line first, then ask AI to improve them.");
         return;
       }
-      flushCanvasEdit(); // save what was typed, so the rewrite starts from the saved line
-      setAiTarget({ ...target, requestId: Date.now() });
+      if (target) setAiTarget({ ...target, requestId: Date.now() });
+      setAiBlock(block);
+      // Nothing written here yet (or no single line to work on): write the whole field.
+      setAiScope(target && target.text.trim() ? "line" : "block");
       if (canvasPanel !== "ai") openCanvasPanel("ai");
     },
     canDesignSection: (sectionId) => supportsListDesigns(sectionTypeOf(sectionId), template?.id),
@@ -8869,6 +8954,14 @@ export default function EditResumePage() {
                 textAt={(at) => textAtLocation(resume, at)}
                 liveText={resumeText}
                 target={aiTarget}
+                block={aiBlock}
+                scope={aiScope}
+                onScope={(next) => {
+                  // Switching to the whole field reads it fresh (it may have changed since).
+                  if (next === "block" && aiBlock) setAiBlock(buildAiBlock(aiBlock.sectionId, aiBlock.entries.length === 1 ? aiBlock.entries[0].index : null, true) ?? aiBlock);
+                  setAiScope(next);
+                }}
+                onApplyBlock={applyAiBlock}
                 targetRole={resume.content.personalInfo?.portfolio}
                 evidence={resume.aiBuildMeta?.evidence}
                 onTailor={() => openCanvasPanel("tailor")}
@@ -9368,7 +9461,6 @@ export default function EditResumePage() {
           </div>
         </DialogContent>
       </Dialog>
-      <SectionAiDialog target={sectionAi} onClose={() => setSectionAi(null)} onApply={applySectionAi} />
       {resume ? (
         <CoverLetterDialog
           open={coverLetterOpen}

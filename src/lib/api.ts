@@ -2219,6 +2219,8 @@ export type AtsHistoryEntry = {
   createdAt: string;
 };
 
+export type SectionAiResult = { entries: Array<{ index: number; lines: string[] }>; dropped: number };
+
 export const resumeApi = {
   /**
    * Get All Templates
@@ -2347,6 +2349,8 @@ export const resumeApi = {
     jobDescription?: string;
     /** The finding the rewrite should fix, e.g. "Bullet too short: only 8 words". */
     goal?: string;
+    /** How the person wants it ("more concise"); facts are still never invented. */
+    instruction?: string;
     /** Options shorter than this are dropped. */
     minWords?: number;
     /** Job keywords the resume doesn't have; options that claim them are dropped. */
@@ -2375,9 +2379,13 @@ export const resumeApi = {
     seniority?: string;
     industry?: string;
     resumeText?: string;
-  }): Promise<{ entries: Array<{ index: number; lines: string[] }>; dropped: number }> => {
-    const response = await apiClient.post<{ data: { entries: Array<{ index: number; lines: string[] }>; dropped: number } }>("/resumes/ai-section", body, { timeout: 90000 });
-    return response.data.data;
+    /** Up to 3 versions to choose from. */
+    variants?: number;
+  }): Promise<SectionAiResult & { options: SectionAiResult[] }> => {
+    const response = await apiClient.post<{ data: SectionAiResult & { options?: SectionAiResult[] } }>("/resumes/ai-section", body, { timeout: 90000 });
+    const data = response.data.data;
+    // An older server sends one version only.
+    return { ...data, options: data.options?.length ? data.options : [{ entries: data.entries, dropped: data.dropped }] };
   },
 
   /** Orphan skills: where each one honestly belongs on the resume (the user confirms each). */

@@ -949,18 +949,6 @@ export function CanvasInteractionLayer({
         className="pointer-events-auto absolute z-30 flex flex-col overflow-hidden rounded-lg border border-border bg-background shadow-sm"
         style={{ top: handleBox.top, left: Math.max(0, handleBox.left - 34) }}
       >
-        {handlers.onSectionAi && handleSection.type !== "personalInfo" ? (
-          <button
-            type="button"
-            title="Write or rewrite with AI"
-            aria-label="Write or rewrite with AI"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => handlers.onSectionAi?.(handleSection.id, handleIsEntry ? handleIndex : null)}
-            className="flex h-6 w-6 items-center justify-center text-primary hover:bg-primary/10"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-          </button>
-        ) : null}
         <button
           type="button"
           title="Options for this item"
@@ -971,7 +959,7 @@ export function CanvasInteractionLayer({
             if (!focus && hover) onFocusChange(hover);
             setMenuOpen((v) => !v);
           }}
-          className="flex h-6 w-6 items-center justify-center border-t border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="flex h-6 w-6 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <GripVertical className="h-3.5 w-3.5" />
         </button>

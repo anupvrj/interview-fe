@@ -1,4 +1,5 @@
 import type { Resume } from "@/lib/api";
+import { marksOf, withMarks } from "./aiFormat";
 
 /**
  * Putting an AI / ATS suggestion into the resume, safely.
@@ -151,6 +152,13 @@ function replaceInBlock(value: string, index: number, quote: string, improved: s
     if (!el) return null;
     const range = targetRange(el.textContent ?? "", quote, text, wholeBlock, els.length === 1);
     if (!range) return null;
+    const full = el.textContent ?? "";
+    if (range[0] === 0 && range[1] >= full.trimEnd().length && el !== doc.body) {
+      // The whole line is new: bold / italic / links go back on the words that are still in it
+      // (copying the first text node's formatting would make a line that began in bold all bold).
+      el.innerHTML = withMarks(text, marksOf(el));
+      return doc.body.innerHTML;
+    }
     replaceTextRange(el, range[0], range[1], text);
     return doc.body.innerHTML;
   }

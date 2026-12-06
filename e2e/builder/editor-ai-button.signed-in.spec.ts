@@ -78,13 +78,15 @@ test.describe("editor AI button", () => {
       if (!shotTaken) await shot(page, info, "ai-button-desktop");
       shotTaken = true;
       await ai.click({ timeout: 5_000 });
-      // The AI Coach opens on the left with the selected words, and asks without another click.
+      // The AI Coach opens on the left with the selected words, ready for instructions.
       await expect(coach).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 60_000 });
-    await expect(page.getByText("Selected text", { exact: true })).toBeVisible();
+    await expect(page.getByText("In this line", { exact: true })).toBeVisible();
     const target = page.getByTestId("ai-coach-target");
     await expect(target).toContainText(BULLET);
     await expect(target.locator("mark")).toHaveText(SPAN);
+    await expect(page.getByTestId("ai-line-source")).toHaveValue(SPAN);
+    await page.getByRole("button", { name: "Show me 3 options" }).click();
 
     const option = page.getByRole("button", { name: /use & edit/i }).first();
     await expect(option).toBeVisible({ timeout: 90_000 });
@@ -131,7 +133,8 @@ test.describe("editor AI chip on a phone", () => {
     await shot(page, info, "ai-chip-phone");
     await chip.tap();
     await expect(page.getByRole("heading", { name: "AI Coach", exact: true })).toBeVisible();
-    await expect(page.getByTestId("ai-coach-target")).toContainText(BULLET);
+    await expect(page.getByTestId("ai-coach-target")).toHaveValue(new RegExp(BULLET.slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    await page.getByRole("button", { name: "Show me 3 options" }).click();
     await expect(page.getByRole("button", { name: /use & edit/i }).first()).toBeVisible({ timeout: 90_000 });
     await shot(page, info, "ai-coach-phone");
   });
