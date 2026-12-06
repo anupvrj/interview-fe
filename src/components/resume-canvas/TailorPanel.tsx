@@ -1,27 +1,34 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Check, CheckCircle2, Loader2, MinusCircle, PlusCircle, Sparkles, X, XCircle } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, EyeOff, FileText, Loader2, RotateCcw, Sparkles, Target, X, XCircle } from "lucide-react";
 import { resumeApi, type Resume } from "@/lib/api";
 import type { ATSCheckId, ATSCheckResult, ATSReportV3 } from "@/types/atsReport";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { cn } from "@/lib/utils";
+import { ScoreRing } from "./CanvasChrome";
+import { SuggestionPicker } from "./SuggestionPicker";
 import { keywordCount, keywordOnResume, partialJobKeywords } from "./jobKeywords";
 
 type JobMatch = NonNullable<Resume["jobMatchFeedback"]>;
 
 const MIN_JD_CHARS = 80;
+/** Found keywords shown before "Show N more". */
+const FOUND_SHOWN = 6;
 
-function ScoreBar({ score }: { score: number }) {
-  const tone = score >= 75 ? "bg-emerald-500" : score >= 50 ? "bg-amber-400" : "bg-red-500";
-  return (
-    <div className="flex items-center gap-3">
-      <span className="text-2xl font-black text-foreground">{score}%</span>
-      <div className="h-2 flex-1 rounded-full bg-muted">
-        <div className={cn("h-2 rounded-full transition-all", tone)} style={{ width: `${Math.max(3, Math.min(100, score))}%` }} />
-      </div>
-    </div>
-  );
+/** Same 80 / 60 bands as the ATS score. */
+function matchPill(score: number): { label: string; className: string } {
+  if (score >= 80) return { label: "Strong match", className: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" };
+  if (score >= 60) return { label: "Good match", className: "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300" };
+  return { label: "Weak match", className: "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300" };
+}
+
+/** The job's title, for the result card: the ad's first short line. */
+function jobTitleOf(jd: string): string {
+  const first = jd.split(/\n/).map((l) => l.trim()).find(Boolean) ?? "";
+  return first.length > 70 ? `${first.slice(0, 67)}…` : first || "This job";
 }
 
 /** Fit-only checklist — spelling/repetition/contact stay on ATS score. */
@@ -67,6 +74,7 @@ export function TailorPanel({
   onShowCheck,
   summaryText,
   onApplySummary,
+  onUndo,
   targetRole,
 }: {
   /** Current resume text (lower-cased): keywords move to "found" as you add them. */
@@ -78,7 +86,8 @@ export function TailorPanel({
   tailoring: boolean;
   excluded: Set<string>;
   onToggleExclude: (keyword: string) => void;
-  onCheck: (jobDescription: string) => void;
+  /** Compare: a rejected promise shows the error under the job box (the text stays). */
+  onCheck: (jobDescription: string) => Promise<void> | void;
   onTailor: (jobDescription: string) => void;
   /** User confirms they have a missing skill → add it to Skills. */
   onAddSkill: (skill: string) => void;
@@ -89,14 +98,15 @@ export function TailorPanel({
   /** The summary as plain text, and how to replace it. */
   summaryText?: string;
   onApplySummary?: (text: string) => void;
+  /** Undo the last change (the summary option just put in). */
+  onUndo?: () => void;
   targetRole?: string;
 }) {
   const [draft, setDraft] = useState(jobDescription);
   const [editing, setEditing] = useState(!match);
-  const [summaryAi, setSummaryAi] = useState<{ loading: boolean; options: string[]; error?: string; applied?: number }>({
-    loading: false,
-    options: [],
-  });
+  const [error, setError] = useState<string | null>(null);
+  const [showAllFound, setShowAllFound] = useState(false);
+  const [summaryAi, setSummaryAi] = useState<{ loading: boolean; options: string[]; error?: string }>({ loading: false, options: [] });
   useEffect(() => {
     setDraft(jobDescription);
   }, [jobDescription]);
@@ -107,7 +117,7 @@ export function TailorPanel({
   const jobText = jobDescription.toLowerCase();
   const rows = useMemo(() => {
     if (!match) return [];
-    // Requirements the ATS check found only partly (e.g. "Kafka") belong in the table too.
+    // Requirements the ATS check found only partly (e.g. "Kafka") belong in the list too.
     const partial = partialJobKeywords(report);
     const seen = new Set<string>();
     const all = [...match.missingSkills, ...partial, ...match.matchedSkills].filter((k) => {
@@ -128,142 +138,179 @@ export function TailorPanel({
   }, [match, report, resumeText, jobText]);
   const counted = rows.filter((r) => !excluded.has(r.keyword));
   const found = counted.filter((r) => r.found).length;
+  // Missing first (what to act on), the ones not counted after them, then what's already there.
+  const missingRows = rows.filter((r) => !r.found && !excluded.has(r.keyword));
+  const offRows = rows.filter((r) => excluded.has(r.keyword));
+  const foundRows = rows.filter((r) => r.found && !excluded.has(r.keyword));
+
+  const compare = async () => {
+    setError(null);
+    try {
+      await onCheck(draft.trim());
+    } catch {
+      setError("We couldn't compare right now. Your text is kept. Try again in a moment.");
+    }
+  };
 
   const tailorSummary = async () => {
     if (!summaryText?.trim()) return;
-    setSummaryAi({ loading: true, options: [] });
+    setSummaryAi((prev) => ({ ...prev, loading: true, error: undefined }));
     try {
       // Job keywords not on the resume: the summary must not claim them.
       const avoidTerms = rows.filter((r) => !r.found).flatMap((r) => r.keyword.split(/\s+or\s+|\s*\/\s*/i));
       const options = await resumeApi.aiRewrite({ text: summaryText, kind: "summary", targetRole, jobDescription, avoidTerms });
       setSummaryAi({ loading: false, options, error: options.length ? undefined : "No better wording found." });
     } catch {
-      setSummaryAi({ loading: false, options: [], error: "Couldn't reach AI. Try again." });
+      setSummaryAi((prev) => ({ ...prev, loading: false, error: "Couldn't reach AI. Try again." }));
     }
   };
 
   if (editing || !match) {
+    const tooShort = draft.trim().length > 0 && draft.trim().length < MIN_JD_CHARS;
     return (
-      <div className="space-y-3 p-4">
-        <p className="text-sm text-muted-foreground">
-          Paste the job description. You&apos;ll get a match score, the keywords you&apos;re missing, and what to change.
-        </p>
-        <textarea
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          rows={12}
-          placeholder="Paste the full job description here…"
-          className="w-full resize-y rounded-lg border border-border bg-background p-3 text-sm text-foreground outline-none focus:border-primary"
-        />
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            className="flex-1"
-            disabled={running || draft.trim().length < MIN_JD_CHARS}
-            onClick={() => onCheck(draft.trim())}
-          >
-            {running ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : null}
-            {running ? "Comparing…" : "Compare with my resume"}
-          </Button>
-          {match ? (
-            <Button type="button" variant="outline" onClick={() => setEditing(false)}>
-              Cancel
-            </Button>
+      <div className="p-4">
+        <section className="rounded-xl border border-border bg-card p-3.5">
+          <h4 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+            <Target className="h-4 w-4 text-primary" aria-hidden /> Match a job
+          </h4>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            Paste a job ad. You&apos;ll get a match score, the keywords you&apos;re missing, and what to change.
+          </p>
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            rows={12}
+            aria-label="Job description"
+            aria-invalid={!!error || undefined}
+            placeholder="Paste the full job description here…"
+            className={cn(
+              "mt-3 w-full resize-y rounded-lg border bg-background p-3 text-sm text-foreground outline-none focus:border-primary",
+              error ? "border-rose-500/60" : "border-border",
+            )}
+          />
+          {tooShort || error ? (
+            <p role={error ? "alert" : undefined} className="mt-1.5 flex items-start gap-1.5 text-xs text-amber-800 dark:text-amber-200">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+              {error ?? "Paste the whole job ad. A few lines isn't enough to compare."}
+            </p>
           ) : null}
-        </div>
-        {draft.trim().length > 0 && draft.trim().length < MIN_JD_CHARS ? (
-          <p className="text-xs text-muted-foreground">Paste the whole description — a few lines isn&apos;t enough to compare.</p>
-        ) : null}
+          <div className="mt-3 flex gap-2">
+            <Button type="button" className="flex-1" disabled={running || draft.trim().length < MIN_JD_CHARS} onClick={() => void compare()}>
+              {running ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : error ? <RotateCcw className="mr-1.5 h-4 w-4" /> : null}
+              {running ? "Comparing…" : error ? "Try again" : match ? "Compare again" : "Compare with my resume"}
+            </Button>
+            {match && !running ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setError(null);
+                  setDraft(jobDescription);
+                  setEditing(false);
+                }}
+              >
+                Cancel
+              </Button>
+            ) : null}
+          </div>
+        </section>
       </div>
     );
   }
 
+  const shownScore = score ?? match.matchScore;
+  const pill = matchPill(shownScore);
+  const foundShown = showAllFound ? foundRows : foundRows.slice(0, FOUND_SHOWN);
+
+  const keywordRow = (row: (typeof rows)[number]) => {
+    const off = excluded.has(row.keyword);
+    return (
+      <li key={row.keyword} className="flex items-center gap-2 px-2.5 py-1.5 text-xs">
+        {row.found && !off ? (
+          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-label="On your resume" />
+        ) : (
+          <X className={cn("h-3.5 w-3.5 shrink-0", off ? "text-muted-foreground" : "text-rose-500")} aria-label="Not on your resume" />
+        )}
+        <span className={cn("min-w-0 flex-1 truncate", off ? "text-muted-foreground line-through" : "text-foreground")}>{row.keyword}</span>
+        <span className="shrink-0 tabular-nums text-muted-foreground" title="Times on your resume / in the job ad">
+          {off ? "Not counted" : `${row.found ? Math.max(1, row.inResume) : 0} / ${row.inJob}`}
+        </span>
+        {!row.found && !off ? (
+          <Chip add title="I have this — add it to Skills" aria-label={`I have ${row.keyword}: add it to Skills`} onClick={() => onAddSkill(row.keyword)}>
+            I have it
+          </Chip>
+        ) : null}
+        <OverflowMenu
+          label={`More for ${row.keyword}`}
+          groups={[[{ label: off ? "Count it again" : "Not relevant for me", icon: off ? <RotateCcw /> : <EyeOff />, onSelect: () => onToggleExclude(row.keyword) }]]}
+        />
+      </li>
+    );
+  };
+
   return (
     <div className="space-y-5 p-4">
       <section className="rounded-xl border border-border bg-card p-3.5">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">How well you match</p>
-        <div className="mt-2">
-          <ScoreBar score={score ?? match.matchScore} />
-        </div>
-        {match.headline ? <p className="mt-2 text-sm font-medium text-foreground">{match.headline}</p> : null}
-        {match.summary ? <p className="mt-1 text-xs text-muted-foreground">{match.summary}</p> : null}
-        <div className="mt-3 flex gap-2">
-          <Button type="button" size="sm" className="flex-1" onClick={() => onTailor(jobDescription)} disabled={tailoring}>
-            {tailoring ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
-            Rewrite for this job
-          </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => setEditing(true)}>
-            Try another job
+        <div className="flex items-center gap-2">
+          <FileText className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+          <p className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground" title={jobDescription}>
+            {jobTitleOf(jobDescription)}
+          </p>
+          <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setEditing(true)} disabled={tailoring}>
+            Change job
           </Button>
         </div>
+        <div className="mt-3 flex items-center gap-3">
+          <ScoreRing score={shownScore} size={56} />
+          <div className="min-w-0 flex-1">
+            <span className={cn("inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold", pill.className)}>{pill.label}</span>
+            {match.headline ? <p className="mt-1 text-sm font-medium text-foreground">{match.headline}</p> : null}
+          </div>
+        </div>
+        {match.summary ? <p className="mt-2 text-xs text-muted-foreground">{match.summary}</p> : null}
+        <Button type="button" size="sm" className="mt-3 w-full" onClick={() => onTailor(jobDescription)} disabled={tailoring}>
+          {tailoring ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
+          {tailoring ? "Rewriting for this job…" : "Rewrite for this job"}
+        </Button>
+        <p className="mt-1.5 text-[11px] text-muted-foreground">
+          {tailoring ? "About a minute." : "Uses only what's already in your resume. You choose: a new copy or this one."}
+        </p>
       </section>
 
       <section className="space-y-2">
-        <div className="flex items-center justify-between">
+        <div className="flex items-baseline justify-between">
           <h4 className="text-sm font-semibold text-foreground">Keywords from the job</h4>
-          <span className="text-xs text-muted-foreground">
-            {found} of {counted.length} covered
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {found} of {counted.length} found
           </span>
         </div>
-        <div className="overflow-hidden rounded-lg border border-border">
-          <table className="w-full text-xs">
-            <thead className="bg-muted/50 text-[10px] uppercase tracking-wide text-muted-foreground">
-              <tr>
-                <th className="px-2.5 py-1.5 text-left font-semibold">Keyword</th>
-                <th className="px-1 py-1.5 text-center font-semibold" title="Times it appears on your resume">
-                  Yours
-                </th>
-                <th className="px-1 py-1.5 text-center font-semibold" title="Times it appears in the job ad">
-                  Job
-                </th>
-                <th className="w-14 px-1 py-1.5" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.map((row) => {
-                const off = excluded.has(row.keyword);
-                return (
-                  <tr key={row.keyword} className={cn(off && "text-muted-foreground")}>
-                    <td className={cn("px-2.5 py-1.5", off && "line-through")}>{row.keyword}</td>
-                    <td className="px-1 py-1.5 text-center">
-                      {row.found ? (
-                        <span className="font-semibold text-emerald-600">{Math.max(1, row.inResume)}</span>
-                      ) : (
-                        <X className="mx-auto h-3.5 w-3.5 text-rose-500" aria-label="Not on your resume" />
-                      )}
-                    </td>
-                    <td className="px-1 py-1.5 text-center font-semibold">{row.inJob}</td>
-                    <td className="px-1 py-1.5">
-                      <span className="flex justify-end gap-0.5">
-                        {!row.found && !off ? (
-                          <button
-                            type="button"
-                            title="I have this — add it to Skills"
-                            aria-label={`Add ${row.keyword} to skills`}
-                            onClick={() => onAddSkill(row.keyword)}
-                            className="rounded-full p-0.5 text-emerald-700 hover:bg-emerald-100"
-                          >
-                            <PlusCircle className="h-3.5 w-3.5" />
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          title={off ? "Count it again" : "Not relevant for me — don't count it"}
-                          aria-label={off ? `Include ${row.keyword}` : `Exclude ${row.keyword}`}
-                          onClick={() => onToggleExclude(row.keyword)}
-                          className="rounded-full p-0.5 hover:bg-muted"
-                        >
-                          <MinusCircle className="h-3.5 w-3.5" />
-                        </button>
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+        <div className="h-1.5 rounded-full bg-muted">
+          <div className="h-1.5 rounded-full bg-primary transition-all" style={{ width: `${counted.length ? Math.round((found / counted.length) * 100) : 0}%` }} />
         </div>
-        <p className="text-[11px] text-muted-foreground">Keywords already on your resume are underlined on the page.</p>
+        {missingRows.length || offRows.length ? (
+          <div>
+            <p className="mb-1 flex justify-between text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <span>Missing · {missingRows.length}</span>
+              <span>Yours / job</span>
+            </p>
+            <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+              {missingRows.map(keywordRow)}
+              {offRows.map(keywordRow)}
+            </ul>
+          </div>
+        ) : null}
+        {foundRows.length ? (
+          <div>
+            <p className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">Found · {foundRows.length}</p>
+            <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border">{foundShown.map(keywordRow)}</ul>
+            {foundRows.length > FOUND_SHOWN ? (
+              <Button type="button" size="sm" variant="ghost" className="mt-1 h-7 px-2 text-xs" onClick={() => setShowAllFound((v) => !v)}>
+                {showAllFound ? "Show fewer" : `Show ${foundRows.length - FOUND_SHOWN} more`}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        <p className="text-[11px] text-muted-foreground">Found keywords are underlined on your resume.</p>
       </section>
 
       {report ? (
@@ -292,9 +339,9 @@ export function TailorPanel({
                     <span className="block text-muted-foreground">{note}</span>
                   </span>
                   {!ok && onShowCheck ? (
-                    <button type="button" onClick={() => onShowCheck(id)} className="shrink-0 font-semibold text-primary hover:underline">
+                    <Button type="button" size="sm" variant="ghost" className="-my-1 h-7 shrink-0 px-2 text-xs" onClick={() => onShowCheck(id)}>
                       Show
-                    </button>
+                    </Button>
                   ) : null}
                 </li>
               );
@@ -307,40 +354,24 @@ export function TailorPanel({
                     <span className="font-semibold text-foreground">Summary</span>
                     <span className="block text-muted-foreground">Point your summary at this job, using only what you already wrote.</span>
                   </span>
-                  <button
-                    type="button"
-                    disabled={summaryAi.loading}
-                    onClick={() => void tailorSummary()}
-                    className="inline-flex shrink-0 items-center gap-1 font-semibold text-primary hover:underline disabled:opacity-60"
-                  >
-                    {summaryAi.loading ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-                    {summaryAi.options.length ? "More options" : "Tailor"}
-                  </button>
                 </div>
-                {summaryAi.options.length ? (
-                  <ul className="mt-2 space-y-1.5">
-                    {summaryAi.options.map((option, i) => (
-                      <li key={option}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onApplySummary(option);
-                            setSummaryAi((prev) => ({ ...prev, applied: i }));
-                          }}
-                          className={cn(
-                            "w-full rounded-md border px-2.5 py-1.5 text-left leading-relaxed",
-                            summaryAi.applied === i ? "border-primary bg-primary/5" : "border-border hover:border-primary/60",
-                          )}
-                        >
-                          {option}
-                          <span className="mt-1 block text-[11px] font-semibold text-primary">
-                            {summaryAi.applied === i ? "In your resume ✓" : "Put this in"}
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
+                {!summaryAi.options.length ? (
+                  <Button type="button" size="sm" variant="outline" className="mt-2 w-full" disabled={summaryAi.loading} onClick={() => void tailorSummary()}>
+                    {summaryAi.loading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
+                    {summaryAi.loading ? "Writing options…" : "Tailor my summary"}
+                  </Button>
+                ) : (
+                  <SuggestionPicker
+                    options={summaryAi.options}
+                    rewriting={summaryAi.loading}
+                    onRewrite={() => void tailorSummary()}
+                    onUndo={onUndo}
+                    onApply={(text) => {
+                      onApplySummary(text);
+                      return true;
+                    }}
+                  />
+                )}
                 {summaryAi.error ? <p className="mt-1.5 text-muted-foreground">{summaryAi.error}</p> : null}
               </li>
             ) : null}
@@ -348,30 +379,34 @@ export function TailorPanel({
         </section>
       ) : null}
 
-      {match.strengths.length ? (
-        <section>
-          <h4 className="mb-1.5 text-sm font-semibold text-foreground">What already fits</h4>
-          <ul className="space-y-1 text-xs text-muted-foreground">
-            {match.strengths.map((s) => (
-              <li key={s} className="flex gap-1.5">
-                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                {s}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {match.gaps.length ? (
-        <section>
-          <h4 className="mb-1.5 text-sm font-semibold text-foreground">Gaps to address</h4>
-          <ul className="space-y-1 text-xs text-muted-foreground">
-            {match.gaps.map((g) => (
-              <li key={g} className="flex gap-1.5">
-                <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-500" />
-                {g}
-              </li>
-            ))}
-          </ul>
+      {match.strengths.length || match.gaps.length ? (
+        <section className="space-y-3 rounded-xl border border-border bg-card p-3.5">
+          {match.strengths.length ? (
+            <div>
+              <p className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">What already fits</p>
+              <ul className="space-y-1 text-xs text-foreground">
+                {match.strengths.map((s) => (
+                  <li key={s} className="flex gap-1.5">
+                    <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    {s}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {match.gaps.length ? (
+            <div>
+              <p className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">Gaps to work on</p>
+              <ul className="space-y-1 text-xs text-foreground">
+                {match.gaps.map((g) => (
+                  <li key={g} className="flex gap-1.5">
+                    <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-500" />
+                    {g}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
         </section>
       ) : null}
     </div>

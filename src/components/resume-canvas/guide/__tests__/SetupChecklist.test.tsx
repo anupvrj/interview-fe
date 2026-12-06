@@ -22,8 +22,8 @@ describe("SetupChecklist", () => {
     const { onShowMe } = checklist();
     expect(button("Resume setup: 2 of 5 done")).toBeTruthy();
     click(button("Resume setup"));
-    expect(text()).toContain("2 of 5 done");
-    expect(text()).toContain("Show me →");
+    expect(text()).toContain("Resume setup · 2 of 5");
+    expect(text()).toContain("Show me");
     click(button("Item ats"));
     expect(onShowMe).toHaveBeenCalledWith("ats");
     // Choosing closes the card back to the pill.

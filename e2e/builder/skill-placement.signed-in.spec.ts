@@ -87,18 +87,18 @@ test("editor: an orphan-skills card adds the skill where it belongs @real-ai", a
     // Orphan skills are found in code now, so the card is always there for this resume.
     await expect(box).toBeAttached({ timeout: 45_000 });
     await box.scrollIntoViewIfNeeded();
-    const action = box.getByRole("button", { name: /Add here if true|Update this line/ }).first();
+    const action = box.getByRole("button", { name: /Add this line|Use this line/ }).first();
     await expect(action).toBeVisible({ timeout: 60_000 });
     await page.waitForTimeout(1500); // a beat to see the card before applying (headed runs)
     await action.click();
     await page.waitForTimeout(2500); // the green flash on the page
-    await expect(box.getByText(/Added — check it on the page/).first()).toBeVisible();
+    await expect(box.getByText("In your resume").first()).toBeVisible();
     if (process.env.E2E_SHOT_DIR) await page.screenshot({ path: path.join(process.env.E2E_SHOT_DIR, "skill-placement.png") });
 
     // The box stays put after the add and the live re-score: no reset, no second AI call.
     await page.waitForTimeout(6000);
     await expect(box).toBeVisible();
-    await expect(box.getByText(/Added — check it on the page/).first()).toBeVisible();
+    await expect(box.getByText("In your resume").first()).toBeVisible();
     await expect(box.getByText("Finding where each skill fits")).toHaveCount(0);
     expect(placementCalls).toBe(1);
 
@@ -112,12 +112,14 @@ test("editor: an orphan-skills card adds the skill where it belongs @real-ai", a
     await expect(again).toBeVisible({ timeout: 15_000 });
     expect(placementCalls).toBe(1);
 
-    // "Not relevant" on a skill: saved on the resume, gone from the finding, also after a reload.
-    const skip = again.getByRole("button", { name: "Not relevant" }).first();
-    if (await skip.count()) {
-      const skillName = ((await skip.getAttribute("title")) ?? "").replace(/^Don't suggest | again for this resume$/g, "");
+    // "Keep it, hide this tip" (in the ⋯ menu): saved on the resume, gone from the finding, also after a reload.
+    const more = again.getByRole("button", { name: /^More for / }).first();
+    if (await more.count()) {
+      const skillName = ((await more.getAttribute("aria-label")) ?? "").replace(/^More for /, "");
+      await more.click();
+      const skip = page.getByRole("menuitem", { name: "Keep it, hide this tip" });
       await skip.click();
-      await expect(again.getByText(/Won.t suggest again/)).toBeVisible({ timeout: 15_000 });
+      await expect(again.getByText(/Hidden for this resume/)).toBeVisible({ timeout: 15_000 });
       if (process.env.E2E_SHOT_DIR) await page.screenshot({ path: path.join(process.env.E2E_SHOT_DIR, "skill-not-relevant.png") });
       const saved = (await resumes(page.request, await session(page)).get(r.resumeId)) as {
         atsIgnoredIssues?: Array<{ skill?: string }>;

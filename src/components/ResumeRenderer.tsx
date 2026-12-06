@@ -215,6 +215,9 @@ function ContactIcon({ icon: Icon, size, fontSize }: { icon: React.ComponentType
   );
 }
 
+/** Contact links that can show their own text ("GitHub") with the URL behind it. */
+const LABELLED_LINKS = new Set(["linkedin", "github", "website"]);
+
 /** A link for what people type: a full URL, "linkedin.com/in/x", or just the handle "x". */
 function profileHref(kind: "linkedin" | "github" | "website", raw?: string): string | undefined {
   const value = raw?.trim();
@@ -305,9 +308,23 @@ function renderCondensedRuleInlineList(
   items: string[],
   className: string,
   edit?: InlineEdit,
+  /** One entry per line (certificates, awards): long entries joined by "|" were hard to scan. */
+  stacked?: boolean,
 ): React.ReactNode {
   const filtered = items.map((item, index) => ({ text: item.trim(), index })).filter((item) => item.text);
   if (filtered.length === 0) return null;
+
+  if (stacked) {
+    return (
+      <div className={`${className} ${className}--stacked`}>
+        {filtered.map((item) => (
+          <div key={`${item.text}-${item.index}`} data-item-index={item.index} style={{ marginBottom: "2px" }}>
+            {edit ? edit(item.index, item.text) : item.text}
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div className={className}>
@@ -559,6 +576,28 @@ export function ResumeRenderer({
     <EdText canvas={canvas} path={path} value={value} placeholder={placeholder} />
   );
   const rich = (path: string, placeholder?: string) => richEditProps(canvas, path, placeholder);
+  /**
+   * A contact field. LinkedIn / GitHub / Website can carry their own link text ("GitHub") while
+   * the field itself keeps the URL — the URL is what the PDF link, the website and an ATS read.
+   * On the canvas these open the link editor (text + URL) instead of editing the text inline.
+   */
+  const edC = (type: string, value: string | undefined | null, placeholder?: string) => {
+    if (!LABELLED_LINKS.has(type)) return ed(`personalInfo.${type}`, value, placeholder);
+    const label = (resume.content.personalInfo as Record<string, unknown> | undefined)?.[`${type}Label`];
+    const text = (typeof label === "string" && label.trim()) || value || "";
+    if (!canvas) return text;
+    return (
+      <span
+        className="rx-link"
+        data-rx-link={`personalInfo.${type}`}
+        data-placeholder={text ? undefined : placeholder}
+        role="button"
+        tabIndex={0}
+      >
+        {text}
+      </span>
+    );
+  };
   /**
    * Where a photo would go when there is none: a 1px marker, out of the layout, so the page and
    * the PDF have no gap. The editor anchors its "Add photo" button on it. Nothing outside the editor.
@@ -1154,6 +1193,12 @@ export function ResumeRenderer({
         style={{ fontSize: `${templateStyle.fontSize.small}px`, margin: "2px 0 6px 0", fontStyle: "italic" }}
       >
         Experience: {ed("personalInfo.yearsOfExperience", personalInfo.yearsOfExperience)}
+        {/* A bare number ("3", "3+", "2.5") read as "Experience: 3"; give it its unit. */}
+        {/^\d+(\.\d+)?\+?$/.test(personalInfo.yearsOfExperience.trim())
+          ? Number.parseFloat(personalInfo.yearsOfExperience) === 1 && !personalInfo.yearsOfExperience.includes("+")
+            ? " year"
+            : " years"
+          : null}
       </p>
     ) : null;
 
@@ -1182,7 +1227,8 @@ export function ResumeRenderer({
         const [year, month, day] = personalInfo.dateOfBirth.split("-");
         formattedDate = `${day}-${month}-${year}`;
       }
-      additionalFields.push({ label: "Date of Birth", value: formattedDate });
+      // Editable on the canvas: shown as DD-MM-YYYY, saved back as YYYY-MM-DD (see editor commit).
+      additionalFields.push({ label: "Date of Birth", value: formattedDate, field: "dateOfBirth" });
     }
     // Legacy passport field (for backward compatibility)
     if (personalInfo.passport && !personalInfo.passportNo) {
@@ -1293,7 +1339,7 @@ export function ResumeRenderer({
               }}
             >
               <span style={{ fontWeight: "bold" }}>{field.label}</span> -{" "}
-              {field.field ? ed(`personalInfo.${field.field}`, field.value) : field.value}
+              {field.field ? edC(field.field, field.value) : field.value}
             </div>
           ))}
         </div>
@@ -1328,7 +1374,7 @@ export function ResumeRenderer({
             {field.value && (
               <>
                 {" - "}
-                <span>{field.field ? ed(`personalInfo.${field.field}`, field.value) : field.value}</span>
+                <span>{field.field ? edC(field.field, field.value) : field.value}</span>
               </>
             )}
           </div>
@@ -1409,7 +1455,7 @@ export function ResumeRenderer({
                   style={{ alignItems: "flex-start" }}
                 >
                   <ContactIcon icon={IconComponent} size={13} />
-                  <span style={{ lineHeight: 1.4 }}>{item.prefix ? `${item.prefix} ` : null}{ed(`personalInfo.${item.type}`, item.value, CONTACT_PLACEHOLDERS[item.type])}</span>
+                  <span style={{ lineHeight: 1.4 }}>{item.prefix ? `${item.prefix} ` : null}{edC(item.type, item.value, CONTACT_PLACEHOLDERS[item.type])}</span>
                 </div>
               );
 
@@ -1469,7 +1515,7 @@ export function ResumeRenderer({
                     color: textColor,
                   }}
                 >
-                  {item.prefix ? `${item.prefix} ` : null}{ed(`personalInfo.${item.type}`, item.value, CONTACT_PLACEHOLDERS[item.type])}
+                  {item.prefix ? `${item.prefix} ` : null}{edC(item.type, item.value, CONTACT_PLACEHOLDERS[item.type])}
                 </span>
               </div>
             );
@@ -1514,10 +1560,10 @@ export function ResumeRenderer({
             {index > 0 && contactSeparator}
             {item.href ? (
               <a href={item.href} className="no-underline">
-                {item.prefix ? `${item.prefix} ` : null}{ed(`personalInfo.${item.type}`, item.value, CONTACT_PLACEHOLDERS[item.type])}
+                {item.prefix ? `${item.prefix} ` : null}{edC(item.type, item.value, CONTACT_PLACEHOLDERS[item.type])}
               </a>
             ) : (
-              <>{item.prefix ? `${item.prefix} ` : null}{ed(`personalInfo.${item.type}`, item.value, CONTACT_PLACEHOLDERS[item.type])}</>
+              <>{item.prefix ? `${item.prefix} ` : null}{edC(item.type, item.value, CONTACT_PLACEHOLDERS[item.type])}</>
             )}
           </span>
         ));
@@ -1567,10 +1613,10 @@ export function ResumeRenderer({
                     : { textDecoration: "none", color: textColor }
                 }
               >
-                {item.prefix ? `${item.prefix} ` : null}{ed(`personalInfo.${item.type}`, item.value, CONTACT_PLACEHOLDERS[item.type])}
+                {item.prefix ? `${item.prefix} ` : null}{edC(item.type, item.value, CONTACT_PLACEHOLDERS[item.type])}
               </a>
             ) : (
-              <>{item.prefix ? `${item.prefix} ` : null}{ed(`personalInfo.${item.type}`, item.value, CONTACT_PLACEHOLDERS[item.type])}</>
+              <>{item.prefix ? `${item.prefix} ` : null}{edC(item.type, item.value, CONTACT_PLACEHOLDERS[item.type])}</>
             )}
             {/* Its own element with even space both sides: a trailing " • " lost its space
                 in flex rows ("India •   linkedin"). */}
@@ -1609,10 +1655,12 @@ export function ResumeRenderer({
    */
   const renderListDesign = (
     section: Section,
-    items: string[],
+    items: React.ReactNode[],
     design: ListDesignId,
     isInSidebar: boolean,
     sidebarStyle: React.CSSProperties,
+    /** Entry sections (awards, languages): each item is entry i, so the canvas can select it. */
+    entries = false,
   ) => {
     const textColor = isInSidebar ? templateStyle.colors.sidebarText || "#ffffff" : templateStyle.colors.text;
     const accent = isInSidebar
@@ -1624,8 +1672,19 @@ export function ResumeRenderer({
       color: textColor,
     };
     const id = (i: number) => `${section.id}-design-${i}`;
+    const at = (i: number) => (entries ? { "data-item-index": i } : {});
     let inner: React.ReactNode;
-    if (design === "comma" || design === "dot") {
+    if (design === "stacked") {
+      inner = (
+        <div>
+          {items.map((t, i) => (
+            <div key={i} data-item-id={id(i)} {...at(i)} style={{ ...body, marginBottom: "2px" }}>
+              {t}
+            </div>
+          ))}
+        </div>
+      );
+    } else if (design === "comma" || design === "dot") {
       inner = (
         <p style={{ ...body, margin: 0 }}>
           {items.map((t, i) => (
@@ -1633,7 +1692,7 @@ export function ResumeRenderer({
               {/* The dot sticks to the item before it (no-break space); the line may wrap only
                   after it, so a line never starts with a dot or breaks inside an item. */}
               {i > 0 ? (design === "comma" ? ", " : <>{"\u00A0"}<span style={{ color: accent, padding: "0 2px" }}>·</span>{" "}</>) : null}
-              <span style={{ whiteSpace: design === "dot" ? "nowrap" : undefined }}>{t}</span>
+              <span {...at(i)} style={{ whiteSpace: design === "dot" && !entries ? "nowrap" : undefined }}>{t}</span>
             </React.Fragment>
           ))}
         </p>
@@ -1645,6 +1704,7 @@ export function ResumeRenderer({
             <span
               key={i}
               data-item-id={id(i)}
+              {...at(i)}
               style={{ ...body, display: "inline-block", padding: "1px 8px", border: `1px solid ${accent}`, borderRadius: "4px" }}
             >
               {t}
@@ -1659,7 +1719,7 @@ export function ResumeRenderer({
       inner = (
         <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, columnGap: "16px", rowGap: "2px" }}>
           {items.map((t, i) => (
-            <div key={i} data-item-id={id(i)} style={{ ...body, display: "flex", gap: "6px", minWidth: 0 }}>
+            <div key={i} data-item-id={id(i)} {...at(i)} style={{ ...body, display: "flex", gap: "6px", minWidth: 0 }}>
               {design === "bullets" ? <span aria-hidden style={{ color: accent }}>•</span> : null}
               <span style={{ overflowWrap: "anywhere" }}>{t}</span>
             </div>
@@ -1886,11 +1946,11 @@ export function ResumeRenderer({
                         href={row.href}
                         className={`${template.id}-contact-value no-underline`}
                       >
-                        {row.field ? ed(`personalInfo.${row.field}`, row.value) : row.value}
+                        {row.field ? edC(row.field, row.value) : row.value}
                       </a>
                     ) : (
                       <span className={`${template.id}-contact-value`}>
-                        {row.field ? ed(`personalInfo.${row.field}`, row.value) : row.value}
+                        {row.field ? edC(row.field, row.value) : row.value}
                       </span>
                     )}
                   </div>
@@ -1972,7 +2032,7 @@ export function ResumeRenderer({
                           }}
                         >
                           {item.prefix ? `${item.prefix} ` : null}
-                          {ed(`personalInfo.${item.type}`, item.value, CONTACT_PLACEHOLDERS[item.type])}
+                          {edC(item.type, item.value, CONTACT_PLACEHOLDERS[item.type])}
                         </span>
                       </div>
                     );
@@ -2073,7 +2133,7 @@ export function ResumeRenderer({
                       {field.value && (
                         <>
                           {" - "}
-                          <span>{field.field ? ed(`personalInfo.${field.field}`, field.value) : field.value}</span>
+                          <span>{field.field ? edC(field.field, field.value) : field.value}</span>
                         </>
                       )}
                     </div>
@@ -2172,7 +2232,7 @@ export function ResumeRenderer({
                   {pair.map((field, fieldIndex) => (
                     <div key={fieldIndex}>
                       <span style={{ fontWeight: "bold" }}>{field.label}</span>{" "}
-                      - {field.field ? ed(`personalInfo.${field.field}`, field.value) : field.value}
+                      - {field.field ? edC(field.field, field.value) : field.value}
                     </div>
                   ))}
                 </div>
@@ -4614,6 +4674,23 @@ export function ResumeRenderer({
           );
         }
 
+        // A layout picked on the page: name and level stay editable in every design.
+        const languagesDesign =
+          !languagesSection?.items && supportsListDesigns("languages", template.id) ? sectionDesignOf(resumeLayout, section.id) : null;
+        if (languagesDesign) {
+          const lines = languagesData.map((lang: { name?: string; level?: number; proficiency?: number } | string, i: number) => {
+            if (typeof lang !== "object" || lang === null) return String(lang);
+            const levelLabel = formatCondensedRuleLanguageLevel(Number(lang.level ?? lang.proficiency) || undefined);
+            return (
+              <>
+                {ed(`languages.${i}.name`, lang.name)}
+                {levelLabel ? <> ({edLevel(`languages.${i}`, levelLabel)})</> : canvas ? <> {edLevel(`languages.${i}`, "")}</> : null}
+              </>
+            );
+          });
+          return renderListDesign(section, lines, languagesDesign, isInSidebar, sidebarStyle, true);
+        }
+
         // Get language display configuration
         const langConfig = templateStyle.languageDisplay || {
           showRatings: false,
@@ -4871,6 +4948,26 @@ export function ResumeRenderer({
 
         if (awardsData.length === 0) return null;
 
+        // A layout picked on the page (one per line, two columns, …): every part stays editable.
+        const awardsDesign =
+          executiveAwards.length === 0 && supportsListDesigns("awards", template.id) ? sectionDesignOf(resumeLayout, section.id) : null;
+        if (awardsDesign) {
+          const lines = awardsData.map((award: { title?: string; issuer?: string; date?: string; description?: string }, i: number) => {
+            const about = typeof award.description === "string" ? award.description.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : "";
+            return (
+              <>
+                {ed(`awards.${i}.title`, award.title)}
+                {award.issuer?.trim() || pathRevealed(canvas, `awards.${i}.issuer`) ? <> — {ed(`awards.${i}.issuer`, award.issuer)}</> : null}
+                {award.date || pathRevealed(canvas, `awards.${i}.date`) ? (
+                  <>, {edDate1(`awards.${i}.date`, formatResumeDateForDisplay(String(award.date ?? "")))}</>
+                ) : null}
+                {about ? <>: {/<[a-z]/i.test(String(award.description)) ? about : ed(`awards.${i}.description`, about)}</> : null}
+              </>
+            );
+          });
+          return renderListDesign(section, lines, awardsDesign, isInSidebar, sidebarStyle, true);
+        }
+
         if (isCondensedRule) {
           // Same one-line style as its certificates (awards used to be left out entirely).
           const awardDetail = (award: { issuer?: string; date?: string }) =>
@@ -4892,18 +4989,26 @@ export function ResumeRenderer({
                 canvas && executiveAwards.length === 0
                   ? (i) => {
                       const award = awardsData[i] as { title?: string; issuer?: string; date?: string; description?: string };
-                      const detail = awardDetail(award);
                       const about = awardAbout(award);
                       return (
                         <>
                           {ed(`awards.${i}.title`, award.title)}
-                          {detail ? ` — ${detail}` : null}
+                          {/* Who gave it and when: editable on the page (they used to be plain text,
+                              so a click opened the side form instead). */}
+                          {award.issuer?.trim() || pathRevealed(canvas, `awards.${i}.issuer`) ? <> — {ed(`awards.${i}.issuer`, award.issuer)}</> : null}
+                          {award.date || pathRevealed(canvas, `awards.${i}.date`) ? (
+                            <>
+                              {award.issuer?.trim() ? ", " : " — "}
+                              {edDate1(`awards.${i}.date`, formatResumeDateForDisplay(String(award.date ?? "")))}
+                            </>
+                          ) : null}
                           {/* Editable when it's plain text (editing stripped HTML would drop its formatting). */}
                           {about ? <>: {/<[a-z]/i.test(String(award.description)) ? about : ed(`awards.${i}.description`, about)}</> : null}
                         </>
                       );
                     }
                   : undefined,
+                true,
               )}
             </div>
           );
@@ -5095,11 +5200,21 @@ export function ResumeRenderer({
           // The issue date was saved but never shown here: "Name — Issuer (03/2022)".
           const certDate = (cert: { issueDate?: string } | string) =>
             typeof cert === "object" && cert !== null && cert.issueDate ? formatResumeDateForDisplay(String(cert.issueDate)) : "";
+          // Expiry, credential ID and link were saved (classic editor) but never shown here.
+          const certExtras = (cert: { expiryDate?: string; certificateId?: string; link?: string } | string) => {
+            if (typeof cert !== "object" || cert === null) return [] as { key: string; label: string; value: string }[];
+            const extras: { key: string; label: string; value: string }[] = [];
+            if (cert.expiryDate) extras.push({ key: "expiryDate", label: "Expires ", value: formatResumeDateForDisplay(String(cert.expiryDate)) });
+            if (cert.certificateId?.trim()) extras.push({ key: "certificateId", label: "ID: ", value: cert.certificateId.trim() });
+            if (cert.link?.trim()) extras.push({ key: "link", label: "", value: cert.link.trim() });
+            return extras;
+          };
           const certificateNames = certificatesData.map(
-            (cert: { name?: string; title?: string; issuer?: string; issueDate?: string }) => {
+            (cert: { name?: string; title?: string; issuer?: string; issueDate?: string; expiryDate?: string; certificateId?: string; link?: string }) => {
               const base = [cert.name || cert.title || String(cert), certIssuer(cert)].filter(Boolean).join(" — ");
               const date = certDate(cert);
-              return date ? `${base} (${date})` : base;
+              const extras = certExtras(cert).map((x) => `${x.label}${x.value}`);
+              return [date ? `${base} (${date})` : base, ...extras].join(" · ");
             },
           );
           return (
@@ -5113,7 +5228,7 @@ export function ResumeRenderer({
                 `${template.id}-inline-list`,
                 canvas
                   ? (i, label) => {
-                      const cert = certificatesData[i] as { name?: string; title?: string; issuer?: string; issueDate?: string } | string;
+                      const cert = certificatesData[i] as { name?: string; title?: string; issuer?: string; issueDate?: string; expiryDate?: string; certificateId?: string; link?: string } | string;
                       if (typeof cert !== "object" || cert === null) return label;
                       const issuer = certIssuer(cert);
                       const date = certDate(cert);
@@ -5122,10 +5237,18 @@ export function ResumeRenderer({
                           {ed(`certificates.${i}.${cert.title !== undefined || !cert.name ? "title" : "name"}`, cert.title || cert.name)}
                           {issuer ? <> — {ed(`certificates.${i}.issuer`, issuer)}</> : null}
                           {date ? <> ({edDate1(`certificates.${i}.issueDate`, date)})</> : null}
+                          {certExtras(cert).map((x) => (
+                            <React.Fragment key={x.key}>
+                              {" · "}
+                              {x.label}
+                              {x.key === "expiryDate" ? edDate1(`certificates.${i}.expiryDate`, x.value) : ed(`certificates.${i}.${x.key}`, x.value)}
+                            </React.Fragment>
+                          ))}
                         </>
                       );
                     }
                   : undefined,
+                true,
               )}
             </div>
           );
@@ -5279,7 +5402,8 @@ export function ResumeRenderer({
                       lineHeight: "1.4",
                     }}
                   >
-                    •{" "}
+                    {/* Same marker as this design's experience bullets ("-" in Condensed Rule). */}
+                    {isCondensedRule ? "-" : "•"}{" "}
                     {typeof achievement === "string"
                       ? ed(`achievements.${index}`, achievement)
                       : achievement.title || pathRevealed(canvas, `achievements.${index}.title`)

@@ -18,7 +18,9 @@ test("Word download uses the newly chosen template's design", async ({ page }) =
 
     // Switch to Atlantic Blue (Zilla Slab, navy, shaded section headings).
     await page.getByRole("button", { name: "Designs" }).first().click();
-    await page.getByRole("button", { name: "Apply Atlantic Blue" }).click();
+    // The tile's buttons show on hover.
+    await page.getByRole("button", { name: "Preview your resume in Atlantic Blue" }).hover();
+    await page.getByRole("button", { name: "Use the Atlantic Blue design" }).click();
     await expect(page.locator(".resume-page").filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(1500);
 

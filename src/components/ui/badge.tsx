@@ -45,4 +45,18 @@ const Badge = React.forwardRef<HTMLDivElement, BadgeProps>(
 );
 Badge.displayName = "Badge";
 
-export { Badge };
+/** Marks a paid action. Put it inside the button next to the label. */
+function ProBadge({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn(
+        "ml-1.5 inline-flex items-center rounded-full bg-white/20 px-1.5 py-px text-[10px] font-bold uppercase leading-4 tracking-wide",
+        className
+      )}
+    >
+      Pro
+    </span>
+  );
+}
+
+export { Badge, ProBadge };

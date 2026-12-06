@@ -5,7 +5,9 @@ import { Search } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
-export type PaletteAction = { id: string; label: string; hint?: string; keywords?: string; run: () => void };
+export type PaletteGroup = "Improve" | "Write" | "Look" | "Export";
+export type PaletteAction = { id: string; label: string; hint?: string; keywords?: string; group?: PaletteGroup; run: () => void };
+const GROUP_ORDER: Array<PaletteGroup | undefined> = ["Improve", "Write", "Look", "Export", undefined];
 
 /**
  * ⌘K / Ctrl+K: every editor action one keystroke away (fix all, rewrite a section, tailor, cover
@@ -37,7 +39,9 @@ export function CommandPalette({ actions }: { actions: PaletteAction[] }) {
 
   const list = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return actions.filter((a) => words.every((w) => `${a.label} ${a.keywords ?? ""}`.toLowerCase().includes(w)));
+    return actions
+      .filter((a) => words.every((w) => `${a.label} ${a.keywords ?? ""}`.toLowerCase().includes(w)))
+      .sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group));
   }, [actions, q]);
 
   const run = (a: PaletteAction | undefined) => {
@@ -72,27 +76,37 @@ export function CommandPalette({ actions }: { actions: PaletteAction[] }) {
                 run(list[i]);
               }
             }}
-            placeholder="What do you want to do? e.g. rewrite summary, cover letter"
+            placeholder="What do you want to do? e.g. rewrite summary"
             className="h-12 flex-1 bg-transparent text-sm text-foreground outline-none"
           />
-          <kbd className="rounded border border-border px-1.5 text-[10px] text-muted-foreground">esc</kbd>
+          <kbd className="rounded border border-border px-1.5 text-[10px] text-muted-foreground">⌘K</kbd>
         </div>
         <ul role="listbox" className="max-h-80 overflow-y-auto p-1.5">
           {list.map((a, k) => (
             <li key={a.id} role="option" aria-selected={k === i}>
+              {a.group && a.group !== list[k - 1]?.group ? (
+                <p className="px-3 pb-1 pt-2.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground" aria-hidden>
+                  {a.group}
+                </p>
+              ) : null}
               <button
                 type="button"
                 onMouseEnter={() => setI(k)}
                 onClick={() => run(a)}
-                className={cn("flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm", k === i ? "bg-primary/10 text-foreground" : "text-foreground/90")}
+                className={cn("flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm", k === i ? "bg-primary/10 text-foreground" : "text-foreground/90")}
               >
-                <span>{a.label}</span>
-                {a.hint ? <span className="text-[11px] text-muted-foreground">{a.hint}</span> : null}
+                <span className="min-w-0 truncate">{a.label}</span>
+                {a.hint ? <span className="shrink-0 text-[11px] text-muted-foreground">{a.hint}</span> : null}
               </button>
             </li>
           ))}
           {!list.length ? <li className="px-3 py-6 text-center text-sm text-muted-foreground">No matching action</li> : null}
         </ul>
+        <p className="flex gap-4 border-t border-border px-4 py-2 text-[11px] text-muted-foreground" aria-hidden>
+          <span>↑↓ Move</span>
+          <span>↵ Run</span>
+          <span>Esc Close</span>
+        </p>
       </DialogContent>
     </Dialog>
   );

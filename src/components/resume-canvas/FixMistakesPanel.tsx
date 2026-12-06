@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, CheckCircle2, ChevronDown, Loader2, Plus, RefreshCw, Sparkles, Target } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, Copy, EyeOff, Info, Loader2, Lock, MapPin, RefreshCw, Sparkles } from "lucide-react";
 import { resumeApi } from "@/lib/api";
 import type { ATSCheckId, ATSCheckResult, ATSIssue, ATSReportV3 } from "@/types/atsReport";
 import { countSetAsideIssues } from "@/types/atsReport";
@@ -14,6 +14,9 @@ import { SkillPlacementBox, orphanSkillsFrom, type SkillPlacementApi } from "./S
 import { ScoreBreakdown } from "./ScoreBreakdown";
 import type { AtsParseResult } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { ProBadge } from "@/components/ui/badge";
+import { Chip } from "@/components/ui/chip";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { cn } from "@/lib/utils";
 import { ScoreRing, scoreBand } from "./CanvasChrome";
 import type { CanvasMark } from "./CanvasInteractionLayer";
@@ -323,6 +326,8 @@ export function fixMarks(groups: Array<{ items: FixItem[] }>, resolved: Set<stri
         tone: item.tone,
         wholeWord: item.wordFix,
         section: CHECK_SECTION[item.check.id],
+        // Shown on hover so a highlight says why it's marked before you click it.
+        label: item.issue.title,
       })),
   );
 }
@@ -476,16 +481,9 @@ function CheckRow({
               {missingSkills.length && onAddSkill ? (
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
                   {missingSkills.map((sk) => (
-                    <button
-                      key={sk.name}
-                      type="button"
-                      title="I have this — add it to Skills"
-                      onClick={() => onAddSkill(sk.name)}
-                      className="inline-flex items-center gap-1 rounded-full border border-primary/40 px-2.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/10"
-                    >
-                      <Plus className="h-3 w-3" />
+                    <Chip key={sk.name} add title="I have this — add it to Skills" onClick={() => onAddSkill(sk.name)}>
                       {sk.name}
-                    </button>
+                    </Chip>
                   ))}
                 </div>
               ) : null}
@@ -496,16 +494,9 @@ function CheckRow({
               <p className="text-[11px] font-semibold text-muted-foreground">Have any of these? Add them to Skills</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {jobSkills.map((sk) => (
-                  <button
-                    key={sk}
-                    type="button"
-                    title="I have this — add it to Skills"
-                    onClick={() => onAddSkill(sk)}
-                    className="inline-flex items-center gap-1 rounded-full border border-primary/40 px-2.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/10"
-                  >
-                    <Plus className="h-3 w-3" />
+                  <Chip key={sk} add title="I have this — add it to Skills" onClick={() => onAddSkill(sk)}>
                     {sk}
-                  </button>
+                  </Chip>
                 ))}
               </div>
             </div>
@@ -531,7 +522,7 @@ function CheckRow({
             score < 80 && check.issues.some((i) => !POSITIVE.has(i.kind ?? "")) ? (
               // Its findings were about text that has changed since — the score is from before.
               <p className="text-xs text-muted-foreground">
-                The findings here were about text you&apos;ve since changed. Run the check again to update this score.
+                The findings here were about text you&apos;ve since changed. Use “Run the check again” at the top to update this score.
               </p>
             ) : score < 80 ? (
               // Scored low without pointing at any line: say so rather than suggest the user changed something.
@@ -544,6 +535,46 @@ function CheckRow({
           ) : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** One row of chips instead of on/off switches: All, or just the kinds of tips you pick. */
+function FilterChips({
+  groups,
+  hidden,
+  onChange,
+  count,
+}: {
+  groups: Array<{ title: string; items: FixItem[] }>;
+  hidden?: Set<string>;
+  onChange: (next: Set<string>) => void;
+  count: (item: FixItem) => boolean;
+}) {
+  const kinds = [...TOP_GROUPS].map((title) => ({
+    title,
+    n: (groups.find((g) => g.title === title)?.items ?? []).filter(count).length,
+    on: !hidden?.has(title),
+  }));
+  const all = kinds.every((k) => k.on);
+  const total = kinds.filter((k) => k.on).reduce((n, k) => n + k.n, 0);
+  const pick = (title: string) => {
+    // From "All", a chip shows just that kind; after that, chips add or remove kinds.
+    const shown = new Set(all ? [title] : kinds.filter((k) => k.on !== (k.title === title)).map((k) => k.title));
+    onChange(shown.size === 0 || shown.size === kinds.length ? new Set() : new Set(kinds.map((k) => k.title).filter((t) => !shown.has(t))));
+  };
+  return (
+    <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Show tips for">
+      <Chip selected={all} onClick={() => onChange(new Set())}>
+        All {all ? total : ""}
+      </Chip>
+      {kinds
+        .filter((k) => k.n > 0 || (!all && k.on))
+        .map((k) => (
+          <Chip key={k.title} selected={!all && k.on} onClick={() => pick(k.title)}>
+            {k.title.replace(" (optional)", "")} {k.n}
+          </Chip>
+        ))}
     </div>
   );
 }
@@ -694,10 +725,24 @@ function IssueCard({
         active ? "border-primary shadow-md" : "border-border hover:shadow-sm",
       )}
     >
-      <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-        <span className={cn("h-1.5 w-1.5 rounded-full", item.tone === "error" ? "bg-red-500" : "bg-sky-500")} />
-        {label}
-      </p>
+      <div className="flex items-center gap-1.5">
+        <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+          <span className={cn("h-1.5 w-1.5 rounded-full", item.tone === "error" ? "bg-red-500" : "bg-amber-500")} />
+          {label}
+        </p>
+        <OverflowMenu
+          label="More for this tip"
+          className="-my-1 -mr-1"
+          groups={[
+            [
+              ...(excerpt && typeof navigator !== "undefined" && navigator.clipboard
+                ? [{ label: "Copy the line", icon: <Copy />, onSelect: () => void navigator.clipboard.writeText(excerpt).catch(() => {}) }]
+                : []),
+              { label: "Not relevant", icon: <EyeOff />, onSelect: onIgnore },
+            ],
+          ]}
+        />
+      </div>
       <p className="mt-1.5 text-sm font-medium text-foreground">{heading}</p>
       {excerpt && !isBlank ? (
         <p
@@ -708,6 +753,11 @@ function IssueCard({
           )}
         >
           {isWord ? excerpt : `“${excerpt}”`}
+        </p>
+      ) : null}
+      {active && locatable ? (
+        <p className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-primary">
+          <MapPin className="h-3 w-3" aria-hidden /> Highlighted on your resume · ⌘/Ctrl-click to pick several
         </p>
       ) : null}
       {applied ? (
@@ -736,17 +786,13 @@ function IssueCard({
           {howToFix}
         </p>
       ) : null}
-      {chips.length ? <p className="mt-2 text-[11px] font-semibold text-muted-foreground">Replace with:</p> : null}
-      <div className="mt-2.5 flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
+      {chips.length ? <p className="mt-2 text-[11px] font-semibold text-muted-foreground">Tap a word to swap it in:</p> : null}
+      {chips.length || (canTapRewrite && !onApplyRewrite && !orphanSkills.length) ? (
+      <div className="mt-2 flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
         {chips.map((chip) => (
-          <button
-            key={chip}
-            type="button"
-            onClick={() => onApply(chip)}
-            className="rounded-full border border-primary/40 bg-background px-3 py-1 text-xs font-semibold text-primary hover:bg-primary hover:text-primary-foreground"
-          >
+          <Chip key={chip} onClick={() => onApply(chip)} className="px-3 py-1 font-semibold">
             {chip}
-          </button>
+          </Chip>
         ))}
         {canTapRewrite && !onApplyRewrite && !orphanSkills.length ? (
           <button
@@ -758,6 +804,11 @@ function IssueCard({
             {issue.rewriteSuggestion}
           </button>
         ) : null}
+      </div>
+      ) : null}
+      {orphanSkills.length && skillPlacement ? <SkillPlacementBox skills={orphanSkills} api={skillPlacement} /> : null}
+      {/* One main fix, plus Mark done. Everything else is in the ⋯ menu. */}
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
         {role ? (
           <button
             type="button"
@@ -777,11 +828,19 @@ function IssueCard({
             className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
           >
             {ai.loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-            Ask AI Coach
+            Rewrite with AI
+          </button>
+        ) : null}
+        {onDone ? (
+          <button
+            type="button"
+            onClick={onDone}
+            className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <Check className="h-3 w-3" /> Mark done
           </button>
         ) : null}
       </div>
-      {orphanSkills.length && skillPlacement ? <SkillPlacementBox skills={orphanSkills} api={skillPlacement} /> : null}
       {role && ai.options.length ? (
         <div onClick={(e) => e.stopPropagation()}>
           <p className="mt-2 text-[11px] text-muted-foreground">
@@ -844,22 +903,12 @@ function IssueCard({
         </ul>
       ) : null}
       {ai.error ? <p className="mt-1.5 text-xs text-muted-foreground">{ai.error}</p> : null}
-      <div className="mt-2 flex justify-end gap-3" onClick={(e) => e.stopPropagation()}>
-        {onDone ? (
-          <button type="button" onClick={onDone} className="text-xs font-semibold text-primary hover:underline">
-            Mark done
-          </button>
-        ) : null}
-        <button type="button" onClick={onIgnore} className="text-xs font-semibold text-muted-foreground hover:text-foreground">
-          Dismiss
-        </button>
-      </div>
     </div>
   );
 }
 
 export function FixMistakesPanel({
-  onReplayTour,
+  top,
   report,
   score,
   checking,
@@ -873,6 +922,7 @@ export function FixMistakesPanel({
   onRecheck,
   onFixAll,
   fixingAll = false,
+  fixAllLocked = false,
   skillPlacement,
   onTailor,
   onCheckAtsParse,
@@ -894,12 +944,12 @@ export function FixMistakesPanel({
   extra,
   children,
 }: {
+  /** Sample-text notice and "What's left for you": shown under the score. */
+  top?: React.ReactNode;
   /** The score before the AI rewrite ("Improve with AI", or the rewrite kept at sign-up). */
   improvedFrom?: number;
   /** Brings back the findings they set aside (Ignore / Mark as fixed). */
   onRestoreSetAside?: () => Promise<void>;
-  /** Shows the ATS tour again. */
-  onReplayTour?: () => void;
   /** The whole bullet a quote is part of (AI Coach rewrites that, not just the quote). */
   lineOf?: (quote: string) => string | null;
   /** Live placeholder findings (sample text the report may not know about yet). */
@@ -935,6 +985,8 @@ export function FixMistakesPanel({
   onCheckAtsParse?: () => Promise<AtsParseResult>;
   /** "Fix all with AI": rewrite to fix every AI-fixable finding, then review each change. */
   onFixAll?: () => void;
+  /** Fix all is a paid feature this person doesn't have: show a lock (clicking still opens the upgrade). */
+  fixAllLocked?: boolean;
   /** Orphan skills: where each belongs on the resume, added on one click. */
   skillPlacement?: SkillPlacementApi;
   fixingAll?: boolean;
@@ -1027,83 +1079,93 @@ export function FixMistakesPanel({
     [groups],
   );
   const band = scoreBand(score);
+  const [showBreakdown, setShowBreakdown] = useState(false);
 
   return (
-    <div className="space-y-4 p-4">
-      <div data-guide="ats-score" className="flex items-center gap-4 rounded-2xl bg-gradient-to-br from-primary/10 via-background to-background p-4 ring-1 ring-border">
-        <ScoreRing score={score} size={64} busy={checking} />
-        <div className="min-w-0 flex-1">
-          <p className={cn("text-xs font-bold uppercase tracking-wide", band.text)}>{band.label}</p>
-          <p className="mt-0.5 text-sm font-semibold text-foreground">
-            {open > 0 ? `${open} thing${open === 1 ? "" : "s"} to improve` : "Nothing urgent to improve"}
+    <div className="relative space-y-4 p-4" aria-busy={checking}>
+      {/* While the check runs, only its button spins; the rest of the panel is veiled so nothing
+          is applied to a report that's about to be replaced. */}
+      {checking ? <div className="absolute inset-0 z-[5] cursor-progress rounded-none bg-background/60 backdrop-blur-[1px]" aria-hidden /> : null}
+      <div data-guide="ats-score" className="relative rounded-2xl bg-gradient-to-br from-primary/10 via-background to-background p-4 ring-1 ring-border">
+        <div className="flex items-center gap-4">
+          <ScoreRing score={score} size={64} />
+          <div className="min-w-0 flex-1">
+            <p className={cn("text-xs font-bold uppercase tracking-wide", band.text)}>{band.label}</p>
+            <p className="mt-0.5 text-sm font-semibold text-foreground">
+              {open > 0 ? `${open} thing${open === 1 ? "" : "s"} to improve` : "Nothing urgent to improve"}
+            </p>
+            {!checking && !edited && fixedCount ? (
+              <p className="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">{fixedCount} fixed this session</p>
+            ) : null}
+          </div>
+        </div>
+        {edited && !checking ? (
+          <p className="mt-3 flex items-start gap-1.5 text-xs text-muted-foreground">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /> You&apos;ve edited since this check. Run it again to update the score.
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {checking
-              ? "Checking your resume again…"
-              : edited
-                ? "You've edited since the last check — re-run to update."
-                : "How clean the resume reads. For fit to a posting, use Job match."}
+        ) : null}
+        {!edited && typeof improvedFrom === "number" && typeof score === "number" && score > improvedFrom ? (
+          <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">Up from {improvedFrom} after the AI rewrite.</p>
+        ) : null}
+        {sampleLeft > 0 && typeof improvedFrom === "number" ? (
+          <p className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
+            The AI rewrite left {sampleLeft} spot{sampleLeft === 1 ? "" : "s"} like {"{XX%}"} for your real numbers. Fill
+            {sampleLeft === 1 ? " it" : " them"} in to lift your score.
           </p>
-          {!edited && typeof improvedFrom === "number" && typeof score === "number" && score > improvedFrom ? (
-            <p className="mt-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-              Up from {improvedFrom} after the AI rewrite.
-            </p>
-          ) : null}
-          {sampleLeft > 0 && typeof improvedFrom === "number" ? (
-            <p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
-              The AI rewrite left {sampleLeft} spot{sampleLeft === 1 ? "" : "s"} like {"{XX%}"} for your real numbers. Fill
-              {sampleLeft === 1 ? " it" : " them"} in to lift your score.
-            </p>
-          ) : sampleLeft > 0 ? (
-            <p className="mt-1 text-xs font-semibold text-rose-600 dark:text-rose-400">
-              Held below 60 while sample text remains — replace it first.
-            </p>
+        ) : sampleLeft > 0 ? (
+          <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">Held below 60 while sample text remains — replace it first.</p>
+        ) : null}
+        {unfinished.length ? (
+          <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">
+            {unfinished.length} check{unfinished.length === 1 ? "" : "s"} didn&apos;t finish ({unfinished.join(", ")}), so the score may be a little
+            off. Running the check again usually fixes it.
+          </p>
+        ) : null}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={onRecheck} disabled={checking} className="relative z-10">
+            {checking ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
+            {checking ? "Checking…" : "Run the check again"}
+          </Button>
+          {report ? (
+            <Button type="button" size="sm" variant="ghost" aria-expanded={showBreakdown} onClick={() => setShowBreakdown((v) => !v)}>
+              What&apos;s in the score
+            </Button>
           ) : null}
         </div>
+        {showBreakdown && report ? (
+          <div className="mt-3">
+            <ScoreBreakdown report={report} />
+          </div>
+        ) : null}
+        <p className="mt-3 text-[11px] text-muted-foreground">
+          How clean the resume reads. For fit to a posting, use{" "}
+          <button type="button" onClick={onTailor} className="font-semibold text-primary hover:underline">
+            Job match
+          </button>
+          .
+        </p>
       </div>
+      {top}
       {onFixAll && report && report.issueCount > 0 ? (
         <div data-testid="fix-all" className="rounded-xl border border-primary/30 bg-primary/5 p-3">
-          <Button type="button" size="sm" className="w-full" onClick={onFixAll} disabled={fixingAll || checking}>
-            {fixingAll ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
+          <p className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
+            <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden /> Fix all with AI
+            {fixAllLocked ? <ProBadge className="bg-primary/15 text-primary" /> : null}
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            {fixingAll
+              ? "Rewriting now… about a minute. You can keep editing."
+              : "Rewrites wording, repetition and structure from what's already in your resume, then re-checks. You review every change and can undo any line. Things only you know (real numbers, dates, skills) stay in your list."}
+          </p>
+          <Button type="button" size="sm" className="mt-2.5 w-full" onClick={onFixAll} disabled={fixingAll || checking}>
+            {fixingAll ? (
+              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            ) : fixAllLocked ? (
+              <Lock className="mr-1.5 h-3.5 w-3.5" />
+            ) : (
+              <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+            )}
             {fixingAll ? "Fixing with AI… (about a minute)" : "Fix all with AI"}
-          </Button>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
-            Rewrites wording, repetition and structure from what&apos;s already in your resume, then re-checks. You review every
-            change and can undo any line. Things only you know (real numbers, dates, skills) stay in your list.
-          </p>
-        </div>
-      ) : null}
-      <div className="flex gap-2">
-        <Button type="button" size="sm" variant="outline" className="flex-1" onClick={onRecheck} disabled={checking}>
-          {checking ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
-          {checking ? "Checking…" : "Run check again"}
-        </Button>
-        <Button type="button" size="sm" variant="outline" className="flex-1" onClick={onTailor}>
-          <Target className="mr-1.5 h-3.5 w-3.5" />
-          Job match
-        </Button>
-      </div>
-
-      {extra}
-      {report ? <ScoreBreakdown report={report} /> : null}
-      {onCheckAtsParse ? <AtsParseCard onCheck={onCheckAtsParse} /> : null}
-      {onReplayTour ? (
-        <button type="button" onClick={onReplayTour} className="flex min-h-8 items-center text-xs font-medium text-muted-foreground hover:text-foreground">
-          How does this work?
-        </button>
-      ) : null}
-
-      {unfinished.length ? (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-          <p className="font-semibold">
-            {unfinished.length} check{unfinished.length === 1 ? "" : "s"} didn&apos;t finish
-          </p>
-          <p className="mt-1">
-            {unfinished.join(", ")} — these count as 0 in your score until they run. Running the check again usually fixes it.
-          </p>
-          <Button type="button" size="sm" variant="outline" className="mt-2" onClick={onRecheck} disabled={checking}>
-            {checking ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
-            Check again
           </Button>
         </div>
       ) : null}
@@ -1113,14 +1175,21 @@ export function FixMistakesPanel({
         const visible = top
           .map((g) => ({ ...g, items: g.items.filter((i) => !i.incomplete && !resolved.has(i.id)) }))
           .filter((g) => g.items.length);
-        if (!visible.length) return null;
+        const filtering = !!hiddenGroups && [...TOP_GROUPS].some((t) => hiddenGroups.has(t));
+        if (!visible.length && !filtering) return null;
         return (
           <div className="space-y-4">
             <div>
-              <p className="font-mono text-[11px] uppercase tracking-wider text-primary">Fix these first</p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Borders are tinted by section (summary, experience, skills…). Cmd/Ctrl+click to keep several highlighted.
-              </p>
+              <div className="flex items-baseline justify-between">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-primary">Fix these first</p>
+                <span className="text-[11px] tabular-nums text-muted-foreground">{visible.reduce((n, g) => n + g.items.length, 0)}</span>
+              </div>
+              {onHiddenGroupsChange ? (
+                <FilterChips groups={groups} hidden={hiddenGroups} onChange={onHiddenGroupsChange} count={(i) => !i.incomplete && !resolved.has(i.id) && !isApplied(i)} />
+              ) : null}
+              {filtering ? (
+                <p className="mt-1.5 text-[11px] text-muted-foreground">Tips you filtered out are hidden here and on the page. Your score still counts them.</p>
+              ) : null}
             </div>
             {visible.map((group) => (
               <section key={group.title}>
@@ -1153,6 +1222,8 @@ export function FixMistakesPanel({
           </div>
         );
       })()}
+
+      {extra}
 
       {report ? (
         <div className="flex items-baseline justify-between border-t border-border pt-3">
@@ -1215,62 +1286,9 @@ export function FixMistakesPanel({
           })
         : null}
 
+      {onCheckAtsParse ? <AtsParseCard onCheck={onCheckAtsParse} /> : null}
       {onRestoreSetAside ? <SetAsideLink count={countSetAsideIssues(report)} onRestore={onRestoreSetAside} /> : null}
 
-      {onHiddenGroupsChange ? (
-        <section className="border-t border-border pt-3">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Show suggestions for</p>
-          <div className="mt-1.5 divide-y divide-border/60">
-            {[...TOP_GROUPS].map((title) => {
-              const on = !hiddenGroups?.has(title);
-              const count = (groups.find((g) => g.title === title)?.items ?? []).filter(
-                (i) => !i.incomplete && !resolved.has(i.id) && !isApplied(i),
-              ).length;
-              return (
-                <button
-                  key={title}
-                  type="button"
-                  role="switch"
-                  aria-checked={on}
-                  onClick={() => {
-                    const next = new Set(hiddenGroups ?? []);
-                    if (on) next.add(title);
-                    else next.delete(title);
-                    onHiddenGroupsChange(next);
-                  }}
-                  className="group flex w-full items-center gap-3 py-2 text-left focus-visible:outline-none"
-                >
-                  <span className={cn("min-w-0 flex-1 text-sm", on ? "text-foreground" : "text-muted-foreground")}>{title}</span>
-                  {count ? (
-                    <span className={cn("rounded-full px-1.5 text-[11px] font-semibold tabular-nums", on ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
-                      {count}
-                    </span>
-                  ) : null}
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors group-focus-visible:ring-2 group-focus-visible:ring-primary/40",
-                      on ? "bg-primary" : "bg-muted-foreground/30",
-                    )}
-                  >
-                    <span className={cn("h-4 w-4 rounded-full bg-white shadow transition-transform", on ? "translate-x-[18px]" : "translate-x-0.5")} />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          {hiddenGroups && [...TOP_GROUPS].some((t) => hiddenGroups.has(t)) ? (
-            <p className="mt-1 text-[11px] text-muted-foreground">Switched-off suggestions are hidden from this list and the page. Your score still counts them.</p>
-          ) : null}
-        </section>
-      ) : null}
-
-      {fixedCount ? (
-        <p className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300">
-          <Check className="h-3.5 w-3.5" />
-          {fixedCount} fixed this session
-        </p>
-      ) : null}
     </div>
   );
 }

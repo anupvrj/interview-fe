@@ -1021,7 +1021,7 @@ export default function NewResumePage() {
         <div className="space-y-6">
           {!uploadedFile && !quickHackathon ? (
             <div>
-              <div className="flex items-center gap-3 text-[12.5px] font-medium text-muted-foreground">
+              <div className="flex items-center gap-3 text-[13.5px] font-semibold text-foreground/80">
                 <span className="h-px flex-1 bg-border" />
                 No resume to hand?
                 <span className="h-px flex-1 bg-border" />
@@ -1033,16 +1033,16 @@ export default function NewResumePage() {
                     track("resume_creation_started", { source: "linkedin" });
                     setImportSource("linkedin");
                   }}
-                  className="group flex h-14 items-center gap-3 rounded-xl border border-border bg-card px-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[0_14px_30px_-18px_rgba(75,63,208,.6)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="group flex min-h-[4.25rem] items-center gap-3 rounded-xl border border-primary/35 bg-primary/[0.07] px-4 py-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/70 hover:bg-primary/[0.12] hover:shadow-[0_14px_30px_-18px_rgba(75,63,208,.6)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:bg-primary/[0.12] dark:hover:bg-primary/20"
                 >
-                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#0A66C2] text-white">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[#0A66C2] text-white">
                     <Linkedin className="size-4" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[14.5px] font-semibold text-foreground">Import from LinkedIn</span>
-                    <span className="block truncate text-[12px] text-muted-foreground">Paste your profile link</span>
+                    <span className="block text-[15px] font-semibold text-foreground">Import from LinkedIn</span>
+                    <span className="block truncate text-[12.5px] text-foreground/70">Paste your profile link</span>
                   </span>
-                  <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                  <ArrowRight className="size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5" />
                 </button>
                 <button
                   type="button"
@@ -1050,16 +1050,16 @@ export default function NewResumePage() {
                     track("resume_creation_started", { source: "chat" });
                     setShowChatModeModal(true);
                   }}
-                  className="group flex h-14 items-center gap-3 rounded-xl border border-border bg-card px-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[0_14px_30px_-18px_rgba(75,63,208,.6)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  className="group flex min-h-[4.25rem] items-center gap-3 rounded-xl border border-primary/35 bg-primary/[0.07] px-4 py-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/70 hover:bg-primary/[0.12] hover:shadow-[0_14px_30px_-18px_rgba(75,63,208,.6)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary dark:bg-primary/[0.12] dark:hover:bg-primary/20"
                 >
-                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#7367F0] to-[#1F8FFF] text-white">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-[#7367F0] to-[#1F8FFF] text-white">
                     <Mic className="size-4" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[14.5px] font-semibold text-foreground">Build it with AI</span>
-                    <span className="block truncate text-[12px] text-muted-foreground">Answer by chat or voice</span>
+                    <span className="block text-[15px] font-semibold text-foreground">Build it with AI</span>
+                    <span className="block truncate text-[12.5px] text-foreground/70">Answer by chat or voice</span>
                   </span>
-                  <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                  <ArrowRight className="size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5" />
                 </button>
               </div>
             </div>

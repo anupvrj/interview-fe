@@ -23,6 +23,10 @@ interface LayoutNumberFieldProps {
   max: number;
   step?: number;
   onChange: (value: number) => void;
+  /** Label on the left, stepper on the right (one row). */
+  inline?: boolean;
+  /** Shown after the number, e.g. "pt" or "mm". */
+  unit?: string;
 }
 
 function LayoutNumberField({
@@ -32,6 +36,8 @@ function LayoutNumberField({
   max,
   step = 0.5,
   onChange,
+  inline = false,
+  unit,
 }: LayoutNumberFieldProps) {
   const [draft, setDraft] = useState<string | null>(null);
 
@@ -56,8 +62,8 @@ function LayoutNumberField({
   };
 
   return (
-    <div className="space-y-1">
-      <Label className="block text-xs font-normal text-muted-foreground">{label}</Label>
+    <div className={inline ? "flex items-center justify-between gap-2" : "space-y-1"}>
+      <Label className={inline ? "text-xs font-normal text-foreground" : "block text-xs font-normal text-muted-foreground"}>{label}</Label>
       <div className="flex items-center gap-1">
         <Button
           type="button"
@@ -95,8 +101,9 @@ function LayoutNumberField({
             }
           }}
           className={INPUT_CLASS}
-          aria-label={label}
+          aria-label={unit ? `${label} (${unit})` : label}
         />
+        {unit ? <span className="w-5 text-[11px] text-muted-foreground">{unit}</span> : null}
         <Button
           type="button"
           variant="outline"

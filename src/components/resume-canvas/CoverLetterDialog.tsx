@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Copy, Download, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { resumeApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -74,15 +76,18 @@ export function CoverLetterDialog({
         {!state.text ? (
           <div className="space-y-3">
             <div className="grid gap-2 sm:grid-cols-2">
-              <input aria-label="Company" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Company (optional)" className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground" />
               <input aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Role (optional)" className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground" />
+              <input aria-label="Company" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Company (optional)" className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground" />
             </div>
             <textarea aria-label="Job post" value={jd} onChange={(e) => setJd(e.target.value)} rows={6} placeholder="Paste the job post (optional, recommended)" className="w-full resize-y rounded-lg border border-border bg-background p-3 text-sm text-foreground" />
-            <div className="flex flex-wrap gap-1.5">
+            <div role="group" aria-labelledby="cover-letter-tone" className="flex flex-wrap items-center gap-1.5">
+              <span id="cover-letter-tone" className="mr-1 text-xs font-semibold text-muted-foreground">
+                Tone
+              </span>
               {TONES.map((t) => (
-                <button key={t} type="button" aria-pressed={tone === t} onClick={() => setTone(t)} className={cn("rounded-full border px-3 py-1 text-xs font-medium", tone === t ? "border-primary bg-primary text-primary-foreground" : "border-border text-foreground hover:border-primary/60")}>
+                <Chip key={t} selected={tone === t} onClick={() => setTone(t)}>
                   {t}
-                </button>
+                </Chip>
               ))}
             </div>
             {state.error ? <p className="text-xs text-destructive">{state.error}</p> : null}
@@ -96,8 +101,8 @@ export function CoverLetterDialog({
           <div className="space-y-3">
             <textarea aria-label="Cover letter" value={state.text} onChange={(e) => setState((s) => ({ ...s, text: e.target.value }))} rows={16} className="w-full resize-y rounded-lg border border-border bg-background p-3 text-sm leading-relaxed text-foreground" data-testid="cover-letter-text" />
             {state.dropped ? <p className="text-[11px] text-muted-foreground">Left out {state.dropped} sentence{state.dropped === 1 ? "" : "s"} that added things not on your resume.</p> : null}
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="ghost" onClick={() => setState({ loading: false })}>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button variant="ghost" className="mr-auto" onClick={() => setState({ loading: false })}>
                 <RefreshCw className="mr-1.5 h-4 w-4" /> Start over
               </Button>
               <Button
@@ -110,12 +115,10 @@ export function CoverLetterDialog({
               >
                 <Copy className="mr-1.5 h-4 w-4" /> {copied ? "Copied" : "Copy"}
               </Button>
-              <Button variant="outline" onClick={() => void download("txt")}>
-                .txt
-              </Button>
               <Button onClick={() => void download("docx")}>
                 <Download className="mr-1.5 h-4 w-4" /> Word
               </Button>
+              <OverflowMenu label="More ways to save" className="h-9 w-9" groups={[[{ label: "Download as .txt", onSelect: () => void download("txt") }]]} />
             </div>
           </div>
         )}

@@ -2,7 +2,7 @@
 
 import { track } from "@/lib/analytics/productEvents";
 import { useEffect, useState } from "react";
-import { Loader2, MessageCircleQuestion, Sparkles, Target, Wand2 } from "lucide-react";
+import { ChevronRight, Gauge, Info, Loader2, MessageCircleQuestion, Pencil, Sparkles, Target } from "lucide-react";
 import { resumeApi } from "@/lib/api";
 import type { SuggestionAt } from "@/lib/suggestionApply";
 import { spliceSelection, type AiSelection } from "@/lib/aiSelection";
@@ -141,8 +141,17 @@ export function AiAssistPanel({
     <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-6">
       <section className="rounded-xl border border-border bg-card p-3.5">
         <h4 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-          <Wand2 className="h-4 w-4 text-primary" />
-          Reword with AI Coach
+          <Sparkles className="h-4 w-4 text-primary" aria-hidden />
+          <span className="flex-1">Reword with AI Coach</span>
+          <span
+            tabIndex={0}
+            role="img"
+            aria-label="How AI Coach works: it only rewords what you wrote. Where a number would help, it leaves [X%] for you to fill in."
+            title="AI only rewords what you wrote. Where a number would help, it leaves [X%] for you to fill in."
+            className="grid h-6 w-6 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <Info className="h-3.5 w-3.5" aria-hidden />
+          </span>
         </h4>
         {target ? (
           <>
@@ -185,8 +194,8 @@ export function AiAssistPanel({
             })()}
             {isSampleText(target.text) ? (
               <p className="mt-3 rounded-lg bg-amber-50 px-2.5 py-2 text-xs leading-relaxed text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-                This is still sample text. Write what you actually did in a few words first — AI will then make it sound sharper,
-                without inventing anything.
+                This is still sample text. Write what you really did in a few words first. AI will make it sharper without making
+                anything up.
               </p>
             ) : null}
             {/* The first ask is the big button; after that, new options and Rewrite live in the card. */}
@@ -224,74 +233,84 @@ export function AiAssistPanel({
                 }}
               />
             ) : null}
-            {target.kind === "bullet" && canRewrite(target.text) ? (
-              <div className="mt-3 border-t border-border pt-3">
-                <Button type="button" size="sm" variant="outline" className="w-full" onClick={() => void practice()} disabled={defendLoading}>
-                  {defendLoading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <MessageCircleQuestion className="mr-1.5 h-3.5 w-3.5" />}
-                  Practice defending this line
-                </Button>
-                {defend?.length ? (
-                  <ol data-testid="ai-coach-defend" className="mt-2.5 space-y-2 text-xs">
-                    {defend.map((q, i) => (
-                      <li key={i} className="rounded-lg bg-muted/60 px-2.5 py-2">
-                        <p className="font-medium text-foreground">
-                          {i + 1}. {q.question}
-                        </p>
-                        <p className="mt-1 text-muted-foreground">A strong answer shows: {q.showWith}</p>
-                      </li>
-                    ))}
-                  </ol>
-                ) : null}
-                {defend?.length ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="mt-2 w-full"
-                    onClick={() => {
-                      saveMockFocusLines([{ text: currentText, questions: defend.map((q) => q.question) }]);
-                      track("resume_ai_defend_requested", { kind: "mock_interview" });
-                      window.location.assign("/dashboard/interviews/new");
-                    }}
-                  >
-                    Practice it in a mock interview
-                  </Button>
-                ) : null}
-              </div>
+            {!suggestions.length && !loading ? (
+              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                AI only rewords what you wrote. If a number would help, it leaves [X%] for you to fill in.
+              </p>
             ) : null}
-            <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-              AI only rewords what you wrote. Where a result would be stronger with a number, it leaves a [X%] for you to fill in.
-            </p>
           </>
         ) : (
-          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-            Click into any bullet point or your summary on the page, then come back here for three better ways to say it.
+          <p className="mt-2 flex items-start gap-2 rounded-lg bg-muted/60 px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
+            <Pencil className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+            Click any bullet or your summary on the page. You&apos;ll get 3 better ways to say it.
           </p>
         )}
       </section>
+      {target?.kind === "bullet" && canRewrite(target.text) ? (
+        <section className="rounded-xl border border-border bg-card p-3.5">
+          <h4 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+            <MessageCircleQuestion className="h-4 w-4 text-primary" aria-hidden />
+            Practise defending this line
+          </h4>
+          {!defend?.length ? (
+            <>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                {defendLoading ? "Thinking of questions…" : "See the questions an interviewer may ask about this bullet, and what a strong answer shows."}
+              </p>
+              <Button type="button" size="sm" variant="outline" className="mt-2.5 w-full" onClick={() => void practice()} disabled={defendLoading}>
+                {defendLoading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <MessageCircleQuestion className="mr-1.5 h-3.5 w-3.5" />}
+                Show interview questions
+              </Button>
+            </>
+          ) : (
+            <>
+              <ol data-testid="ai-coach-defend" className="mt-2.5 space-y-2 text-xs">
+                {defend.map((q, i) => (
+                  <li key={i} className="rounded-lg bg-muted/60 px-2.5 py-2">
+                    <p className="font-medium text-foreground">
+                      {i + 1}. {q.question}
+                    </p>
+                    <p className="mt-1 text-muted-foreground">A strong answer shows: {q.showWith}</p>
+                  </li>
+                ))}
+              </ol>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="mt-2.5 w-full"
+                onClick={() => {
+                  saveMockFocusLines([{ text: currentText, questions: defend.map((q) => q.question) }]);
+                  track("resume_ai_defend_requested", { kind: "mock_interview" });
+                  window.location.assign("/dashboard/interviews/new");
+                }}
+              >
+                Practise in a mock interview
+              </Button>
+            </>
+          )}
+        </section>
+      ) : null}
       <section className="space-y-2">
-        <button
-          type="button"
-          onClick={onTailor}
-          className="flex w-full items-start gap-2.5 rounded-xl border border-border bg-card p-3 text-left hover:border-primary/60"
-        >
-          <Target className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-          <span>
-            <span className="block text-sm font-semibold text-foreground">Match a job</span>
-            <span className="block text-xs text-muted-foreground">Paste a job description and match your resume to it.</span>
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={onFixMistakes}
-          className="flex w-full items-start gap-2.5 rounded-xl border border-border bg-card p-3 text-left hover:border-primary/60"
-        >
-          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-          <span>
-            <span className="block text-sm font-semibold text-foreground">Raise my score</span>
-            <span className="block text-xs text-muted-foreground">See the ATS report and apply suggested fixes.</span>
-          </span>
-        </button>
+        <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">More ways to improve</p>
+        {[
+          { icon: Target, title: "Match a job", note: "Paste a job ad. Opens the Job match tab.", onClick: onTailor },
+          { icon: Gauge, title: "Raise my score", note: "See what to fix. Opens the ATS score tab.", onClick: onFixMistakes },
+        ].map(({ icon: Icon, title, note, onClick }) => (
+          <button
+            key={title}
+            type="button"
+            onClick={onClick}
+            className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-card p-3 text-left hover:border-primary/60"
+          >
+            <Icon className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-foreground">{title}</span>
+              <span className="block text-xs text-muted-foreground">{note}</span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+          </button>
+        ))}
       </section>
     </div>
   );

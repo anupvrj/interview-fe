@@ -7,7 +7,6 @@ import type { SectionWithColumn } from "@/lib/sectionColumnUtils";
 import { canDeleteSection, getSectionBoxLabel, isSectionLocked, type RearrangeLayoutType } from "@/lib/rearrange-sections";
 import { dropSection, moveSectionWithinColumn, organizeSectionColumns, sectionMoveBounds } from "@/lib/sectionLayout";
 import { Button } from "@/components/ui/button";
-import { appPrimaryButton } from "@/lib/app-theme";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
@@ -172,7 +171,7 @@ function SectionBox({
         "relative flex min-h-[40px] items-center gap-1 rounded-md border py-1.5 pl-1 pr-1 text-xs font-semibold text-foreground transition-all sm:min-h-[48px] sm:gap-1.5 sm:pl-2 sm:text-sm",
         locked
           ? "cursor-not-allowed border-dashed border-border bg-muted/40 text-muted-foreground"
-          : "cursor-grab border-[#7367F0]/25 bg-[#7367F0]/[0.08] hover:border-[#7367F0]/45 hover:bg-[#7367F0]/[0.14] dark:border-[#7367F0]/35 dark:bg-[#7367F0]/[0.16] dark:hover:bg-[#7367F0]/[0.24]",
+          : "group cursor-grab border-border bg-card hover:border-primary/50",
         dragging && "opacity-40",
       )}
     >
@@ -205,7 +204,8 @@ function SectionBox({
       </span>
       <span className="min-w-0 flex-1 truncate leading-tight">{label}</span>
       {locked ? null : (
-        <span className="flex shrink-0 items-center">
+        // Drag is the main way; the arrows show on hover and for keyboard users.
+        <span className="flex shrink-0 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
           <IconButton label={`Move ${label} up`} disabled={!canUp} onClick={() => onMove(section.id, -1)}>
             <ArrowUp className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden />
           </IconButton>
@@ -241,6 +241,26 @@ export function RearrangeSectionsDialog({
   onSectionDelete,
 }: RearrangeSectionsDialogProps) {
   const columns = useMemo(() => organizeSectionColumns(sections, layoutType, template), [sections, layoutType, template]);
+  // The order when the dialog opened: Cancel puts it back (changes show on the page as you go).
+  const openedWith = useRef<SectionWithColumn[] | null>(null);
+  useEffect(() => {
+    openedWith.current = open ? sections : null;
+    // Only on open/close, not on each change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const cancel = () => {
+    const before = openedWith.current;
+    if (before) {
+      const now = new Map(sections.map((s) => [s.id, s]));
+      // Deleted sections stay deleted; new ones (none expected) keep their place at the end.
+      const restored = before
+        .filter((s) => now.has(s.id))
+        .map((s) => ({ ...now.get(s.id)!, column: s.column, visible: s.visible }));
+      const changed = restored.length !== sections.length || restored.some((s, i) => s.id !== sections[i]?.id || s.column !== sections[i]?.column || s.visible !== sections[i]?.visible);
+      if (changed) onSectionsChange([...restored, ...sections.filter((s) => !before.some((b) => b.id === s.id))]);
+    }
+    onOpenChange(false);
+  };
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const draggedIdRef = useRef<string | null>(null);
@@ -417,13 +437,14 @@ export function RearrangeSectionsDialog({
         overlayClassName="z-[80]"
         className="z-[80] flex h-[min(92dvh,640px)] w-[calc(100%-2rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-xl border border-border/80 bg-card p-0 text-card-foreground shadow-header sm:rounded-2xl [&>button]:hidden"
       >
-        <div className="sticky top-0 z-10 shrink-0 border-b border-border/60 bg-gradient-to-br from-[#7367F0]/10 via-card to-card px-4 py-4 sm:px-6 sm:py-5">
+        <div className="sticky top-0 z-10 shrink-0 border-b border-border/60 bg-card px-4 py-4 sm:px-6 sm:py-5">
           <DialogHeader className="space-y-1 text-left">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#7367F0] dark:text-[#a59cf7]">Page order</p>
-            <DialogTitle className="text-lg font-semibold text-foreground sm:text-xl">Order your sections</DialogTitle>
+            <DialogTitle className="text-lg font-semibold text-foreground">Order your sections</DialogTitle>
             <DialogDescription className="text-sm text-muted-foreground">
-              Drag a section by its handle, or use the arrows
-              {columns.isDouble ? " (⇄ moves it to the other column)" : ""}. The page updates as you go.
+              {columns.isDouble
+                ? "Drag sections within a column or across to the other one."
+                : "Drag a section up or down."}{" "}
+              Hidden sections aren&apos;t shown here. The page updates as you go.
             </DialogDescription>
           </DialogHeader>
         </div>
@@ -465,9 +486,12 @@ export function RearrangeSectionsDialog({
           )}
         </div>
 
-        <div className="sticky bottom-0 flex shrink-0 justify-end border-t border-border/60 bg-card px-4 py-3 sm:px-6 sm:py-4">
-          <Button type="button" className={cn("h-11 w-full px-6 text-sm font-semibold sm:w-auto", appPrimaryButton)} onClick={() => onOpenChange(false)}>
-            Done
+        <div className="sticky bottom-0 flex shrink-0 justify-end gap-2 border-t border-border/60 bg-card px-4 py-3 sm:px-6 sm:py-4">
+          <Button type="button" variant="outline" onClick={cancel}>
+            Cancel
+          </Button>
+          <Button type="button" onClick={() => onOpenChange(false)}>
+            Save order
           </Button>
         </div>
       </DialogContent>

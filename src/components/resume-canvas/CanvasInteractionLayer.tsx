@@ -66,6 +66,8 @@ export interface CanvasMark {
   wholeWord?: boolean;
   /** Section type the finding is about — outlined when it's picked and its text can't be pointed at. */
   section?: string;
+  /** Why it's marked (the finding's title), shown on hover. */
+  label?: string;
 }
 
 /**
@@ -358,9 +360,35 @@ export function CanvasInteractionLayer({
   /** Where a photo would go on a design that has one, when there is none yet. */
   const [photoSlotBox, setPhotoSlotBox] = useState<Box | null>(null);
   const [photoMenu, setPhotoMenu] = useState(false);
-  const [markBoxes, setMarkBoxes] = useState<Array<Box & { id: string; tone: CanvasMark["tone"]; typo: boolean; sectionType?: string }>>([]);
+  const [markBoxes, setMarkBoxes] = useState<Array<Box & { id: string; tone: CanvasMark["tone"]; typo: boolean; sectionType?: string; label?: string }>>([]);
   const markBoxesRef = useRef(markBoxes);
   markBoxesRef.current = markBoxes;
+  /** The highlight under the pointer, for its "why" tooltip. */
+  const [markTip, setMarkTip] = useState<{ label: string; top: number; left: number; kind: string } | null>(null);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const onMove = (e: PointerEvent) => {
+      const origin = root.getBoundingClientRect();
+      const x = e.clientX - origin.left;
+      const y = e.clientY - origin.top;
+      const hit = markBoxesRef.current.find(
+        (b) => b.label && x >= b.left && x <= b.left + b.width && y >= b.top && y <= b.top + b.height,
+      );
+      setMarkTip((prev) => {
+        if (!hit?.label) return prev ? null : prev;
+        if (prev && prev.label === hit.label && prev.top === hit.top && prev.left === hit.left) return prev;
+        return { label: hit.label, top: hit.top, left: hit.left, kind: MARK_KIND[hit.typo && hit.tone === "error" ? "typo" : hit.tone] };
+      });
+    };
+    const onLeave = () => setMarkTip(null);
+    root.addEventListener("pointermove", onMove, { passive: true });
+    root.addEventListener("pointerleave", onLeave);
+    return () => {
+      root.removeEventListener("pointermove", onMove);
+      root.removeEventListener("pointerleave", onLeave);
+    };
+  }, [rootRef]);
   const onMarkClickRef = useRef(onMarkClick);
   onMarkClickRef.current = onMarkClick;
   // Clicking marked text on the page opens its finding (the caret still goes where you clicked,
@@ -393,6 +421,31 @@ export function CanvasInteractionLayer({
   const [levelEdit, setLevelEdit] = useState<{ path: string; top: number; left: number } | null>(null);
   const [tagEdit, setTagEdit] = useState<{ sectionType: string; title: string; top: number; left: number } | null>(null);
   const [designEdit, setDesignEdit] = useState<{ sectionId: string; title: string; top: number; left: number } | null>(null);
+  /**
+   * One card at a time: whichever card opened last (item menu, skills, date, link, level,
+   * design, photo) closes the others, so cards never stack on top of each other.
+   */
+  const openCards = [menuOpen, dateEdit, linkEdit, levelEdit, tagEdit, designEdit, photoMenu] as const;
+  const prevOpenRef = useRef<boolean[]>(openCards.map(Boolean));
+  useEffect(() => {
+    const now = openCards.map(Boolean);
+    const opened = now.findIndex((on, i) => on && !prevOpenRef.current[i]);
+    prevOpenRef.current = now;
+    if (opened < 0) return;
+    const closers = [
+      () => setMenuOpen(false),
+      () => setDateEdit(null),
+      () => setLinkEdit(null),
+      () => setLevelEdit(null),
+      () => setTagEdit(null),
+      () => setDesignEdit(null),
+      () => setPhotoMenu(false),
+    ];
+    closers.forEach((close, i) => {
+      if (i !== opened && now[i]) close();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, openCards);
   const sectionsRef = useRef(sections);
   sectionsRef.current = sections;
   const handlersRef = useRef(handlers);
@@ -479,6 +532,7 @@ export function CanvasInteractionLayer({
               tone: mark.tone,
               typo: !!mark.wholeWord,
               sectionType,
+              label: mark.label,
               top: r.top - origin.top - 1,
               left: r.left - origin.left - 1,
               width: r.width + 2,
@@ -491,7 +545,7 @@ export function CanvasInteractionLayer({
           return sectionElementsOfType(root, sectionsRef.current, mark.section)
             .slice(0, 1)
             .flatMap((el) => boxesFor(root, [el], 3))
-            .map((b) => ({ ...b, id: mark.id, tone: mark.tone, typo: false, sectionType: mark.section }));
+            .map((b) => ({ ...b, id: mark.id, tone: mark.tone, typo: false, sectionType: mark.section, label: mark.label }));
         }
         return [];
       }),
@@ -574,6 +628,8 @@ export function CanvasInteractionLayer({
     const onLeave = () => setHover(null);
     const onClick = (e: MouseEvent) => {
       if (inOverlay(e)) return;
+      // A click on the page closes the item menu, so it never sits under a popover it opens.
+      setMenuOpen(false);
       // "Add …" slot of an empty section: create its first entry right there.
       const emptySlot = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-rx-empty-section]");
       if (emptySlot) {
@@ -747,13 +803,6 @@ export function CanvasInteractionLayer({
       setTagEdit({ sectionType: handleSection.type, title: handleSection.title, top: handleBox.top + handleBox.height + 6, left: handleBox.left });
     } else handlers.onAddSectionAfter(handleSection.id);
   };
-  const addBelowLabel = !handleSection
-    ? ""
-    : isEntrySection(handleSection.type)
-      ? "Add item below"
-      : TAG_SECTIONS.has(handleSection.type)
-        ? tagWords(handleSection.type).add
-        : "Insert section below";
   const openDates = () => {
     if (!handleSection || handleIndex === null || !handleBox) return;
     setMenuOpen(false);
@@ -764,17 +813,16 @@ export function CanvasInteractionLayer({
   };
 
   type MenuItem = { label: string; icon: React.ComponentType<{ className?: string }>; run: () => void; off?: boolean; danger?: boolean; hint?: string };
-  const menuItems: MenuItem[] = handleSection
+  // Three groups: this item, its section, then the deletes. Sections move in Outline / Reorder.
+  const itemGroup: MenuItem[] = handleSection
     ? [
-        ...(isEntrySection(handleSection.type)
-          ? [{ label: "Add item below", icon: Plus, run: addBelow, hint: "Ctrl/⌘ ↵" }]
-          : []),
+        ...(isEntrySection(handleSection.type) ? [{ label: "Add item below", icon: Plus, run: addBelow, hint: "Ctrl/⌘ ↵" }] : []),
         ...(handleIsEntry && handleIndex !== null
           ? [
-              { label: "Duplicate item", icon: Copy, run: () => handlers.onDuplicateEntry(handleSection.id, handleIndex) },
-              { label: "Move item up", icon: ArrowUp, run: () => handlers.onMoveEntry(handleSection.id, handleIndex, -1), off: handleIndex <= 0, hint: "Alt ↑" },
+              { label: "Duplicate", icon: Copy, run: () => handlers.onDuplicateEntry(handleSection.id, handleIndex) },
+              { label: "Move up", icon: ArrowUp, run: () => handlers.onMoveEntry(handleSection.id, handleIndex, -1), off: handleIndex <= 0, hint: "Alt ↑" },
               {
-                label: "Move item down",
+                label: "Move down",
                 icon: ArrowDown,
                 run: () => handlers.onMoveEntry(handleSection.id, handleIndex, 1),
                 off: handleIndex >= handleCount - 1,
@@ -784,6 +832,19 @@ export function CanvasInteractionLayer({
               ...(SINGLE_DATE_FIELD[handleSection.type] ? [{ label: "Edit date", icon: CalendarDays, run: openDates }] : []),
             ]
           : []),
+        ...(handlers.onSectionAi && handleSection.type !== "personalInfo"
+          ? [
+              {
+                label: handleIsEntry && handleIndex !== null ? "Rewrite this item with AI…" : "Write or rewrite with AI…",
+                icon: Sparkles,
+                run: () => handlers.onSectionAi?.(handleSection.id, handleIsEntry ? handleIndex : null),
+              },
+            ]
+          : []),
+      ]
+    : [];
+  const sectionGroup: MenuItem[] = handleSection
+    ? [
         ...(TAG_SECTIONS.has(handleSection.type) && handleBox
           ? [
               {
@@ -797,6 +858,12 @@ export function CanvasInteractionLayer({
                     left: handleBox.left,
                   }),
               },
+            ]
+          : []),
+        ...(handleSection.type !== "personalInfo"
+          ? [
+              { label: "Insert section below", icon: Plus, run: () => handlers.onAddSectionAfter(handleSection.id) },
+              { label: "Hide section", icon: EyeOff, run: () => handlers.onHideSection(handleSection.id) },
             ]
           : []),
         ...(handlers.onSetSectionDesign && handlers.canDesignSection?.(handleSection.id) && handleBox
@@ -814,68 +881,62 @@ export function CanvasInteractionLayer({
               },
             ]
           : []),
-        ...(handlers.onSectionAi && handleSection.type !== "personalInfo"
-          ? [
-              {
-                label: handleIsEntry && handleIndex !== null ? "Rewrite this item with AI…" : "Write or rewrite with AI…",
-                icon: Sparkles,
-                run: () => handlers.onSectionAi?.(handleSection.id, handleIsEntry ? handleIndex : null),
-              },
-            ]
-          : []),
         { label: "All fields…", icon: SlidersHorizontal, run: () => handlers.onOpenDetails(handleSection.id) },
-        ...(handleSection.type !== "personalInfo"
-          ? [
-              { label: "Move section up", icon: ArrowUp, run: () => handlers.onMoveSection(handleSection.id, -1), off: !handleMoves.up },
-              {
-                label: "Move section down",
-                icon: ArrowDown,
-                run: () => handlers.onMoveSection(handleSection.id, 1),
-                off: !handleMoves.down,
-              },
-              { label: "Insert section below", icon: Plus, run: () => handlers.onAddSectionAfter(handleSection.id) },
-              { label: "Hide section", icon: EyeOff, run: () => handlers.onHideSection(handleSection.id) },
-            ]
-          : []),
+      ]
+    : [];
+  const deleteGroup: MenuItem[] = handleSection
+    ? [
         ...(handleIsEntry && handleIndex !== null
-          ? [{ label: "Delete item", icon: Trash2, run: () => handlers.onDeleteEntry(handleSection.id, handleIndex), danger: true }]
+          ? [{ label: "Delete this item", icon: Trash2, run: () => handlers.onDeleteEntry(handleSection.id, handleIndex), danger: true }]
           : []),
         ...(handleSection.type !== "personalInfo"
           ? [{ label: "Delete section", icon: Trash2, run: () => handlers.onDeleteSection(handleSection.id), danger: true }]
           : []),
       ]
     : [];
+  const menuGroups: Array<{ title?: string; items: MenuItem[] }> = [
+    { title: itemGroup.length ? "This item" : undefined, items: itemGroup },
+    { title: handleSection ? `${handleSection.title || "This"} section` : undefined, items: sectionGroup },
+    { items: deleteGroup },
+  ].filter((g) => g.items.length);
 
   const menu = menuOpen && handleSection ? (
     <KeepInView
       data-rx-overlay
       role="menu"
       className={cn(
-        "pointer-events-auto z-40 w-56 rounded-xl border border-border bg-popover p-1 text-sm text-popover-foreground shadow-xl",
+        "pointer-events-auto z-40 w-60 rounded-xl border border-border bg-popover p-1 text-sm text-popover-foreground shadow-xl",
         isMobile ? "fixed bottom-[8.5rem] right-3 max-h-[60dvh] overflow-y-auto" : "absolute",
       )}
       style={isMobile || !handleBox ? undefined : { top: handleBox.top + 30, left: Math.max(0, handleBox.left - 44) }}
     >
-      {menuItems.map((item) => (
-        <button
-          key={item.label}
-          type="button"
-          role="menuitem"
-          disabled={item.off}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            setMenuOpen(false);
-            item.run();
-          }}
-          className={cn(
-            "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-muted disabled:opacity-40",
-            item.danger ? "text-rose-600" : "",
-          )}
-        >
-          <item.icon className="h-4 w-4 opacity-70" />
-          <span className="flex-1">{item.label}</span>
-          {item.hint && !isMobile ? <span className="text-[10px] text-muted-foreground">{item.hint}</span> : null}
-        </button>
+      {menuGroups.map((group, gi) => (
+        <div key={gi} role="group" aria-label={group.title} className={cn(gi > 0 && "mt-1 border-t border-border pt-1")}>
+          {group.title ? (
+            <p className="truncate px-2.5 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{group.title}</p>
+          ) : null}
+          {group.items.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              role="menuitem"
+              disabled={item.off}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setMenuOpen(false);
+                item.run();
+              }}
+              className={cn(
+                "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-muted disabled:opacity-40",
+                item.danger ? "text-rose-600 hover:bg-rose-500/10 dark:text-rose-400" : "",
+              )}
+            >
+              <item.icon className="h-4 w-4 opacity-70" />
+              <span className="flex-1">{item.label}</span>
+              {item.hint && !isMobile ? <span className="text-[10px] text-muted-foreground">{item.hint}</span> : null}
+            </button>
+          ))}
+        </div>
       ))}
     </KeepInView>
   ) : null;
@@ -888,16 +949,6 @@ export function CanvasInteractionLayer({
         className="pointer-events-auto absolute z-30 flex flex-col overflow-hidden rounded-lg border border-border bg-background shadow-sm"
         style={{ top: handleBox.top, left: Math.max(0, handleBox.left - 34) }}
       >
-        <button
-          type="button"
-          title={addBelowLabel}
-          aria-label={addBelowLabel}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={addBelow}
-          className="flex h-6 w-6 items-center justify-center text-muted-foreground hover:bg-primary/10 hover:text-primary"
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
         {handlers.onSectionAi && handleSection.type !== "personalInfo" ? (
           <button
             type="button"
@@ -905,14 +956,14 @@ export function CanvasInteractionLayer({
             aria-label="Write or rewrite with AI"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => handlers.onSectionAi?.(handleSection.id, handleIsEntry ? handleIndex : null)}
-            className="flex h-6 w-6 items-center justify-center border-b border-border text-primary hover:bg-primary/10"
+            className="flex h-6 w-6 items-center justify-center text-primary hover:bg-primary/10"
           >
             <Sparkles className="h-3.5 w-3.5" />
           </button>
         ) : null}
         <button
           type="button"
-          title="Item options"
+          title="Options for this item"
           aria-label="Item options"
           aria-haspopup="menu"
           onMouseDown={(e) => e.preventDefault()}
@@ -975,7 +1026,7 @@ export function CanvasInteractionLayer({
   // Desktop: an "AI" button leads the style toolbar. Phones: a small "AI" chip by the field.
   const askAi = handlers.onAskAi ? () => handlersRef.current.onAskAi?.() : undefined;
   const selectionBar = !isMobile ? (
-    <RichTextToolbar rootRef={rootRef} onAskAi={askAi} />
+    <RichTextToolbar rootRef={rootRef} onAskAi={askAi} hidden={openCards.some(Boolean)} />
   ) : askAi ? (
     <RichFieldAiChip rootRef={rootRef} onAskAi={askAi} />
   ) : null;
@@ -1025,6 +1076,19 @@ export function CanvasInteractionLayer({
           />
         );
       })}
+      {markTip ? (
+        <div
+          role="tooltip"
+          className="pointer-events-none absolute z-20 max-w-[280px] -translate-y-full rounded-lg bg-popover px-2.5 py-1.5 text-xs leading-snug text-popover-foreground shadow-lg ring-1 ring-border"
+          style={{ top: markTip.top - 4, left: markTip.left }}
+        >
+          <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{markTip.kind}</span>
+          <span className="block font-medium">{markTip.label}</span>
+          {markTip.kind === MARK_KIND.keyword || markTip.kind === MARK_KIND.ai ? null : (
+            <span className="mt-0.5 block text-[10.5px] text-muted-foreground">Click it to see the fix</span>
+          )}
+        </div>
+      ) : null}
       {emptyTagBoxes.map((b) => (
         <button
           key={`add-tags-${b.sectionId}`}
@@ -1137,6 +1201,7 @@ export function CanvasInteractionLayer({
         >
           <SectionDesignPicker
             title={designEdit.title}
+            sectionType={sections.find((x) => x.id === designEdit.sectionId)?.type}
             value={handlers.getSectionDesign?.(designEdit.sectionId) ?? null}
             onPick={(design) => handlers.onSetSectionDesign?.(designEdit.sectionId, design)}
             onClose={() => setDesignEdit(null)}
@@ -1181,17 +1246,36 @@ export function CanvasInteractionLayer({
           className={cn("pointer-events-auto z-40", isMobile ? "fixed inset-x-0 bottom-[8.5rem] flex justify-center" : "absolute")}
           style={isMobile ? undefined : { top: linkEdit.top, left: Math.max(0, linkEdit.left) }}
         >
-          <LinkEditPopover
-            key={linkEdit.path}
-            value={handlers.getField(linkEdit.path)}
-            onSave={(url) => handlers.onSetField?.(linkEdit.path, url)}
-            onClose={() => setLinkEdit(null)}
-          />
+          {/^personalInfo\.(linkedin|github|website)$/.test(linkEdit.path) ? (
+            // Contact link: its own text ("GitHub") on the page, the URL behind it.
+            <LinkEditPopover
+              key={linkEdit.path}
+              value={handlers.getField(linkEdit.path)}
+              text={handlers.getField(`${linkEdit.path}Label`)}
+              textPlaceholder={CONTACT_LINK_TEXT[linkEdit.path.split(".")[1]]}
+              onSave={(url) => handlers.onSetField?.(linkEdit.path, url)}
+              onSaveText={(text) => handlers.onSetField?.(`${linkEdit.path}Label`, text)}
+              onClose={() => setLinkEdit(null)}
+            />
+          ) : (
+            <LinkEditPopover
+              key={linkEdit.path}
+              value={handlers.getField(linkEdit.path)}
+              onSave={(url) => handlers.onSetField?.(linkEdit.path, url)}
+              onClose={() => setLinkEdit(null)}
+            />
+          )}
         </KeepInView>
       ) : null}
     </div>
   );
 }
+
+/** Suggested link text for the header's contact links. */
+const CONTACT_LINK_TEXT: Record<string, string> = { linkedin: "e.g. LinkedIn", github: "e.g. GitHub", website: "e.g. Portfolio" };
+
+/** The eyebrow on a mark's hover tip. */
+const MARK_KIND: Record<string, string> = { typo: "Possible typo", error: "To fix", weak: "Could be stronger", keyword: "Job keyword", ai: "Changed by AI" };
 
 const LEVELS: Array<{ value: number; label: string }> = [
   { value: 1, label: "Beginner" },

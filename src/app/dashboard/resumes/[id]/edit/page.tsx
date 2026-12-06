@@ -118,6 +118,8 @@ import { hackathonKeys } from "@/features/hackathon/hooks";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { LanguagesEditor } from "@/components/LanguagesEditor";
 import { compileResumePdfFromPreviewContainer } from "@/lib/compile-resume-pdf-from-dom";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
+import { ContactLinkField } from "@/components/resume-editor/ContactLinkField";
 import { ChromeIcon } from "@/components/chrome-extension/ChromeIcon";
 import {
   getChromeExtensionHref,
@@ -179,7 +181,10 @@ import { WhatsLeftCard } from "@/components/resume-canvas/WhatsLeftCard";
 import { TellUsAboutYouDialog } from "@/components/resume-canvas/TellUsAboutYouDialog";
 import { SectionAiDialog, type SectionAiTarget } from "@/components/resume-canvas/SectionAiDialog";
 import { CoverLetterDialog } from "@/components/resume-canvas/CoverLetterDialog";
+import { PanelHeader } from "@/components/resume-canvas/PanelHeader";
+import { StylePanel } from "@/components/resume-canvas/StylePanel";
 import { PeerSkillsCard } from "@/components/resume-canvas/PeerSkillsCard";
+import { dateOfBirthForStorage } from "@/lib/dateOfBirth";
 import { CommandPalette, type PaletteAction } from "@/components/resume-canvas/CommandPalette";
 import { explainChanges, type AiChange } from "@/lib/aiChangeReasons";
 import { nextFitStep } from "@/lib/fitLayout";
@@ -508,10 +513,13 @@ export default function EditResumePage() {
     returnToSectionPicker,
     closeMobileEditing,
   } = mobileEditor;
-  // On-canvas editing is the default; "Classic editor" brings back form + preview.
+  // On-canvas editing is the default. The classic form + preview has no button in the header any
+  // more: ?editor=classic opens it (and is remembered); ?editor=canvas, or its own switch, goes back.
   const [canvasOn, setCanvasOn] = useState(true);
   useEffect(() => {
     try {
+      const asked = new URLSearchParams(window.location.search).get("editor");
+      if (asked === "classic" || asked === "canvas") window.localStorage.setItem(EDITOR_MODE_STORAGE_KEY, asked);
       if (window.localStorage.getItem(EDITOR_MODE_STORAGE_KEY) === "classic") setCanvasOn(false);
     } catch {
       /* storage unavailable */
@@ -582,6 +590,8 @@ export default function EditResumePage() {
   const [lastMatchedJd, setLastMatchedJd] = useState<string | null>(null);
   // Confirmation before the (irreversible-after-reload) overwrite tailoring.
   const [confirmMatchOpen, setConfirmMatchOpen] = useState(false);
+  /** "Rewrite for this job": a new copy (recommended) or this resume. */
+  const [tailorTarget, setTailorTarget] = useState<"copy" | "update">("copy");
   const [pendingMatchJd, setPendingMatchJd] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [sectionToDelete, setSectionToDelete] = useState<{
@@ -2242,6 +2252,7 @@ export default function EditResumePage() {
   // Step 1: user submits the JD -> ask whether to tailor a copy (default) or this resume.
   const handleRequestMatchJobDescription = (jobDescription: string) => {
     setPendingMatchJd(jobDescription);
+    setTailorTarget("copy");
     setConfirmMatchOpen(true);
   };
 
@@ -2604,12 +2615,14 @@ export default function EditResumePage() {
     }
   };
 
+  /** A heading typo ("Expereince"): section titles live in the layout, not the content. Set below. */
+  const applyFixToSectionTitleRef = useRef<((original: string, improved: string) => boolean) | null>(null);
   const handleApplyAtsIssueFix = useCallback(
     (original: string, improved: string) => {
       const current = resumeRef.current;
       if (!current) return false;
       const next = applyAtsIssueFixToResume(current, original, improved);
-      if (!next) return false;
+      if (!next) return applyFixToSectionTitleRef.current?.(original, improved) ?? false;
       // Record the undo step BEFORE moving the ref: the history snapshot reads resumeRef.
       setResume(next);
       resumeRef.current = next;
@@ -3192,6 +3205,15 @@ export default function EditResumePage() {
       updateContent,
     ],
   );
+  applyFixToSectionTitleRef.current = (original, improved) => {
+    const word = original.trim();
+    if (!word) return false;
+    const re = new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+    const hit = sections.find((sec) => sec.visible !== false && re.test(sec.title ?? ""));
+    if (!hit) return false;
+    updateSectionTitle(hit.id, hit.title.replace(re, improved));
+    return true;
+  };
 
   const focusMobileSectionAfterAdd = (
     sectionId: string,
@@ -3615,13 +3637,18 @@ export default function EditResumePage() {
   const peerSkills = useMemo(() => {
     const report = resume?.atsFeedback && isATSReportV3(resume.atsFeedback) ? resume.atsFeedback : null;
     const peer = report ? Object.values(report.categories ?? {}).flatMap((c) => c?.checks ?? []).find((c) => c.id === "peerBenchmarking") : undefined;
-    const live = JSON.stringify(resume?.content ?? {}).toLowerCase();
-    const missing = ((peer?.meta as { benchmarkSkills?: Array<{ name: string; present: boolean }> } | undefined)?.benchmarkSkills ?? [])
-      .filter((s) => !s.present && !live.includes(s.name.toLowerCase()))
-      .map((s) => s.name)
-      .slice(0, 10);
     const dismissed = new Set(resume?.aiBuildMeta?.dismissed ?? []);
-    return missing.length && !dismissed.has("peerskills") ? { skills: missing, role: report?.inferredProfile?.targetRole } : null;
+    if (!report || !peer || dismissed.has("peerskills")) return null;
+    const role = report.inferredProfile?.targetRole;
+    // Only the AI's list for this role is shown; a failed AI call (or a report from before)
+    // asks for a re-run instead of showing a generic list.
+    if (peer.meta?.benchmarkSource !== "ai") return { skills: [], role, unavailable: true };
+    const live = JSON.stringify(resume?.content ?? {}).toLowerCase();
+    const missing = (peer.meta.benchmarkSkills ?? [])
+      .filter((s) => !s.present && !live.includes(s.name.toLowerCase()))
+      .map((s) => ({ name: s.name, type: s.type }))
+      .slice(0, 12);
+    return missing.length ? { skills: missing, role, unavailable: false } : null;
   }, [resume?.content, resume?.aiBuildMeta, resume?.atsFeedback]);
   // An AI-built resume opens with its score: run the check once, on first open.
   const autoAtsRanRef = useRef(false);
@@ -3908,6 +3935,7 @@ export default function EditResumePage() {
         if (existing) updateContent({ customSections: [{ ...existing, content: value }] });
         return;
       }
+      if (path === "personalInfo.dateOfBirth") value = dateOfBirthForStorage(value);
       const key = path.split(".")[0] as keyof Resume["content"];
       const next = setAtPath(current.content as unknown as Record<string, unknown>, path, value);
       updateContent({ [key]: next[key] } as Partial<Resume["content"]>);
@@ -4351,6 +4379,7 @@ export default function EditResumePage() {
     checkingAts: refreshingATS,
     jobMatchScore: resume?.jobMatchScore ?? null,
     tailoring: matchingJob,
+    todoCount: resume?.atsFeedback ? (livePlaceholders.length > 0 ? 1 : 0) + (tryOnTemplate ? 0 : whatsLeftItems.length) : 0,
   };
   const formPanelOpen = canvasOn && (canvasPanel === "fix" || canvasPanel === "details" || canvasPanel === "design");
 
@@ -4377,6 +4406,61 @@ export default function EditResumePage() {
     );
   }
 
+  /**
+   * Sample text and "What's left for you" live in the ATS score panel (under the score), not
+   * above the page. Before the first check there is no panel report, so they stay above the page.
+   */
+  const renderTodos = (inPanel: boolean) => (
+    <>
+      {livePlaceholders.length > 0 ? (
+        <SampleTextNotice
+          inPanel={inPanel}
+          count={livePlaceholderIssues.length}
+          examples={livePlaceholderIssues.map((i) => i.excerpt ?? "").filter(Boolean)}
+          removing={removingSamples}
+          compact={isMobile && !inPanel}
+          onShow={showSampleText}
+          onRemove={() => void removeSamplesNow()}
+          onTellUs={() => setTellUsOpen(true)}
+        />
+      ) : null}
+      {whatsLeftItems.length > 0 && !tryOnTemplate ? (
+        <WhatsLeftCard
+          inPanel={inPanel}
+          items={whatsLeftItems}
+          compact={isMobile && !inPanel}
+          onFillSlot={(it, value) =>
+            applyBuiltContent(fillSlot(resume.content, it.path, it.text, value), it.key, "Number added.")
+          }
+          onConfirmSkill={(skill, key) => {
+            addSkillFromJob(skill);
+            markWhatsLeftDone(key);
+          }}
+          onAddSuggestion={(it) =>
+            applyBuiltContent(addBullet(resume.content, it.roleIndex, it.text), it.key, "Line added — edit it on the page to make it yours.")
+          }
+          onRemoveLine={(it) => applyBuiltContent(removeLine(resume.content, it.path, it.text), it.key, "Line removed. Undo brings it back.")}
+          onEditContact={() => openCanvasPanel("details", "personalInfo")}
+          onDismiss={(key) => markWhatsLeftDone(key, "dismissed")}
+          onAddPeerSkills={(skills, key) => {
+            for (const s of skills) addSkillFromJob(s);
+            markWhatsLeftDone(key);
+            showCanvasNotice(`Added ${skills.join(", ")} to Skills. The ATS panel shows where to prove ${skills.length > 1 ? "them" : "it"} in your work.`);
+          }}
+          onAddSkillLine={(it) =>
+            applyBuiltContent(addLine(resume.content, it.section, it.index, it.text), it.key, `Added — your ${it.skill} now shows in your work.`)
+          }
+          onRemovePersonal={(it) => {
+            const cleared = Object.fromEntries(personalFieldsToClear(it.fields).map((f) => [f, ""]));
+            updateContent({ personalInfo: { ...resume.content.personalInfo, ...cleared } });
+            markWhatsLeftDone(it.key);
+            showCanvasNotice(`Removed your ${it.label}. Undo puts it back.`);
+          }}
+        />
+      ) : null}
+    </>
+  );
+  const todosInPanel = Boolean(resume?.atsFeedback);
   return (
     <div className={resumeEditorPage} suppressHydrationWarning>
       {/* Phones on the canvas get a pinned "Submit to Hackathon" bar at the bottom instead. */}
@@ -4407,50 +4491,7 @@ export default function EditResumePage() {
           </Button>
         </div>
       ) : null}
-      {canvasOn && livePlaceholders.length > 0 && !(isMobile && canvasPanel) ? (
-        <SampleTextNotice
-          count={livePlaceholderIssues.length}
-          examples={livePlaceholderIssues.map((i) => i.excerpt ?? "").filter(Boolean)}
-          removing={removingSamples}
-          compact={isMobile}
-          onShow={showSampleText}
-          onRemove={() => void removeSamplesNow()}
-          onTellUs={() => setTellUsOpen(true)}
-        />
-      ) : null}
-      {canvasOn && whatsLeftItems.length > 0 && !(isMobile && canvasPanel) && !tryOnTemplate ? (
-        <WhatsLeftCard
-          items={whatsLeftItems}
-          compact={isMobile}
-          onFillSlot={(it, value) =>
-            applyBuiltContent(fillSlot(resume.content, it.path, it.text, value), it.key, "Number added.")
-          }
-          onConfirmSkill={(skill, key) => {
-            addSkillFromJob(skill);
-            markWhatsLeftDone(key);
-          }}
-          onAddSuggestion={(it) =>
-            applyBuiltContent(addBullet(resume.content, it.roleIndex, it.text), it.key, "Line added — edit it on the page to make it yours.")
-          }
-          onRemoveLine={(it) => applyBuiltContent(removeLine(resume.content, it.path, it.text), it.key, "Line removed. Undo brings it back.")}
-          onEditContact={() => openCanvasPanel("details", "personalInfo")}
-          onDismiss={(key) => markWhatsLeftDone(key, "dismissed")}
-          onAddPeerSkills={(skills, key) => {
-            for (const s of skills) addSkillFromJob(s);
-            markWhatsLeftDone(key);
-            showCanvasNotice(`Added ${skills.join(", ")} to Skills. The ATS panel shows where to prove ${skills.length > 1 ? "them" : "it"} in your work.`);
-          }}
-          onAddSkillLine={(it) =>
-            applyBuiltContent(addLine(resume.content, it.section, it.index, it.text), it.key, `Added — your ${it.skill} now shows in your work.`)
-          }
-          onRemovePersonal={(it) => {
-            const cleared = Object.fromEntries(personalFieldsToClear(it.fields).map((f) => [f, ""]));
-            updateContent({ personalInfo: { ...resume.content.personalInfo, ...cleared } });
-            markWhatsLeftDone(it.key);
-            showCanvasNotice(`Removed your ${it.label}. Undo puts it back.`);
-          }}
-        />
-      ) : null}
+      {canvasOn && !todosInPanel && !(isMobile && canvasPanel) ? renderTodos(false) : null}
       {extensionSyncState !== "idle" ? (
         <div className="relative border-b border-border bg-primary/5 px-4 py-2 pr-10 text-center text-sm text-foreground md:text-left">
           {extensionSyncState !== "syncing" ? (
@@ -4518,36 +4559,6 @@ export default function EditResumePage() {
                 )}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setEditorMode("classic")}
-              className="hidden shrink-0 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground lg:block"
-            >
-              Classic editor
-            </button>
-            <IconTooltipButton
-              onClick={() => setImportResumeOpen(true)}
-              variant="ghost"
-              label="Import resume data"
-              disabled={refreshingATS || autoSaving || saving || changingTemplate}
-              className="hidden md:inline-flex"
-            >
-              <Upload className="h-4 w-4" />
-            </IconTooltipButton>
-            <IconTooltipButton
-              onClick={() => void handleSyncResumeWithChrome()}
-              variant="ghost"
-              label={extensionSyncState === "syncing" ? "Syncing with Chrome…" : "Sync Resume with Chrome"}
-              disabled={extensionSyncState === "syncing" || autoSaving || saving || changingTemplate}
-              className="hidden md:inline-flex"
-            >
-              {extensionSyncState === "syncing" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ChromeIcon className="h-4 w-4" />}
-            </IconTooltipButton>
-            <span className="mx-0.5 hidden h-5 w-px bg-border md:block" aria-hidden />
-            {/* Phones: header is full; "Replay the tour" lives in the setup checklist. */}
-            <IconTooltipButton onClick={() => guideRef.current?.startTour()} variant="ghost" label="Take the tour" className="hidden md:inline-flex">
-              <CircleHelp className="h-4 w-4" />
-            </IconTooltipButton>
             <IconTooltipButton onClick={handleUndo} variant="ghost" label="Undo (Ctrl/⌘ Z)" disabled={!editorHistory.canUndo}>
               <Undo2 className="h-4 w-4" />
             </IconTooltipButton>
@@ -4559,6 +4570,7 @@ export default function EditResumePage() {
             >
               <Redo2 className="h-4 w-4" />
             </IconTooltipButton>
+            <span className="mx-0.5 hidden h-5 w-px bg-border md:block" aria-hidden />
             <IconTooltipButton
               onClick={() => {
                 // Save pending edits first so they become part of the timeline.
@@ -4577,6 +4589,28 @@ export default function EditResumePage() {
             <IconTooltipButton onClick={() => void handleShareLink()} variant="ghost" label="Share link" disabled={sharing}>
               {sharing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
             </IconTooltipButton>
+            {/* Less-used tools live under ⋯ (phones: the tour is in the setup checklist). */}
+            <OverflowMenu
+              label="More"
+              className="hidden h-8 w-8 md:inline-flex"
+              groups={[
+                [
+                  {
+                    label: "Import resume data",
+                    icon: <Upload className="h-4 w-4" />,
+                    onSelect: () => setImportResumeOpen(true),
+                    disabled: refreshingATS || autoSaving || saving || changingTemplate,
+                  },
+                  {
+                    label: extensionSyncState === "syncing" ? "Syncing with Chrome…" : "Sync Resume with Chrome",
+                    icon: <ChromeIcon className="h-4 w-4" />,
+                    onSelect: () => void handleSyncResumeWithChrome(),
+                    disabled: extensionSyncState === "syncing" || autoSaving || saving || changingTemplate,
+                  },
+                ],
+                [{ label: "Take the tour", icon: <CircleHelp className="h-4 w-4" />, onSelect: () => guideRef.current?.startTour() }],
+              ]}
+            />
             <Button
               type="button"
               size="sm"
@@ -4994,7 +5028,7 @@ export default function EditResumePage() {
               ? formPanelOpen && !peekActive
                 ? isMobile
                   ? "fixed inset-x-0 bottom-0 z-[60] flex max-h-[80dvh] min-h-0 flex-col overflow-hidden rounded-t-2xl border-t border-border bg-card shadow-2xl"
-                  : "resume-editor-fields flex min-h-0 w-[380px] shrink-0 flex-col overflow-hidden border-r border-border bg-card"
+                  : "resume-editor-fields flex min-h-0 w-[360px] shrink-0 flex-col overflow-hidden border-r border-border bg-card"
                 : "hidden"
               : cn(
                   resumeEditorPanel,
@@ -5005,12 +5039,25 @@ export default function EditResumePage() {
           )}
         >
           {canvasOn ? (
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3">
-              <h3 className="truncate text-sm font-semibold text-foreground">{canvasPanelTitle}</h3>
-              <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={closeCanvasPanel} aria-label="Close panel">
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
+            <PanelHeader
+              title={canvasPanelTitle}
+              onClose={closeCanvasPanel}
+              help={
+                canvasPanel === "fix" && viewMode === "ats" && !isMobile && !!resume?.atsFeedback ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 text-muted-foreground"
+                    onClick={() => guideRef.current?.startAtsTour()}
+                    aria-label="How does this work?"
+                    title="How does this work?"
+                  >
+                    <CircleHelp className="h-4 w-4" />
+                  </Button>
+                ) : null
+              }
+            />
           ) : null}
           {!canvasOn && isMobile && mobileEditOpen && viewMode === "edit" ? (
             <ResumeEditorMobileEditBar
@@ -5060,7 +5107,7 @@ export default function EditResumePage() {
 
           {canvasOn && viewMode === "ats" && resume.atsFeedback ? (
             <FixMistakesPanel
-              onReplayTour={isMobile ? undefined : () => guideRef.current?.startAtsTour()}
+              top={renderTodos(true)}
               liveText={resumeRawText}
               reportText={reportPageText.current.text}
               livePlaceholders={livePlaceholderIssues}
@@ -5123,6 +5170,7 @@ export default function EditResumePage() {
               improvedFrom={resume.atsImprovementMeta?.previousScore}
               onRecheck={handleCheckATS}
               onFixAll={() => void handleFixAllWithAi()}
+              fixAllLocked={!!entitlements && !canUse("oneClickResumeOptimizer")}
               skillPlacement={skillPlacementApi}
               fixingAll={fixingAll}
               onTailor={() => openCanvasPanel("tailor")}
@@ -5132,6 +5180,9 @@ export default function EditResumePage() {
                   <PeerSkillsCard
                     skills={peerSkills.skills}
                     role={peerSkills.role}
+                    unavailable={peerSkills.unavailable}
+                    rerunning={refreshingATS}
+                    onRerun={() => void handleCheckATS()}
                     onDismiss={() => markWhatsLeftDone("peerskills", "dismissed")}
                     onAdd={(skills) => {
                       for (const s of skills) addSkillFromJob(s);
@@ -5204,8 +5255,32 @@ export default function EditResumePage() {
                 isMobile && mobileEditOpen && "pb-10",
               )}
             >
-              {/* Layout & typography — above all sections */}
-              {(!focusedForm || editingLayout) && layout && (
+              {/* Layout & typography — above all sections. On the canvas it's the Style panel. */}
+              {canvasOn && editingLayout && layout && effectiveTypography && template ? (
+                <StylePanel
+                  typography={effectiveTypography}
+                  defaultSizes={(() => {
+                    const base = getTemplateStyle(getExtendedTemplate(template));
+                    return {
+                      heading: base.fontSize.heading,
+                      subheading: base.fontSize.subheading,
+                      body: base.fontSize.body,
+                      small: base.fontSize.small,
+                      sectionHeader: base.sectionHeader.fontSize,
+                    };
+                  })()}
+                  fontFamilyOptions={fontFamilyOptions}
+                  selectedFontFamily={selectedFontFamily}
+                  padding={resolveLayoutPaddingMm(layout.padding)}
+                  twoColumn={layout.type === "double"}
+                  columnWidths={layout.columnWidths}
+                  dateFormat={layout.dateFormat ?? "auto"}
+                  onChange={(patch) => {
+                    setLayout({ ...layout, ...patch } as typeof layout);
+                    setHasChanges(true);
+                  }}
+                />
+              ) : (!focusedForm || editingLayout) && layout && (
               <Card className={resumeSectionCardClass(false, false)}>
                 <div className={resumeSectionHeader}>
                   <p className="text-sm font-semibold text-foreground">
@@ -5703,42 +5778,28 @@ export default function EditResumePage() {
                                   className={RESUME_FIELD_INPUT_CLASS}
                                 />
                               </div>
-                              <div>
-                                <Label htmlFor="github" className="text-xs">
-                                  GitHub
-                                </Label>
-                                <Input
-                                  id="github"
-                                  value={personalInfo.github || ""}
-                                  onChange={(e) =>
-                                    updateContent({
-                                      personalInfo: {
-                                        ...personalInfo,
-                                        github: e.target.value,
-                                      },
-                                    })
-                                  }
-                                  className={RESUME_FIELD_INPUT_CLASS}
-                                />
-                              </div>
-                              <div>
-                                <Label htmlFor="linkedin" className="text-xs">
-                                  LinkedIn
-                                </Label>
-                                <Input
-                                  id="linkedin"
-                                  value={personalInfo.linkedin || ""}
-                                  onChange={(e) =>
-                                    updateContent({
-                                      personalInfo: {
-                                        ...personalInfo,
-                                        linkedin: e.target.value,
-                                      },
-                                    })
-                                  }
-                                  className={RESUME_FIELD_INPUT_CLASS}
-                                />
-                              </div>
+                              <ContactLinkField
+                                id="github"
+                                label="GitHub"
+                                url={personalInfo.github || ""}
+                                text={personalInfo.githubLabel || ""}
+                                urlPlaceholder="github.com/you"
+                                textPlaceholder="Text on resume (optional), e.g. GitHub"
+                                inputClassName={RESUME_FIELD_INPUT_CLASS}
+                                onUrlChange={(value) => updateContent({ personalInfo: { ...personalInfo, github: value } })}
+                                onTextChange={(value) => updateContent({ personalInfo: { ...personalInfo, githubLabel: value } })}
+                              />
+                              <ContactLinkField
+                                id="linkedin"
+                                label="LinkedIn"
+                                url={personalInfo.linkedin || ""}
+                                text={personalInfo.linkedinLabel || ""}
+                                urlPlaceholder="linkedin.com/in/you"
+                                textPlaceholder="Text on resume (optional), e.g. LinkedIn"
+                                inputClassName={RESUME_FIELD_INPUT_CLASS}
+                                onUrlChange={(value) => updateContent({ personalInfo: { ...personalInfo, linkedin: value } })}
+                                onTextChange={(value) => updateContent({ personalInfo: { ...personalInfo, linkedinLabel: value } })}
+                              />
                             </div>
 
                             {/* Additional Personal Information */}
@@ -6137,21 +6198,17 @@ export default function EditResumePage() {
                               {/* Show link fields that have been added */}
                               <div className="mt-3 space-y-2">
                                 {personalInfo.website !== undefined && (
-                                  <div>
-                                    <Label className="text-xs">Website</Label>
-                                    <Input
-                                      value={personalInfo.website || ""}
-                                      onChange={(e) =>
-                                        updateContent({
-                                          personalInfo: {
-                                            ...personalInfo,
-                                            website: e.target.value,
-                                          },
-                                        })
-                                      }
-                                      className={RESUME_FIELD_INPUT_CLASS}
-                                    />
-                                  </div>
+                                  <ContactLinkField
+                                    id="website"
+                                    label="Website"
+                                    url={personalInfo.website || ""}
+                                    text={personalInfo.websiteLabel || ""}
+                                    urlPlaceholder="yourname.dev"
+                                    textPlaceholder="Text on resume (optional), e.g. Portfolio"
+                                    inputClassName={RESUME_FIELD_INPUT_CLASS}
+                                    onUrlChange={(value) => updateContent({ personalInfo: { ...personalInfo, website: value } })}
+                                    onTextChange={(value) => updateContent({ personalInfo: { ...personalInfo, websiteLabel: value } })}
+                                  />
                                 )}
                                 {personalInfo.medium !== undefined && (
                                   <div>
@@ -8723,22 +8780,10 @@ export default function EditResumePage() {
                     // A full-screen template preview is open on top: step out of its way.
                     tryOnTemplate && "hidden",
                   )
-                : "flex min-h-0 w-[340px] shrink-0 flex-col overflow-hidden border-r border-border bg-card"
+                : "flex min-h-0 w-[360px] shrink-0 flex-col overflow-hidden border-r border-border bg-card"
             }
           >
-            <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-3">
-              <h3 className="text-sm font-semibold text-foreground">{canvasPanelTitle}</h3>
-              <div className="flex items-center gap-1">
-                {canvasPanel === "templates" ? (
-                  <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={closeCanvasPanel}>
-                    Done
-                  </Button>
-                ) : null}
-                <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={closeCanvasPanel} aria-label="Close panel">
-                  <X className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
+            <PanelHeader title={canvasPanelTitle} onClose={closeCanvasPanel} />
             {canvasPanel === "outline" ? (
               <OutlinePanel
                 sections={sections.map((s) => ({ id: s.id, type: s.type, title: s.title, visible: s.visible, count: canvasEntryCounts[s.id] }))}
@@ -8762,7 +8807,7 @@ export default function EditResumePage() {
                   if (!cols.isDouble) return null;
                   return cols.left.some((x) => x.id === id) ? "left" : cols.right.some((x) => x.id === id) ? "right" : null;
                 }}
-                onInsert={() => setAddSectionAfter({ afterId: null })}
+                onDelete={(id) => canvasHandlers.onDeleteSection(id)}
               />
             ) : canvasPanel === "tailor" ? (
               <div className="min-h-0 flex-1 overflow-y-auto">
@@ -8798,10 +8843,10 @@ export default function EditResumePage() {
                   onCheck={(jd) => {
                     setLastMatchedJd(jd);
                     setExcludedKeywords(new Set());
-                    void handleRunJobMatch(jd).catch(() =>
-                      showCanvasNotice("Couldn't check the match right now. Try again in a moment."),
-                    );
+                    // A failure is shown under the job box by the panel (the pasted text stays).
+                    return handleRunJobMatch(jd);
                   }}
+                  onUndo={handleUndo}
                   onTailor={(jd) => handleRequestMatchJobDescription(jd)}
                   onAddSkill={addSkillFromJob}
                 />
@@ -8826,7 +8871,7 @@ export default function EditResumePage() {
                 target={aiTarget}
                 targetRole={resume.content.personalInfo?.portfolio}
                 evidence={resume.aiBuildMeta?.evidence}
-                onTailor={() => setMatchJobOpen(true)}
+                onTailor={() => openCanvasPanel("tailor")}
                 onFixMistakes={() => openCanvasPanel("fix")}
               />
             )}
@@ -8908,14 +8953,15 @@ export default function EditResumePage() {
                     <div className="flex w-full max-w-xl flex-wrap items-center gap-2 rounded-2xl border border-amber-300 bg-background/95 px-4 py-2.5 shadow-xl backdrop-blur dark:border-amber-800">
                       <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
                       <span className="min-w-0 flex-1 text-sm text-foreground">
-                        This resume was changed in another tab or device. Saving is paused so neither copy is lost.
+                        <span className="font-semibold">This resume was changed in another tab</span>
+                        <span className="block text-xs text-muted-foreground">Saving is paused so neither copy is lost.</span>
                       </span>
                       <div className="ml-auto flex gap-2">
-                        <Button type="button" size="sm" variant="outline" onClick={() => void resolveSaveConflict("theirs")}>
-                          Load latest
+                        <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => void resolveSaveConflict("mine")}>
+                          Keep my version
                         </Button>
-                        <Button type="button" size="sm" onClick={() => void resolveSaveConflict("mine")}>
-                          Keep mine
+                        <Button type="button" size="sm" className="h-8" onClick={() => void resolveSaveConflict("theirs")}>
+                          <RefreshCw className="h-3.5 w-3.5" /> Load the newer one
                         </Button>
                       </div>
                     </div>
@@ -8926,23 +8972,19 @@ export default function EditResumePage() {
                     <div className="w-full max-w-xl rounded-2xl border border-indigo-200 bg-background/95 shadow-xl backdrop-blur dark:border-indigo-900">
                       <div className="flex flex-wrap items-center gap-2 px-4 py-2.5">
                         <Sparkles className="h-4 w-4 shrink-0 text-indigo-500" />
-                        <span className="text-sm text-foreground">
-                          AI rewrote <strong>{aiReview.lines.length}</strong> {aiReview.lines.length === 1 ? "line" : "lines"} for this job
-                          <span className="text-muted-foreground"> · dashed underline</span>
+                        <span className="min-w-0 flex-1 text-sm font-semibold text-foreground">
+                          AI rewrote {aiReview.lines.length} {aiReview.lines.length === 1 ? "line" : "lines"} for this job
+                          <span className="block text-xs font-normal text-muted-foreground">Marked with a dashed underline on the page.</span>
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => setAiReviewListOpen((v) => !v)}
-                          className="text-xs font-semibold text-indigo-600 hover:underline"
-                        >
-                          {aiReviewListOpen ? "Hide changes" : "See changes"}
-                        </button>
-                        <div className="ml-auto flex gap-2">
-                          <Button type="button" size="sm" variant="ghost" onClick={rejectAiReview}>
-                            Undo all
+                        <div className="ml-auto flex gap-1.5">
+                          <Button type="button" size="sm" variant="ghost" className="h-8 px-2.5" aria-expanded={aiReviewListOpen} onClick={() => setAiReviewListOpen((v) => !v)}>
+                            <Eye className="h-3.5 w-3.5" /> {aiReviewListOpen ? "Hide changes" : "See changes"}
                           </Button>
-                          <Button type="button" size="sm" onClick={() => setAiReview(null)}>
-                            Keep all
+                          <Button type="button" size="sm" variant="outline" className="h-8 px-2.5" onClick={rejectAiReview}>
+                            <Undo2 className="h-3.5 w-3.5" /> Undo all
+                          </Button>
+                          <Button type="button" size="sm" className="h-8 px-2.5" onClick={() => setAiReview(null)}>
+                            <Check className="h-3.5 w-3.5" /> Keep all
                           </Button>
                         </div>
                       </div>
@@ -9177,7 +9219,7 @@ export default function EditResumePage() {
         onOpenChange={(open) => {
           if (!open) setAddSectionAfter(null);
         }}
-        usedTypes={new Set(sections.filter((s) => s.visible).map((s) => s.type))}
+        usedTypes={new Set(sections.filter((s) => s.visible).flatMap((s) => [s.type, (s.title ?? "").trim().toLowerCase()]))}
         onAdd={(type) => addCanvasSection(type, addSectionAfter?.afterId ?? null)}
       />
       {/* Delete Section Confirmation Dialog */}
@@ -9254,33 +9296,74 @@ export default function EditResumePage() {
       >
         <DialogContent className="max-w-md" data-testid="tailor-choice">
           <DialogHeader>
-            <DialogTitle>Tailor for this job</DialogTitle>
+            <DialogTitle>Rewrite for this job</DialogTitle>
             <DialogDescription>
-              AI rewrites your summary, skills, experience and projects toward this job, using only what is already in your resume.
+              AI rewrites your summary, skills, experience and projects for this job, using only what&apos;s already in your resume.
             </DialogDescription>
           </DialogHeader>
-          <div className="flex flex-col gap-2 pt-1">
-            <Button
-              onClick={() => {
-                const jd = pendingMatchJd;
-                setConfirmMatchOpen(false);
-                setPendingMatchJd(null);
-                if (jd) void handleTailorCopy(jd);
-              }}
-            >
-              Make a tailored copy
-            </Button>
-            <p className="-mt-0.5 text-center text-xs text-muted-foreground">Recommended: this resume stays as your master; the copy opens.</p>
+          <div role="radiogroup" aria-label="Where the rewrite goes" className="space-y-2 pt-1">
+            {(
+              [
+                { id: "copy", title: "Make a tailored copy", note: "This resume stays as your main one. The new copy opens.", recommended: true },
+                { id: "update", title: "Change this resume", note: "Rewrites this resume. You can undo from version history.", recommended: false },
+              ] as const
+            ).map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="radio"
+                aria-checked={tailorTarget === c.id}
+                onClick={() => setTailorTarget(c.id)}
+                className={cn(
+                  "flex w-full items-start gap-3 rounded-xl border p-3 text-left transition-colors",
+                  tailorTarget === c.id ? "border-primary bg-primary/5 ring-1 ring-primary/30" : "border-border hover:border-primary/50",
+                )}
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    "mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border",
+                    tailorTarget === c.id ? "border-primary" : "border-muted-foreground/50",
+                  )}
+                >
+                  {tailorTarget === c.id ? <span className="h-2 w-2 rounded-full bg-primary" /> : null}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    {c.title}
+                    {c.recommended ? (
+                      <span className="rounded-full bg-emerald-50 px-1.5 py-px text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                        Recommended
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">{c.note}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
             <Button
               variant="outline"
               onClick={() => {
+                setConfirmMatchOpen(false);
+                setPendingMatchJd(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
                 const jd = pendingMatchJd;
                 setConfirmMatchOpen(false);
                 setPendingMatchJd(null);
-                if (jd) void handleMatchJobDescription(jd);
+                if (!jd) return;
+                if (tailorTarget === "copy") void handleTailorCopy(jd);
+                else void handleMatchJobDescription(jd);
               }}
             >
-              Update this resume instead
+              <Sparkles className="mr-1.5 h-4 w-4" />
+              {tailorTarget === "copy" ? "Make the copy" : "Change this resume"}
             </Button>
           </div>
         </DialogContent>
@@ -9301,19 +9384,19 @@ export default function EditResumePage() {
           actions={(() => {
             const sectionOf = (type: string) => sections.find((s) => s.type === type && s.visible !== false);
             const acts: PaletteAction[] = [
-              { id: "fix-all", label: "Fix all with AI", hint: "ATS", keywords: "improve ats score", run: () => void handleFixAllWithAi() },
-              { id: "check", label: "Check ATS score", keywords: "rescore run check", run: () => openCanvasPanel("fix") },
-              { id: "tell-us", label: "Tell us about your work (questions or voice)", keywords: "voice talk chat paste build", run: () => setTellUsOpen(true) },
-              { id: "tailor", label: "Tailor to a job post", keywords: "job match keywords", run: () => openCanvasPanel("tailor") },
-              { id: "cover", label: "Write a cover letter", keywords: "cover letter application", run: () => setCoverLetterOpen(true) },
-              { id: "coach", label: "AI Coach (reword a line)", keywords: "rewrite bullet", run: () => openCanvasPanel("ai") },
-              { id: "design", label: "Change design / template", keywords: "template layout", run: () => openCanvasPanel("templates") },
-              { id: "style", label: "Style: fonts, sizes, margins", keywords: "font spacing", run: () => openCanvasPanel("design") },
-              { id: "download", label: "Download (PDF, Word, TXT)", keywords: "export pdf docx", run: () => setDownloadDialogOpen(true) },
+              { id: "fix-all", label: "Fix all with AI", hint: "ATS score", group: "Improve", keywords: "improve ats score", run: () => void handleFixAllWithAi() },
+              { id: "check", label: "Check ATS score", hint: "ATS score", group: "Improve", keywords: "rescore run check", run: () => openCanvasPanel("fix") },
+              { id: "tailor", label: "Tailor to a job post", hint: "Job match", group: "Improve", keywords: "job match keywords", run: () => openCanvasPanel("tailor") },
+              { id: "coach", label: "Reword a line", hint: "AI Coach", group: "Improve", keywords: "ai coach rewrite bullet", run: () => openCanvasPanel("ai") },
+              { id: "tell-us", label: "Tell us about your work", hint: "Questions or voice", group: "Write", keywords: "voice talk chat paste build questions", run: () => setTellUsOpen(true) },
+              { id: "cover", label: "Write a cover letter", hint: "Opens a dialog", group: "Write", keywords: "cover letter application", run: () => setCoverLetterOpen(true) },
+              { id: "design", label: "Change design", hint: "Designs", group: "Look", keywords: "template layout", run: () => openCanvasPanel("templates") },
+              { id: "style", label: "Fonts, sizes, margins", hint: "Style", group: "Look", keywords: "style font spacing", run: () => openCanvasPanel("design") },
+              { id: "download", label: "Download", hint: "PDF, Word, TXT", group: "Export", keywords: "export pdf docx word txt", run: () => setDownloadDialogOpen(true) },
             ];
             for (const [type, label] of [["profileSummary", "summary"], ["experience", "experience"], ["projects", "projects"], ["skills", "skills"], ["education", "education"]] as const) {
               const s = sectionOf(type);
-              if (s) acts.splice(2, 0, { id: `ai-${type}`, label: `Rewrite ${label} with AI`, hint: "✦", keywords: `write section ${label}`, run: () => openSectionAi(s.id, null) });
+              if (s) acts.splice(2, 0, { id: `ai-${type}`, label: `Rewrite ${label} with AI`, hint: "AI", group: "Write", keywords: `write section ${label}`, run: () => openSectionAi(s.id, null) });
             }
             return acts;
           })()}

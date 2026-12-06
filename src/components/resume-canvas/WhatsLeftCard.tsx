@@ -23,9 +23,12 @@ export function WhatsLeftCard({
   onRemovePersonal,
   onAddSkillLine,
   onAddPeerSkills,
+  inPanel = false,
 }: {
   items: WhatsLeftItem[];
   compact?: boolean;
+  /** Inside the ATS score panel: a card, one item per row, actions under the text. */
+  inPanel?: boolean;
   onFillSlot: (item: WhatsLeftItem & { kind: "slot" }, value: string) => void;
   onConfirmSkill: (skill: string, key: string) => void;
   onAddSuggestion: (item: WhatsLeftItem & { kind: "suggestion" }) => void;
@@ -41,20 +44,38 @@ export function WhatsLeftCard({
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   if (!items.length) return null;
 
-  const row = "flex flex-col gap-2 rounded-lg border border-border bg-background/70 p-2.5 sm:flex-row sm:items-center";
+  const row = cn(
+    "relative flex flex-col gap-2 rounded-lg border border-border bg-background/70 p-2.5",
+    inPanel ? "pr-8 [&>button]:self-start [&>form]:self-start [&>button:last-child]:absolute [&>button:last-child]:right-1 [&>button:last-child]:top-1.5" : "sm:flex-row sm:items-center",
+  );
   const btn = "inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[12px] font-semibold transition-colors";
 
   return (
-    <div data-testid="whats-left" className={cn("border-b border-border bg-primary/[0.04]", compact ? "px-3 py-2" : "px-4 py-2.5")}>
-      <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-2 text-left">
-        <ListChecks className="h-4 w-4 shrink-0 text-primary" />
-        <span className="text-[13.5px] font-semibold text-foreground">What&apos;s left for you</span>
-        <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-white">{items.length}</span>
-        <span className="hidden text-[12.5px] text-muted-foreground sm:inline">Only what you know — the AI did the rest.</span>
-        {open ? <ChevronUp className="ml-auto h-4 w-4 text-muted-foreground" /> : <ChevronDown className="ml-auto h-4 w-4 text-muted-foreground" />}
-      </button>
+    <div
+      data-testid="whats-left"
+      className={cn(
+        inPanel ? "rounded-2xl p-3 ring-1 ring-border" : "border-b border-border bg-primary/[0.04]",
+        !inPanel && (compact ? "px-3 py-2" : "px-4 py-2.5"),
+      )}
+    >
+      <div className="flex items-center gap-2">
+        <ListChecks className="h-4 w-4 shrink-0 text-primary" aria-hidden />
+        <p className="min-w-0 flex-1 truncate">
+          <span className="text-[13.5px] font-semibold text-foreground">What&apos;s left for you · {items.length}</span>
+          {inPanel ? null : <span className="ml-2 hidden text-[12.5px] text-muted-foreground sm:inline">Only what you know. AI did the rest.</span>}
+        </p>
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[12px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+        >
+          {open ? "Hide for now" : "Show"}
+          {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+        </button>
+      </div>
       {open ? (
-        <ul className="mt-2.5 grid max-h-[38vh] gap-2 overflow-y-auto pb-1 lg:grid-cols-2">
+        <ul className={cn("mt-2.5 grid gap-2 pb-1", inPanel ? "" : "max-h-[38vh] overflow-y-auto lg:grid-cols-2")}>
           {items.map((it) => (
             <li key={it.key} className={row}>
               {it.kind === "contact" ? (
@@ -107,7 +128,7 @@ export function WhatsLeftCard({
                 <>
                   <div className="min-w-0 flex-1">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      Did you use {it.skill} at {it.entryTitle.split(" at ")[0]}?
+                      Did you use {it.skill} as {it.entryTitle.split(" at ")[0]}?
                     </p>
                     <p className="text-[13px] text-foreground">{it.text}</p>
                   </div>

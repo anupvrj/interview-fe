@@ -122,7 +122,7 @@ export function DatePickerPopover({
       )}
       {allowPresent && !single ? (
         <label className="flex cursor-pointer items-center justify-between rounded-lg bg-muted/50 px-2.5 py-2 text-xs font-medium">
-          Currently here
+          I still work here
           <input
             type="checkbox"
             role="switch"
@@ -132,7 +132,7 @@ export function DatePickerPopover({
           />
         </label>
       ) : null}
-      {startAfterEnd ? <p className="text-[11px] font-medium text-rose-600">Start is after the end — check the years.</p> : null}
+      {startAfterEnd ? <p className="text-[11px] font-medium text-rose-600">Start is after the end. Check the years.</p> : null}
       <div className="flex items-center justify-between pt-1">
         <button
           type="button"

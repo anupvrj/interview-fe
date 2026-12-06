@@ -3,7 +3,7 @@
 import React from "react";
 import { Check, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { LIST_DESIGNS, type ListDesignId } from "@/lib/resume-section-designs";
+import { LIST_DESIGNS, designsFor, type ListDesignId } from "@/lib/resume-section-designs";
 
 /** A tiny drawing of each design, so people pick by look rather than by name. */
 function Thumb({ design }: { design: ListDesignId | null }) {
@@ -14,6 +14,15 @@ function Thumb({ design }: { design: ListDesignId | null }) {
       <span className={box}>
         <span className="block h-1 w-8 rounded-full bg-primary/70" />
         {bar("90%")}
+        {bar("70%")}
+      </span>
+    );
+  }
+  if (design === "stacked") {
+    return (
+      <span className={box}>
+        {bar("85%")}
+        {bar("95%")}
         {bar("70%")}
       </span>
     );
@@ -62,18 +71,21 @@ function Thumb({ design }: { design: ListDesignId | null }) {
 
 export function SectionDesignPicker({
   title,
+  sectionType,
   value,
   onPick,
   onClose,
 }: {
   title: string;
+  /** Which designs fit this section (awards get fewer than skills). */
+  sectionType?: string;
   value: ListDesignId | null;
   onPick: (design: ListDesignId | null) => void;
   onClose: () => void;
 }) {
   const options: { id: ListDesignId | null; label: string; hint: string }[] = [
     { id: null, label: "Template design", hint: "How this template shows it" },
-    ...LIST_DESIGNS,
+    ...(sectionType ? designsFor(sectionType) : LIST_DESIGNS),
   ];
   return (
     <div role="dialog" aria-label={`${title} design`} className="w-72 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-xl">

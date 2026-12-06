@@ -167,6 +167,14 @@ export function removeLine(content: Content, path: string, text: string): Conten
   return p ? editLine(content, p, null) : null;
 }
 
+/** AI notes that slipped into a suggested line ("[scope; R3F1]", "(R1F2)"). Fill-in slots like [N] stay. */
+export function cleanAiNote(text: string): string {
+  return String(text ?? "")
+    .replace(/\s*\[[a-z][a-z ]*;\s*[RPSC]\d+(?:F\d+)?(?:\s*[,;]\s*[RPSC]\d+(?:F\d+)?)*\]/gi, "")
+    .replace(/\s*[[(](?:[RPSC]\d+(?:F\d+)?)(?:\s*[,;]\s*[RPSC]\d+(?:F\d+)?)*[\])]/g, "")
+    .trim();
+}
+
 export type WhatsLeftItem =
   | { kind: "contact"; key: string; field: "email" | "phone" | "linkedin"; label: string }
   | { kind: "slot"; key: string; path: string; text: string }
@@ -216,7 +224,7 @@ export function whatsLeft(content: Content, meta: AiBuildMeta | undefined | null
   }
   (meta?.suggestions ?? []).forEach((s, i) => {
     const key = `suggestion:${s.roleIndex}:${i}`;
-    if (!dismissed.has(key)) items.push({ kind: "suggestion", key, roleIndex: s.roleIndex, role: s.role, text: s.text });
+    if (!dismissed.has(key)) items.push({ kind: "suggestion", key, roleIndex: s.roleIndex, role: s.role, text: cleanAiNote(s.text) });
   });
   for (const l of meta?.lengthSuggestions ?? []) {
     const key = `length:${l.path}`;
@@ -228,7 +236,7 @@ export function whatsLeft(content: Content, meta: AiBuildMeta | undefined | null
   for (const p of meta?.skillPlacements ?? []) {
     const key = `skillplace:${p.skill.toLowerCase()}`;
     if (dismissed.has(key) || work.includes(p.skill.toLowerCase())) continue;
-    items.push({ kind: "skill-place", key, skill: p.skill, section: p.section, index: p.index, entryTitle: p.entryTitle, text: p.text });
+    items.push({ kind: "skill-place", key, skill: p.skill, section: p.section, index: p.index, entryTitle: p.entryTitle, text: cleanAiNote(p.text) });
   }
   for (const f of meta?.timelineFlags ?? []) {
     const key = `timeline:${f.roleIndex}:${f.tool}`;

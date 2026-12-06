@@ -82,7 +82,7 @@ export function TellUsAboutYouDialog({
           <div className="grid gap-2.5 pt-1">
             {[
               { m: "chat" as const, icon: MessageSquareText, title: "Answer a few questions", body: "One question at a time, about 2 minutes. Short answers are fine." },
-              { m: "voice" as const, icon: Mic, title: "Just talk", body: "A short voice chat — say what you did, in your own words." },
+              { m: "voice" as const, icon: Mic, title: "Just talk", body: "Say it out loud. We turn it into bullets." },
               { m: "paste" as const, icon: ClipboardPaste, title: "Paste what you have", body: "An old resume, your LinkedIn About and Experience, or notes." },
             ].map(({ m, icon: Icon, title, body }) => (
               <button
@@ -95,7 +95,12 @@ export function TellUsAboutYouDialog({
                   <Icon className="h-4.5 w-4.5" />
                 </span>
                 <span>
-                  <span className="block text-sm font-semibold text-foreground">{title}</span>
+                  <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    {title}
+                    {m === "chat" ? (
+                      <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">Easiest</span>
+                    ) : null}
+                  </span>
                   <span className="block text-xs text-muted-foreground">{body}</span>
                 </span>
               </button>

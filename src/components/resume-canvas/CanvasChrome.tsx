@@ -106,13 +106,28 @@ export interface StudioProps {
   checkingAts: boolean;
   jobMatchScore: number | null;
   tailoring: boolean;
+  /** Sample text + "What's left" items waiting in the ATS panel: a count on its tab. */
+  todoCount?: number;
+}
+
+function TodoBadge({ id, p }: { id: StudioItem["id"]; p: StudioProps }) {
+  if (id !== "fix" || !p.todoCount || p.activePanel === "fix") return null;
+  return (
+    <span
+      className="absolute right-1.5 top-1 min-w-[18px] rounded-full bg-amber-500 px-1 text-center text-[10px] font-bold leading-[18px] text-white"
+      title={`${p.todoCount} thing${p.todoCount === 1 ? "" : "s"} only you can finish`}
+    >
+      {p.todoCount}
+    </span>
+  );
 }
 
 const MATCH_TONE = { ring: "stroke-primary", text: "text-primary" };
 
 /** Items that show a live number as a ring instead of an icon. */
 function ringFor(id: StudioItem["id"], p: StudioProps, size: number): React.ReactNode | null {
-  if (id === "fix") return <ScoreRing score={p.atsScore} size={size} busy={p.checkingAts} />;
+  // No spinner here while a check runs: the panel's "Run the check again" button shows it.
+  if (id === "fix") return <ScoreRing score={p.atsScore} size={size} busy={p.checkingAts && p.atsScore === null} />;
   if (id === "tailor" && (p.tailoring || typeof p.jobMatchScore === "number"))
     return <ScoreRing score={p.jobMatchScore} size={size} busy={p.tailoring} tone={MATCH_TONE} />;
   return null;
@@ -139,6 +154,7 @@ export function StudioSidebar(props: StudioProps) {
           >
             {active ? <span className="absolute left-0 top-2 h-[calc(100%-1rem)] w-[3px] rounded-r bg-primary" aria-hidden /> : null}
             {ring ?? <item.icon className="h-5 w-5" />}
+            <TodoBadge id={item.id} p={props} />
             <span className="text-center leading-tight">{item.label}</span>
           </button>
         );
@@ -180,11 +196,12 @@ export function StudioTabBar(props: StudioProps) {
               item.id === "reorder" ? props.onReorder() : item.id === "add" ? props.onAddSection() : props.onPanel(item.id as CanvasPanel)
             }
             className={cn(
-              "flex min-w-[64px] shrink-0 flex-col items-center gap-0.5 rounded-lg px-1.5 py-1 text-[10px] font-medium disabled:opacity-40",
+              "relative flex min-w-[64px] shrink-0 flex-col items-center gap-0.5 rounded-lg px-1.5 py-1 text-[10px] font-medium disabled:opacity-40",
               active ? "text-primary" : "text-muted-foreground",
             )}
           >
             {ringFor(item.id, props, 28) ?? <item.icon className="h-5 w-5" />}
+            <TodoBadge id={item.id} p={props} />
             {item.label}
           </button>
         );

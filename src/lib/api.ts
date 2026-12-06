@@ -1894,6 +1894,10 @@ export interface Resume {
       location?: string;
       linkedin?: string;
       github?: string;
+      /** Link text shown on the page ("GitHub"); linkedin / github / website keep the URL. */
+      linkedinLabel?: string;
+      githubLabel?: string;
+      websiteLabel?: string;
       portfolio?: string;
       yearsOfExperience?: string; // Years of experience (e.g., "5 years", "3+ years")
       profilePicture?: string; // S3 key for profile picture

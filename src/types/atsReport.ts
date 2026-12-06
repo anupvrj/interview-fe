@@ -108,7 +108,9 @@ export interface ATSMatchMeta {
   requiredLabel?: string;
   foundLabel?: string;
   verdict?: "strong" | "partial" | "weak";
-  benchmarkSkills?: Array<{ name: string; present: boolean }>;
+  benchmarkSkills?: Array<{ name: string; present: boolean; type?: "technical" | "soft" }>;
+  /** Where the role's skills came from: the AI check, or it failed (re-run to get them). */
+  benchmarkSource?: "ai" | "pending" | "failed";
   targetRole?: string;
   experienceYears?: number;
   experienceHeadline?: string;

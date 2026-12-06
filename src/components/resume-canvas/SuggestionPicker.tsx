@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, Check, Pencil, RefreshCw, Undo2 } from "lucide-react";
+import { ArrowLeft, Check, Pencil, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { DoneRow } from "./DoneRow";
 
 /** "{X}", "{XX%}", "{N}" or "[X%]", "[N users]" — a number the AI left for the user to fill in. */
 const BLANK_RE = /\{[^{}\n]{0,15}\}|\[(?:X%?|N|\$X|X [a-z]+|N [a-z]+)\]/;
@@ -126,29 +127,16 @@ export function SuggestionPicker({
 
   if (view === "done") {
     return (
-      <div
-        data-testid="suggestion-done"
-        role="status"
-        className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-50 px-2.5 py-2 dark:bg-emerald-950/30"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-emerald-500 text-white">
-          <Check className="h-3.5 w-3.5" aria-hidden />
-        </span>
-        <span className="min-w-0 flex-1 whitespace-nowrap text-[12.5px] font-semibold text-emerald-800 dark:text-emerald-200">In your resume</span>
-        <div className="flex items-center gap-1">
-          {onUndo ? (
-            <button type="button" onClick={undo} className={cn(smallBtn, "text-emerald-800 hover:bg-emerald-100 dark:text-emerald-200 dark:hover:bg-emerald-900/40")}>
-              <Undo2 className="h-3.5 w-3.5" aria-hidden /> Undo
-            </button>
-          ) : null}
-          {onRewrite || unique.length > 1 ? (
-            <button type="button" onClick={rewrite} className={cn(smallBtn, "text-emerald-800 hover:bg-emerald-100 dark:text-emerald-200 dark:hover:bg-emerald-900/40")}>
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden /> {onRewrite ? "Rewrite" : "Other options"}
-            </button>
-          ) : null}
-        </div>
-      </div>
+      <DoneRow
+        testId="suggestion-done"
+        className="mt-2"
+        onUndo={onUndo ? undo : undefined}
+        extra={
+          onRewrite || unique.length > 1
+            ? { label: onRewrite ? "Rewrite" : "Other options", icon: <RefreshCw className="h-3.5 w-3.5" aria-hidden />, onClick: rewrite }
+            : undefined
+        }
+      />
     );
   }
 

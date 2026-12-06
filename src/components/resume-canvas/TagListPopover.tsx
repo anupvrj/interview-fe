@@ -143,7 +143,7 @@ export function TagListPopover({
         className="mt-3 w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:border-primary"
       />
       <div className="mt-2 flex items-center justify-between">
-        <span className="text-[11px] text-muted-foreground">Tip: paste a comma list to add many.</span>
+        <span className="text-[11px] text-muted-foreground">Tip: paste a comma list to add many at once.</span>
         <button
           type="button"
           onClick={() => {

@@ -38,11 +38,15 @@ export function ShareLinkDialog({ url, onOpenChange }: { url: string | null; onO
             className="min-w-0 flex-1 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground"
             aria-label="Share link"
           />
-          <Button type="button" size="sm" onClick={() => void copy()} className="shrink-0">
-            {copied ? <Check className="mr-1.5 h-4 w-4" /> : <Copy className="mr-1.5 h-4 w-4" />}
-            {copied ? "Copied" : "Copy"}
+          <Button type="button" size="sm" onClick={() => void copy()} className="h-9 shrink-0">
+            <Copy className="mr-1.5 h-4 w-4" /> Copy link
           </Button>
         </div>
+        {copied ? (
+          <p role="status" className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300">
+            <Check className="h-3.5 w-3.5" /> Copied. Paste it in an email or message.
+          </p>
+        ) : null}
         {url ? (
           <a
             href={url}
