@@ -5,6 +5,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDashboardDarkClass } from "@/lib/dashboard-portal";
+import { useFocusReturn } from "@/lib/a11y/useFocusReturn";
 
 const Dialog = DialogPrimitive.Root;
 
@@ -36,8 +37,9 @@ const DialogContent = React.forwardRef<
     /** "round": the close × as a round button (easier to see and tap). */
     closeVariant?: "default" | "round";
   }
->(({ className, overlayClassName, closeVariant = "default", children, ...props }, ref) => {
+>(({ className, overlayClassName, closeVariant = "default", children, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
   const dashboardDark = useDashboardDarkClass();
+  const focusReturn = useFocusReturn(onOpenAutoFocus, onCloseAutoFocus);
 
   return (
   <DialogPortal>
@@ -55,6 +57,7 @@ const DialogContent = React.forwardRef<
         className
       )}
       {...props}
+      {...focusReturn}
     >
       {children}
       <DialogPrimitive.Close
@@ -64,7 +67,7 @@ const DialogContent = React.forwardRef<
             : "absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground"
         }
       >
-        <X className="h-4 w-4" />
+        <X className="h-4 w-4" aria-hidden />
         <span className="sr-only">Close</span>
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>

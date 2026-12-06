@@ -1,5 +1,26 @@
 import { isPaidPlanId } from "@/lib/pricingPageContent";
 import { consumePostSignInReturnUrl } from "@/lib/post-sign-in-redirect";
+import { writeContextCookie } from "@/lib/b2b/context";
+import type { User } from "@/lib/api";
+
+/**
+ * An institute student: a candidate who belongs to an institute (institutionId + an active student
+ * membership) and isn't merely a linked personal account. They are always a candidate, so the
+ * path chooser is skipped, and they finish back in the institute workspace rather than a personal
+ * upsell.
+ */
+export function isInstituteStudent(
+  profile: Pick<User, "institutionId" | "membership"> | null | undefined,
+): boolean {
+  const m = profile?.membership;
+  return Boolean(
+    profile?.institutionId &&
+      m &&
+      m.role === "student" &&
+      m.status === "active" &&
+      !m.linkedExistingAccount,
+  );
+}
 
 function isOnboardingReturn(path: string): boolean {
   const pathname = path.split("?")[0];
@@ -56,4 +77,13 @@ export function leaveOnboarding(path: string): void {
     if (!window.location.pathname.startsWith("/onboarding")) return;
     window.location.assign("/dashboard");
   }, ONBOARDING_LEAVE_RETRY_MS * 2);
+}
+
+/**
+ * Where an institute student goes after finishing onboarding: keep the institute workspace
+ * (remembered in the context cookie) and land on the dashboard — never the personal role picker.
+ */
+export function leaveOnboardingToInstitute(): void {
+  writeContextCookie("institute");
+  leaveOnboarding("/dashboard");
 }

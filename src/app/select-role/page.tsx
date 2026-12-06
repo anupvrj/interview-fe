@@ -8,6 +8,7 @@ import { userApi, type User } from "@/lib/api";
 import { safeAppRedirectPath } from "@/lib/post-sign-in-redirect";
 import {
   ROLE_META,
+  defaultStaffRole,
   deriveAvailableRoles,
   isPathAllowedForRole,
   readStoredRole,
@@ -58,6 +59,12 @@ export default function SelectRolePage() {
         }
         if (stored && available.includes(stored)) {
           window.location.replace(destinationFor(stored, p));
+          return;
+        }
+        const staff = defaultStaffRole(available);
+        if (staff) {
+          writeStoredRole(user.id, staff);
+          window.location.replace(destinationFor(staff, p));
           return;
         }
         setProfile(p);

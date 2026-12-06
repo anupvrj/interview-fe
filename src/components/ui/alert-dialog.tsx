@@ -5,6 +5,7 @@ import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
 
 import { cn } from "@/lib/utils";
 import { useDashboardDarkClass } from "@/lib/dashboard-portal";
+import { useFocusReturn } from "@/lib/a11y/useFocusReturn";
 import { Button } from "@/components/ui/button";
 
 const AlertDialog = AlertDialogPrimitive.Root;
@@ -31,8 +32,9 @@ AlertDialogOverlay.displayName = AlertDialogPrimitive.Overlay.displayName;
 const AlertDialogContent = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>
->(({ className, ...props }, ref) => {
+>(({ className, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
   const dashboardDark = useDashboardDarkClass();
+  const focusReturn = useFocusReturn(onOpenAutoFocus, onCloseAutoFocus);
 
   return (
   <AlertDialogPortal>
@@ -45,6 +47,7 @@ const AlertDialogContent = React.forwardRef<
         className
       )}
       {...props}
+      {...focusReturn}
     />
   </AlertDialogPortal>
   );

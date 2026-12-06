@@ -28,6 +28,8 @@ import {
 import { CheckoutCouponField } from "@/components/checkout/CheckoutCouponField";
 import { getStoredReferralCode, rememberReferralCode } from "@/lib/affiliate-cookies";
 import { apiErrorMessage } from "@/lib/api-errors";
+import { InstituteManagedGate } from "@/components/b2b/workspace/ManagedByInstitute";
+import { isManagedByInstituteError } from "@/components/b2b/workspace/useInstituteWorkspace";
 import type { PlanRecord } from "@/lib/planRecord";
 import { getPlanMarketingHighlights } from "@/lib/planHighlightsFromFeatures";
 import Script from "next/script";
@@ -479,7 +481,12 @@ function CheckoutPageContent() {
       }
     } catch (err: any) {
       console.error("Payment error:", err);
-      setError(err.message || "Failed to initiate payment");
+      // Institute workspace: the server refuses checkout; the API layer already showed the managed toast.
+      setError(
+        isManagedByInstituteError(err)
+          ? apiErrorMessage(err, "Your plan is managed by your institute.")
+          : err.message || "Failed to initiate payment",
+      );
     } finally {
       setLoading(false);
     }
@@ -752,7 +759,9 @@ export default function CheckoutPage() {
         </div>
       }
     >
-      <CheckoutPageContent />
+      <InstituteManagedGate className="min-h-screen bg-background">
+        <CheckoutPageContent />
+      </InstituteManagedGate>
     </Suspense>
   );
 }

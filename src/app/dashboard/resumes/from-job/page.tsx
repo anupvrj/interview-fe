@@ -50,6 +50,8 @@ import { useDashboardInvalidation } from "@/hooks/useDashboardInvalidation";
 import { cn } from "@/lib/utils";
 import { institutePrimaryClass } from "@/components/institute/InstituteChrome";
 import { AddToChromeButton } from "@/components/chrome-extension/AddToChromeButton";
+import { resumeRefusalFrom, useResumePolicyGuard } from "@/components/b2b/student/ResumePolicyGuard";
+import { ResumeCreateBlockedNotice, ResumeFeatureOffNotice } from "@/components/b2b/student/ResumePolicyNotice";
 
 function ResumeSourcePicker({
   loading,
@@ -147,6 +149,9 @@ export default function FromJobResumePage() {
   const [error, setError] = useState<string | null>(null);
   const [showLimitModal, setShowLimitModal] = useState(false);
   const autoStarted = useRef(false);
+  // Institute workspace: a tailored copy is a new resume made with the AI writer.
+  const resumePolicy = useResumePolicyGuard();
+  const instituteStopped = Boolean(resumePolicy.createBlock) || resumePolicy.featureOff.aiWriter;
 
   useEffect(() => {
     if (!isLoaded || !user) return;
@@ -223,14 +228,20 @@ export default function FromJobResumePage() {
     const sourceId = resumeIdOverride || selectedResumeId;
     if (!capture || !sourceId || jdTooShort) return;
     if (creating && !resumeIdOverride) return;
+    if (instituteStopped) {
+      setCreating(false); // the auto-start sets it before calling
+      return;
+    }
     setError(null);
     setCreating(true);
     try {
-      const limit = await resumeApi.checkResumeLimit();
-      if (!limit.allowed) {
-        setCreating(false);
-        setShowLimitModal(true);
-        return;
+      if (!resumePolicy.institute) {
+        const limit = await resumeApi.checkResumeLimit();
+        if (!limit.allowed) {
+          setCreating(false);
+          setShowLimitModal(true);
+          return;
+        }
       }
       const jobDescription = trimJobDescriptionForSend(capture.jobDescription);
       const copyTitle = tailoredResumeTitle(capture.title, capture.company);
@@ -275,7 +286,7 @@ export default function FromJobResumePage() {
       router.push(`/dashboard/resumes/${created.resumeId}/edit?extensionSync=1`);
     } catch (err) {
       setCreating(false);
-      setError(getApiErrorMessage(err, "Failed to tailor your resume. Please try again."));
+      setError(resumeRefusalFrom(err)?.message ?? getApiErrorMessage(err, "Failed to tailor your resume. Please try again."));
     }
   };
 
@@ -465,11 +476,19 @@ export default function FromJobResumePage() {
           {error ? (
             <p className="mt-3 text-sm text-destructive">{error}</p>
           ) : null}
+          {resumePolicy.createBlock ? (
+            <ResumeCreateBlockedNotice id="from-job-blocked" block={resumePolicy.createBlock} className="mt-4" />
+          ) : resumePolicy.featureOff.aiWriter ? (
+            <div id="from-job-blocked" className="mt-4">
+              <ResumeFeatureOffNotice feature="aiWriter" />
+            </div>
+          ) : null}
 
           {sortedResumes.length > 0 ? (
             <Button
               className={cn(appPrimaryButton, "mt-5 h-11 w-full")}
-              disabled={creating || jdTooShort || !selectedResumeId}
+              disabled={creating || jdTooShort || !selectedResumeId || instituteStopped}
+              aria-describedby={instituteStopped ? "from-job-blocked" : undefined}
               onClick={() => void handleCreate()}
             >
               Create tailored resume
@@ -479,7 +498,7 @@ export default function FromJobResumePage() {
         </section>
       </div>
 
-      <Dialog open={showLimitModal} onOpenChange={setShowLimitModal}>
+      <Dialog open={showLimitModal && !resumePolicy.institute} onOpenChange={setShowLimitModal}>
         <DialogContent className="border border-[#7367F0]/20 bg-card shadow-xl sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold text-foreground">

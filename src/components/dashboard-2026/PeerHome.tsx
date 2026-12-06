@@ -219,7 +219,7 @@ export function PeerHome() {
                   <Clock className="h-3.5 w-3.5" />
                   {when(nextUp.booking.start)}
                 </p>
-                <Mono className="mt-1 block text-[11px] text-muted-foreground/80">REF {nextUp.booking.bookingRef}</Mono>
+                <Mono className="mt-1 block text-[11px] text-muted-foreground">REF {nextUp.booking.bookingRef}</Mono>
                 <div className="mt-4">
                   {nextUp.kind === "pay" ? (
                     <Button onClick={() => void handlePay(nextUp.booking)} disabled={payingId === nextUp.booking.id} className="h-10 w-full rounded-xl">
@@ -261,7 +261,7 @@ export function PeerHome() {
             <div key={k} className="border-border px-5 py-4 md:px-6">
               <p className="text-[12.5px] text-muted-foreground">{k}</p>
               <Mono className={cn("mt-1 block text-[24px] tracking-tight", k === "Payment due" && stats.paymentDue > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground")}>{v}</Mono>
-              <p className="text-[11.5px] text-muted-foreground/80">{d}</p>
+              <p className="text-[11.5px] text-muted-foreground">{d}</p>
             </div>
           ))}
         </motion.div>

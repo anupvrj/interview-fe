@@ -20,7 +20,8 @@
     --popover: 0 0% 100%;
     --popover-foreground: 254 16% 21%;
 
-    --primary: 247 75% 67%;
+    /* a11y (WCAG 1.4.3): was 247 75% 67% (#7A6CEA, white text 4.07:1) → 61% (#6251E6, 5.47:1). */
+    --primary: 247 75% 61%;
     --primary-foreground: 0 0% 100%;
     --primary-muted: 247 89% 96%;
 
@@ -28,23 +29,26 @@
     --secondary-foreground: 254 16% 21%;
 
     --muted: 240 14% 96%;
-    --muted-foreground: 240 5% 46%;
+    /* a11y: was 46% (4.48:1 on --muted fills such as neutral badges) → 43%. */
+    --muted-foreground: 240 5% 43%;
 
     --accent: 247 89% 96%;
-    --accent-foreground: 247 75% 67%;
+    --accent-foreground: 247 75% 61%;
 
-    --destructive: 0 84% 60%;
+    /* a11y: was 0 84% 60% (white text / red on white 3.78:1) → red-600 (4.80:1). */
+    --destructive: 0 72% 51%;
     --destructive-foreground: 0 0% 100%;
 
     --border: 240 9% 91%;
-    --input: 240 9% 91%;
-    --ring: 247 75% 67%;
+    /* a11y (WCAG 1.4.11): control borders were 1.24:1; now 3.28:1 on cards, 3.12:1 on the canvas. */
+    --input: 240 6% 58%;
+    --ring: 247 75% 61%;
     --radius: 0.625rem;
 
     --sidebar: 0 0% 100%;
     --sidebar-border: 240 9% 93%;
     --sidebar-foreground: 240 5% 46%;
-    --sidebar-active: 247 75% 67%;
+    --sidebar-active: 247 75% 61%;
 
     --header: 0 0% 100%;
 
@@ -81,7 +85,9 @@
     color-scheme: dark;
 
     --primary: 211 100% 56%;
-    --primary-foreground: 0 0% 100%;
+    /* a11y: white on #1F8BFF is 3.39:1. A darker blue would push text-primary on cards below 4.5:1,
+       so filled primary surfaces use navy text instead (5.77:1). */
+    --primary-foreground: 219 70% 6%;
     --primary-muted: 216 71% 21%;
 
     --secondary: 217 50% 17%;
@@ -93,11 +99,13 @@
     --accent: 217 50% 17%;
     --accent-foreground: 210 40% 96%;
 
-    --destructive: 0 84% 60%;
+    /* a11y: red text on cards was 4.49:1 → red-400 (6.14:1). Filled destructive buttons use red-700 in dark (see button.tsx). */
+    --destructive: 0 91% 71%;
     --destructive-foreground: 0 0% 100%;
 
     --border: 214 48% 25%;
-    --input: 214 48% 25%;
+    /* a11y (WCAG 1.4.11): was 1.51:1 on cards; now ≥3.2:1 on cards and the canvas. */
+    --input: 214 35% 45%;
     --ring: 211 100% 56%;
 
     --sidebar: 219 65% 7%;
@@ -134,6 +142,12 @@
 @layer base {
   * {
     @apply border-border;
+  }
+  /* A sticky action bar (settings save bar) must not hide the field that has focus (WCAG 2.4.11). */
+  @media (min-width: 640px) {
+    html:has([data-sticky-actions]) {
+      scroll-padding-bottom: 6rem;
+    }
   }
   body {
     @apply bg-background text-foreground;

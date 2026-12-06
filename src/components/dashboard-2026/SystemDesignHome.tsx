@@ -57,7 +57,7 @@ function Rubric({ sessions }: { sessions: SystemDesignSession[] }) {
               <p className="text-[13.5px] font-semibold text-foreground">{d.label}</p>
               <Mono className="text-[11px] text-muted-foreground">{d.weight}</Mono>
             </div>
-            <Mono className={cn("mt-3 block text-[30px] leading-none tracking-tight", d.value == null ? "text-muted-foreground/50" : "text-foreground")}>
+            <Mono className={cn("mt-3 block text-[30px] leading-none tracking-tight", d.value == null ? "text-muted-foreground" : "text-foreground")}>
               {d.value ?? "—"}
             </Mono>
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted" role="img" aria-label={d.value == null ? `${d.label}: no score yet` : `${d.label}: ${d.value} out of 100`}>

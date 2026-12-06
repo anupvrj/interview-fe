@@ -36,6 +36,7 @@ export default function SignInPage() {
   return (
     <AuthCardLayout
       title="Welcome back"
+      documentTitle="Sign in"
       subtitle="Sign in to continue your interview prep journey"
       footer={
         <>
@@ -46,6 +47,12 @@ export default function SignInPage() {
               className="font-semibold text-primary hover:underline"
             >
               Sign up
+            </Link>
+          </p>
+          <p className="mt-2">
+            Joined through your college?{" "}
+            <Link href="/sign-in-email" className="font-semibold text-primary hover:underline">
+              Sign in with email
             </Link>
           </p>
           <Link

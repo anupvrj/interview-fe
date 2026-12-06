@@ -1,977 +1,586 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useUser } from "@clerk/nextjs";
-import { useRouter, useParams } from "next/navigation";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Loader2,
-  Users,
-  Plus,
-  Trash2,
-  Coins,
-  FileText,
-  ChevronLeft,
-  ChevronRight,
-  ShieldCheck,
-  Layers,
-  X,
-} from "lucide-react";
-import { userApi, adminApi, User, planApi } from "@/lib/api";
-import {
-  canViewInstitutePage,
-  instituteRoleCanInviteCandidates,
-  isInstituteStaff,
-} from "@/lib/institute-access";
-import { dialogPortaledPickerHandlers } from "@/lib/dialog-portaled-picker-handlers";
-import { biometricApi, type BiometricCredential } from "@/lib/biometric/api";
-import { cn, formatDate } from "@/lib/utils";
-import {
-  InstituteEmptyState,
-  InstituteLoader,
-  InstituteTableShell,
-  institutePrimaryClass,
-  instituteSecondaryClass,
-} from "@/components/institute/InstituteChrome";
-import { InstituteCandidatesHero } from "@/components/institute/InstituteCandidatesHero";
-import { FormField } from "@/components/app/FormField";
-import { SearchInput } from "@/components/app/SearchInput";
-import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
+import Link from "next/link";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { MoreHorizontal, RefreshCw, Search, UserPlus, Users, XCircle } from "lucide-react";
+import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { B2BPage, ConfirmDialog, DataTable, EmptyState, ExportButton, PageHero, PageTabPanel, PageTabs, SectionCard, SelectControl, StatusBadge, Toolbar, controlClass, usePageTab, type Column } from "@/components/b2b";
+import { AddStudents } from "@/components/b2b/AddStudents";
+import { useActiveRole } from "@/components/roles/ActiveRoleProvider";
+import { B2BApiError, membersApi, rosterApi, type BatchDto, type InvitationDto, type StudentListDto, type StudentRow } from "@/lib/b2b/api";
+import { instituteCaps } from "@/lib/b2b/caps";
+import { useDashboardDarkClass } from "@/lib/dashboard-portal";
+import { cn } from "@/lib/utils";
 
-function candidateInitials(name: string | undefined, email: string | undefined): string {
-  const n = (name || "").trim();
-  if (n) {
-    const parts = n.split(/\s+/).filter(Boolean);
-    if (parts.length >= 2) {
-      const a = parts.at(0)?.[0] ?? "";
-      const b = parts.at(-1)?.[0] ?? "";
-      return `${a}${b}`.toUpperCase();
-    }
-    return n.slice(0, 2).toUpperCase();
-  }
-  const local = (email || "").split("@")[0] || "?";
-  return local.slice(0, 2).toUpperCase();
-}
+const PAGE_SIZE = 25;
+const TABS = ["students", "invitations"] as const;
+const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "—");
 
-type InstituteInvitePlan = "free" | "tech_basic" | "tech_pro" | "enterprise";
-
-const INSTITUTE_PLAN_OPTIONS: { value: InstituteInvitePlan; label: string }[] = [
-  { value: "free", label: "Free" },
-  { value: "tech_basic", label: "Tech Basic" },
-  { value: "tech_pro", label: "Tech Pro" },
-  { value: "enterprise", label: "Enterprise" },
-];
-
-function normalizeApiPlan(apiPlan: string | undefined): InstituteInvitePlan {
-  const p = (apiPlan || "free").toLowerCase();
-  if (p === "enterprise") return "enterprise";
-  if (p === "tech_pro" || p === "premium" || p === "elite") return "tech_pro";
-  if (p === "tech_basic" || p === "starter" || p === "basic") return "tech_basic";
-  return "free";
-}
-
-function planBadgeLabel(apiPlan: string): string {
-  const id = normalizeApiPlan(apiPlan);
-  return INSTITUTE_PLAN_OPTIONS.find((o) => o.value === id)?.label ?? id;
-}
-
-type InstituteBatchOption = {
-  _id: string;
-  name: string;
-  memberCount: number;
-};
-
-export default function InstituteCandidatesPage() {
-  const { user, isLoaded } = useUser();
+/** Students: the institute roster, invitations, adding students and CSV export. */
+export default function InstituteStudentsPage() {
+  const { institutionId } = useParams() as { institutionId: string };
+  const params = useSearchParams();
   const router = useRouter();
-  const params = useParams();
-  const institutionId = params.institutionId as string;
-  const [profile, setProfile] = useState<any>(null);
-  const [showIdentityColumn, setShowIdentityColumn] = useState(false);
-  const [users, setUsers] = useState<User[]>([]);
-  const [total, setTotal] = useState(0);
+  const pathname = usePathname();
+  const caps = instituteCaps(useActiveRole()?.profile);
+  const [tab, setTab] = usePageTab(TABS, "students");
+
+  const filters = useMemo(
+    () => ({
+      q: params.get("q") ?? "",
+      status: params.get("status") ?? "active",
+      batchId: params.get("batch") ?? "",
+      department: params.get("department") ?? "",
+      noBatch: params.get("noBatch") === "1",
+      sort: params.get("sort") ?? "name",
+      page: Number(params.get("page") ?? 1) || 1,
+    }),
+    [params],
+  );
+  const setFilter = (patch: Record<string, string | number | null>) => {
+    const next = new URLSearchParams(params.toString());
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === null || v === "" || (k === "status" && v === "active") || (k === "sort" && v === "name") || (k === "page" && v === 1)) next.delete(k);
+      else next.set(k, String(v));
+    }
+    if (!("page" in patch)) next.delete("page");
+    const qs = next.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
+  const query = { q: filters.q, status: filters.status, batchId: filters.batchId, department: filters.department, noBatch: filters.noBatch ? "1" : undefined, sort: filters.sort };
+
+  const [data, setData] = useState<StudentListDto | null>(null);
+  const [batches, setBatches] = useState<BatchDto[]>([]);
+  const [departments, setDepartments] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [batchFilter, setBatchFilter] = useState("");
-  const [selectedBatchLabel, setSelectedBatchLabel] = useState("");
-  const [batchSearchQuery, setBatchSearchQuery] = useState("");
-  const [batchCatalog, setBatchCatalog] = useState<InstituteBatchOption[]>([]);
-  const [batchCatalogLoaded, setBatchCatalogLoaded] = useState(false);
-  const [batchCatalogLoading, setBatchCatalogLoading] = useState(false);
-  const [page, setPage] = useState(0);
-  const limit = 20;
-
-  // Add user dialog
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState(filters.q);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [addOpen, setAddOpen] = useState(false);
-  const [addEmail, setAddEmail] = useState("");
-  const [addPlan, setAddPlan] = useState<InstituteInvitePlan>("free");
-  const [planOptions, setPlanOptions] = useState(INSTITUTE_PLAN_OPTIONS);
-  const [deleteTarget, setDeleteTarget] = useState<User | null>(null);
-  const [addSubmitting, setAddSubmitting] = useState(false);
+  const [moving, setMoving] = useState<StudentRow | null>(null);
+  const [bulkBatch, setBulkBatch] = useState(false);
+  const [removing, setRemoving] = useState<StudentRow | null>(null);
+  const [reissued, setReissued] = useState<{ email: string; password: string } | null>(null);
+  const [invitesVersion, setInvitesVersion] = useState(0);
 
-  const [creditsOpen, setCreditsOpen] = useState(false);
-  const [creditsUser, setCreditsUser] = useState<User | null>(null);
-  const [creditsMode, setCreditsMode] = useState<"add" | "set">("add");
-  const [creditsValue, setCreditsValue] = useState("");
-  const [creditsSubmitting, setCreditsSubmitting] = useState(false);
-
-  const [reviewUser, setReviewUser] = useState<User | null>(null);
-  const [reviewCred, setReviewCred] = useState<BiometricCredential | null>(null);
-  const [reviewNote, setReviewNote] = useState("");
-  const [reviewBusy, setReviewBusy] = useState(false);
-  useEffect(() => {
-    if (isLoaded && user) {
-      localStorage.setItem("clerk-user-id", user.id);
-      loadProfile();
-    }
-  }, [isLoaded, user]);
-
-  useEffect(() => {
-    setPage(0);
-  }, [search, batchFilter]);
-
-  useEffect(() => {
-    if (profile && canViewInstitutePage(profile, institutionId, "candidates")) {
-      loadUsers();
-    }
-  }, [profile, page, search, batchFilter, institutionId]);
-
-  const loadBatchCatalog = useCallback(async () => {
-    if (batchCatalogLoaded) return;
-    setBatchCatalogLoading(true);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      const list = await adminApi.listBatches(institutionId);
-      const mapped = (list as Array<{ _id?: string; name?: string; memberClerkIds?: string[] }>)
-        .map((b) => ({
-          _id: String(b._id ?? ""),
-          name: String(b.name ?? "Untitled batch"),
-          memberCount: b.memberClerkIds?.length ?? 0,
-        }))
-        .filter((b) => b._id);
-      mapped.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-      setBatchCatalog(mapped);
-      setBatchCatalogLoaded(true);
-    } catch {
-      setBatchCatalog([]);
-      setBatchCatalogLoaded(true);
-    } finally {
-      setBatchCatalogLoading(false);
-    }
-  }, [batchCatalogLoaded, institutionId]);
-
-  useEffect(() => {
-    const q = batchSearchQuery.trim();
-    if (!q || batchFilter) return;
-    const timer = setTimeout(() => {
-      void loadBatchCatalog();
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [batchSearchQuery, batchFilter, loadBatchCatalog]);
-
-  const batchSearchMatches = useMemo(() => {
-    const q = batchSearchQuery.trim().toLowerCase();
-    if (!q) return [];
-    return batchCatalog
-      .filter((b) => b.name.toLowerCase().includes(q))
-      .slice(0, 8);
-  }, [batchCatalog, batchSearchQuery]);
-
-  const clearListFilters = () => {
-    setSearch("");
-    setBatchFilter("");
-    setSelectedBatchLabel("");
-    setBatchSearchQuery("");
-  };
-
-  useEffect(() => {
-    planApi
-      .getAllPlans()
-      .then((plans) => {
-        const mapped = plans
-          .map((p: { id?: string; slug?: string; name?: string }) => {
-            const slug = normalizeApiPlan(p.slug || p.id);
-            const label =
-              p.name ||
-              INSTITUTE_PLAN_OPTIONS.find((o) => o.value === slug)?.label ||
-              slug;
-            return { value: slug, label };
-          })
-          .filter(
-            (o, i, arr) => arr.findIndex((x) => x.value === o.value) === i,
-          );
-        if (mapped.length > 0) setPlanOptions(mapped);
-      })
-      .catch(() => {});
-  }, []);
-
-  const loadProfile = async () => {
-    if (!user) return;
-    try {
-      const p = await userApi.getMyProfile();
-      setProfile(p);
-      if (!canViewInstitutePage(p, institutionId, "candidates")) {
-        router.replace("/dashboard");
-        return;
-      }
-      if (isInstituteStaff(p.accessRole)) {
-        setShowIdentityColumn(Boolean(p.institutionFlags?.biometricVerification));
-      } else {
-        try {
-          const institutions = await adminApi.listInstitutions();
-          const inst = institutions.find(
-            (item: { _id?: string }) => String(item._id) === String(institutionId),
-          );
-          setShowIdentityColumn(
-            Boolean(inst?.platformFlags?.biometricVerification),
-          );
-        } catch {
-          setShowIdentityColumn(false);
-        }
-      }
-    } catch {
-      router.replace("/dashboard");
-    }
-  };
-
-  const loadUsers = async () => {
-    try {
-      setLoading(true);
-      const { data, total: t } = await adminApi.listUsers({
-        limit,
-        skip: page * limit,
-        search: search || undefined,
-        ...(batchFilter ? { batchId: batchFilter } : {}),
-        ...(profile?.accessRole === "super_admin" && { institutionId }),
-      });
-      setUsers(data);
-      setTotal(t);
-    } catch (err) {
-      console.error(err);
+      setData(await rosterApi.students(institutionId, { ...query, page: filters.page, pageSize: PAGE_SIZE }));
+    } catch (e) {
+      setError(e instanceof B2BApiError ? e.message : "Couldn't load students");
     } finally {
       setLoading(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [institutionId, filters.q, filters.status, filters.batchId, filters.department, filters.noBatch, filters.sort, filters.page]);
+
+  const loadBatches = useCallback(() => {
+    rosterApi
+      .batches(institutionId, { status: "active", pageSize: 100, sort: "name" })
+      .then((r) => setBatches(r.items))
+      .catch(() => setBatches([]));
+  }, [institutionId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useEffect(() => {
+    loadBatches();
+    rosterApi.academicConfig(institutionId).then((c) => setDepartments(c.departments)).catch(() => undefined);
+  }, [institutionId, loadBatches]);
+  useEffect(() => setSearch(filters.q), [filters.q]);
+  useEffect(() => {
+    if (search === filters.q) return;
+    const t = setTimeout(() => setFilter({ q: search.trim() || null }), 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+  useEffect(() => setSelected(new Set()), [data]);
+
+  const refresh = () => {
+    void load();
+    loadBatches();
+    setInvitesVersion((v) => v + 1);
   };
 
-  const handleAddUser = async () => {
-    if (!addEmail?.trim()) return;
-    const instId =
-      profile?.accessRole === "super_admin" ? institutionId : profile?.institutionId;
-    if (isInstituteStaff(profile?.accessRole) && !instId) {
-      toast.error("Institution is required");
-      return;
-    }
+  const setStatus = async (s: StudentRow, status: "active" | "suspended") => {
     try {
-      setAddSubmitting(true);
-      const result = await adminApi.addUser(
-        addEmail,
-        addPlan,
-        instId,
-      );
-      setAddOpen(false);
-      setAddEmail("");
-      setAddPlan("free");
-      toast.success(result.message);
-      loadUsers();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Failed to add user");
-    } finally {
-      setAddSubmitting(false);
+      await rosterApi.updateStudent(institutionId, s.clerkId, { status });
+      toast.success(status === "suspended" ? `${s.name || s.email} suspended` : `${s.name || s.email} restored`);
+      void load();
+    } catch (e) {
+      toast.error(e instanceof B2BApiError ? e.message : "Couldn't update the student");
     }
   };
 
-  const handleDeleteUser = async (u: User) => {
-    try {
-      await adminApi.deleteUser(u.clerkId);
-      toast.success("User removed");
-      loadUsers();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Failed to delete user");
-    } finally {
-      setDeleteTarget(null);
-    }
-  };
+  const sum = data?.summary;
+  const columns: Column<StudentRow>[] = [
+    {
+      key: "name",
+      header: "Student",
+      cell: (s) => (
+        <div className="min-w-0">
+          <Link href={`/dashboard/institute/${institutionId}/candidates/${encodeURIComponent(s.clerkId)}`} className="font-semibold text-foreground hover:text-primary hover:underline">
+            {s.name || s.email}
+          </Link>
+          <p className="truncate text-[12.5px] text-muted-foreground">{s.email}</p>
+          {s.mustChangePassword ? <p className="text-[11.5px] text-amber-800 dark:text-amber-300">Hasn&apos;t signed in yet (temporary password)</p> : null}
+        </div>
+      ),
+    },
+    {
+      key: "batches",
+      header: "Batches",
+      cell: (s) => (s.batches.length ? <span className="text-[13px]">{s.batches.map((b) => b.name).join(", ")}</span> : <span className="text-[13px] text-muted-foreground">No batch</span>),
+    },
+    { key: "interviews", header: "Interviews done", align: "right", cell: (s) => <span className="tabular-nums">{s.interviewsCompleted}</span> },
+    { key: "last", header: "Last interview", cell: (s) => <span className="text-[13px] text-muted-foreground">{fmtDate(s.lastInterviewAt)}</span>, hideOnMobile: true },
+    { key: "joined", header: "Joined", cell: (s) => <span className="text-[13px] text-muted-foreground">{fmtDate(s.joinedAt)}</span>, hideOnMobile: true },
+    { key: "status", header: "Status", cell: (s) => <StatusBadge status={s.status} /> },
+    {
+      key: "actions",
+      header: "",
+      align: "right",
+      cell: (s) =>
+        caps.manageStudents ? (
+          <StudentMenu
+            student={s}
+            onMove={() => setMoving(s)}
+            onSuspend={() => void setStatus(s, "suspended")}
+            onRestore={() => void setStatus(s, "active")}
+            onRemove={() => setRemoving(s)}
+            onReissue={async () => {
+              try {
+                const r = await membersApi.reissueTemporaryPassword(institutionId, s.clerkId);
+                setReissued({ email: r.email, password: r.temporaryPassword });
+              } catch (e) {
+                toast.error(e instanceof B2BApiError ? e.message : "Couldn't create a new temporary password");
+              }
+            }}
+          />
+        ) : null,
+    },
+  ];
 
-  const openCreditsDialog = (u: User) => {
-    setCreditsUser(u);
-    setCreditsMode("add");
-    setCreditsValue("");
-    setCreditsOpen(true);
-  };
-
-  const handleSaveCredits = async () => {
-    if (!creditsUser) return;
-    const current = creditsUser.credits?.total ?? 0;
-    let delta: number;
-    if (creditsMode === "add") {
-      const n = Number.parseInt(creditsValue.trim(), 10);
-      if (!Number.isFinite(n) || n <= 0) {
-        toast.error("Enter a positive whole number of credits to add.");
-        return;
-      }
-      delta = n;
-    } else {
-      const newTotal = Number.parseInt(creditsValue.trim(), 10);
-      if (!Number.isFinite(newTotal) || newTotal < 0) {
-        toast.error("Enter a new balance (0 or greater).");
-        return;
-      }
-      delta = newTotal - current;
-    }
-    if (delta === 0) {
-      setCreditsOpen(false);
-      setCreditsUser(null);
-      return;
-    }
-    try {
-      setCreditsSubmitting(true);
-      const desc = `Admin adjustment (${delta > 0 ? "+" : ""}${delta}; balance was ${current})`;
-      await adminApi.addCredits(creditsUser.clerkId, delta, desc);
-      await loadUsers();
-      setCreditsOpen(false);
-      setCreditsUser(null);
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Failed to update credits");
-    } finally {
-      setCreditsSubmitting(false);
-    }
-  };
-
-  const rangeStart = total === 0 ? 0 : page * limit + 1;
-  const rangeEnd = Math.min((page + 1) * limit, total);
-  const hasBatchFilter = Boolean(batchFilter);
-  const batchFilterLabel = selectedBatchLabel || batchFilter;
-  const hasSearch = Boolean(search.trim());
-
-  if (!profile) {
-    return <InstituteLoader />;
-  }
-
-  const canInvite = instituteRoleCanInviteCandidates(profile.accessRole);
+  const select = (label: string, value: string, onChange: (v: string) => void, options: { value: string; label: string }[], allLabel?: string) => (
+    <label className="flex min-w-0 flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:w-44">
+      {label}
+      <SelectControl
+        ariaLabel={label}
+        className="h-10"
+        value={value}
+        onChange={onChange}
+        options={allLabel !== undefined ? [{ value: "", label: allLabel }, ...options] : options}
+      />
+    </label>
+  );
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-4 lg:space-y-6">
-      <InstituteCandidatesHero memberCount={total} loading={loading} />
-
-      <Card className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-card">
-        <CardHeader className="border-b border-border/60 px-5 py-4">
-          <div className="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-center">
-            <div className="min-w-0">
-              <CardTitle className="text-lg font-semibold text-foreground">
-                Candidate directory
-              </CardTitle>
-              <CardDescription className="mt-1 text-sm">
-                {!loading && total > 0
-                  ? hasBatchFilter && batchFilterLabel
-                    ? `Showing ${total} member${total === 1 ? "" : "s"} in “${batchFilterLabel}”.`
-                    : `Manage plans, credits, and reports for ${total} member${total === 1 ? "" : "s"}.`
-                  : hasBatchFilter
-                    ? "No members match this batch filter."
-                    : "Invite your first candidate to populate this list."}
-              </CardDescription>
-            </div>
-            <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center lg:w-auto lg:min-w-[min(100%,42rem)] lg:flex-1 lg:max-w-2xl">
-              <SearchInput
-                id="cand-search"
-                placeholder="Search name or email…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                containerClassName="max-w-none w-full min-w-0 flex-1 border-border bg-card shadow-sm"
-              />
-              <div className="relative w-full min-w-0 sm:max-w-[240px] sm:flex-1">
-                {hasBatchFilter ? (
-                  <div className="app-control flex h-11 min-w-0 items-center gap-2.5 border-border bg-card px-3 shadow-sm">
-                    <Layers className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                    <span className="min-w-0 flex-1 truncate text-sm text-foreground">
-                      {batchFilterLabel}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
-                      aria-label="Clear batch filter"
-                      onClick={() => {
-                        setBatchFilter("");
-                        setSelectedBatchLabel("");
-                        setBatchSearchQuery("");
-                      }}
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  </div>
-                ) : (
-                  <>
-                    <SearchInput
-                      id="cand-batch-search"
-                      leadingIcon={Layers}
-                      placeholder="Search batch…"
-                      value={batchSearchQuery}
-                      onChange={(e) => setBatchSearchQuery(e.target.value)}
-                      containerClassName="max-w-none w-full border-border bg-card shadow-sm"
-                      aria-expanded={batchSearchMatches.length > 0}
-                      aria-controls="cand-batch-search-results"
-                      autoComplete="off"
-                    />
-                    {batchSearchQuery.trim() ? (
-                      <div
-                        id="cand-batch-search-results"
-                        className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 overflow-hidden rounded-md border border-border bg-card shadow-lg"
-                      >
-                        {batchCatalogLoading ? (
-                          <p className="flex items-center gap-2 px-3 py-2.5 text-xs text-muted-foreground">
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            Loading batches…
-                          </p>
-                        ) : batchSearchMatches.length === 0 ? (
-                          <p className="px-3 py-2.5 text-xs text-muted-foreground">
-                            No batches match “{batchSearchQuery.trim()}”.
-                          </p>
-                        ) : (
-                          <ul className="max-h-44 overflow-y-auto py-1">
-                            {batchSearchMatches.map((b) => (
-                              <li key={b._id}>
-                                <button
-                                  type="button"
-                                  className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-muted/40"
-                                  onClick={() => {
-                                    setBatchFilter(b._id);
-                                    setSelectedBatchLabel(b.name);
-                                    setBatchSearchQuery("");
-                                  }}
-                                >
-                                  <span className="min-w-0 truncate font-medium text-foreground">
-                                    {b.name}
-                                  </span>
-                                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                                    {b.memberCount} member{b.memberCount === 1 ? "" : "s"}
-                                  </span>
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    ) : null}
-                  </>
-                )}
-              </div>
-              {canInvite ? (
-                <Button
-                  type="button"
-                  onClick={() => setAddOpen(true)}
-                  className={cn(institutePrimaryClass, "h-11 shrink-0 gap-2 sm:w-auto")}
-                >
-                  <Plus className="h-4 w-4" />
-                  Add user
-                </Button>
-              ) : null}
-            </div>
+    <B2BPage>
+      <PageHero
+        eyebrow="Students"
+        title="Your"
+        accent="students"
+        description="Invite students, organise them into batches, and see who's practising."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {caps.export && tab === "students" ? <ExportButton run={() => rosterApi.exportStudents(institutionId, query)} /> : null}
+            {caps.manageStudents ? (
+              <Button onClick={() => setAddOpen(true)}>
+                <UserPlus className="mr-2 size-4" aria-hidden />
+                Add students
+              </Button>
+            ) : null}
           </div>
-        </CardHeader>
-        <CardContent className="p-0 sm:p-0">
-          {loading ? (
-            <div className="flex justify-center py-16">
-              <Loader2 className="h-9 w-9 animate-spin text-[#7367F0]" />
-            </div>
-          ) : users.length === 0 ? (
-            <div className="px-4 py-6 sm:px-6">
-              <InstituteEmptyState
-                icon={Users}
-                title={
-                  hasSearch
-                    ? "No matches"
-                    : hasBatchFilter
-                      ? "No members in this batch"
-                      : "No candidates yet"
-                }
-                description={
-                  hasSearch
-                    ? "Try a different search term, or clear filters to see more people."
-                    : hasBatchFilter
-                      ? "This batch has no enrolled members yet, or try another batch."
-                      : "Invite your first candidate to appear in this list."
-                }
-                action={
-                  hasSearch || hasBatchFilter ? (
-                    <Button
-                      variant="outline"
-                      className={instituteSecondaryClass}
-                      onClick={clearListFilters}
-                    >
-                      Clear filters
-                    </Button>
-                  ) : (
-                    <Button
-                      onClick={() => setAddOpen(true)}
-                      className={cn(institutePrimaryClass, "gap-2")}
-                    >
-                      <Plus className="h-4 w-4" />
-                      Add user
-                    </Button>
-                  )
-                }
-              />
-            </div>
-          ) : (
-            <>
-              <InstituteTableShell>
-                <Table className="w-full min-w-[860px]">
-                  <TableHeader>
-                    <TableRow className="border-b border-border/80 bg-muted/30 hover:bg-muted/30">
-                      <TableHead className="pl-6 text-left align-middle font-semibold text-foreground">
-                        Candidate
-                      </TableHead>
-                      <TableHead className="align-middle font-semibold text-foreground">Plan</TableHead>
-                      <TableHead className="align-middle font-semibold text-foreground">Batch</TableHead>
-                      <TableHead className="align-middle font-semibold text-foreground">Joined</TableHead>
-                      {showIdentityColumn ? (
-                      <TableHead className="align-middle font-semibold text-foreground">Identity</TableHead>
-                      ) : null}
-                      <TableHead className="w-[200px] min-w-[200px] pr-6 text-right align-middle font-semibold text-foreground">
-                        Actions
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {users.map((u) => {
-                      const apiPlan = String(u.subscription?.plan || "free");
-                      return (
-                        <TableRow
-                          key={u._id}
-                          className="group border-border align-middle transition-colors hover:bg-muted/40"
-                        >
-                          <TableCell className="pl-6 align-middle">
-                            <div className="flex items-center gap-3 py-2">
-                              <div
-                                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-indigo-600 text-sm font-bold text-white shadow-md shadow-primary/15 ring-2 ring-white"
-                                aria-hidden
-                              >
-                                {candidateInitials(u.name, u.email)}
-                              </div>
-                              <div className="min-w-0">
-                                <p className="truncate font-semibold text-foreground">
-                                  {u.name?.trim() || "—"}
-                                </p>
-                                <p className="truncate text-sm text-muted-foreground">{u.email}</p>
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell className="align-middle">
-                            <span
-                              className={cn(
-                                "inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize",
-                                apiPlan === "enterprise" &&
-                                  "border-amber-200 bg-amber-50 text-amber-900",
-                                apiPlan === "premium" && "border-purple-200 bg-purple-50 text-purple-900",
-                                apiPlan === "free" && "border-border bg-muted/20 text-foreground",
-                              )}
-                            >
-                              {planBadgeLabel(apiPlan)}
-                            </span>
-                          </TableCell>
-                          <TableCell className="max-w-[200px] align-middle">
-                            {(u.instituteBatchNames?.length ?? 0) > 0 ? (
-                              <span
-                                className="line-clamp-2 text-sm text-foreground"
-                                title={u.instituteBatchNames?.join(", ")}
-                              >
-                                {u.instituteBatchNames?.join(", ")}
-                              </span>
-                            ) : (
-                              <span className="text-sm text-muted-foreground">—</span>
-                            )}
-                          </TableCell>
-                          <TableCell className="align-middle text-sm text-muted-foreground whitespace-nowrap">
-                            {formatDate(u.createdAt)}
-                          </TableCell>
-                          {showIdentityColumn ? (
-                          <TableCell className="align-middle">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className={cn(instituteSecondaryClass, "h-8 gap-1")}
-                              onClick={async () => {
-                                setReviewUser(u);
-                                setReviewNote("");
-                                setReviewCred(null);
-                                try {
-                                  const cred = await biometricApi.getInstitutionCredential(
-                                    institutionId,
-                                    u.clerkId,
-                                  );
-                                  setReviewCred(cred);
-                                } catch {
-                                  setReviewCred(null);
-                                }
-                              }}
-                            >
-                              <ShieldCheck className="h-3.5 w-3.5" />
-                              {u.biometricStatus
-                                ? String(u.biometricStatus).replaceAll("_", " ")
-                                : "None"}
-                            </Button>
-                          </TableCell>
-                          ) : null}
-                          <TableCell className="w-[200px] min-w-[200px] pr-6 align-middle">
-                            <div className="flex flex-nowrap items-center justify-end gap-1">
-                              <Button
-                                variant="outline"
-                                size="icon"
-                                className={cn(instituteSecondaryClass, "h-8 w-8 shrink-0 p-0")}
-                                onClick={() =>
-                                  router.push(
-                                    `/dashboard/institute/${institutionId}/candidates/${u.clerkId}/reports?${new URLSearchParams({
-                                      ...(u.name && { name: u.name }),
-                                      ...(u.email && { email: u.email }),
-                                    }).toString()}`
-                                  )
-                                }
-                                title="Reports"
-                                aria-label="Open reports"
-                              >
-                                <FileText className="h-3.5 w-3.5" />
-                              </Button>
-                              <Button
-                                variant="outline"
-                                size="icon"
-                                className={cn(instituteSecondaryClass, "h-8 w-8 shrink-0 p-0")}
-                                onClick={() => openCreditsDialog(u)}
-                                title="Adjust credits"
-                                aria-label="Adjust credits"
-                              >
-                                <Coins className="h-3.5 w-3.5" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8 shrink-0 rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700"
-                                onClick={() => setDeleteTarget(u)}
-                                title="Remove user"
-                                aria-label={`Remove ${u.email}`}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </InstituteTableShell>
-
-              {total > limit && (
-                <div className="flex flex-col items-center justify-between gap-3 border-t border-border/60 bg-muted/10 px-4 py-4 sm:flex-row sm:px-6">
-                  <p className="text-sm text-muted-foreground">
-                    Page <span className="font-semibold text-foreground">{page + 1}</span> ·{" "}
-                    {rangeStart}–{rangeEnd} of {total}
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className={instituteSecondaryClass}
-                      disabled={page === 0}
-                      onClick={() => setPage((p) => p - 1)}
-                    >
-                      <ChevronLeft className="mr-1 h-4 w-4" />
-                      Previous
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className={instituteSecondaryClass}
-                      disabled={(page + 1) * limit >= total}
-                      onClick={() => setPage((p) => p + 1)}
-                    >
-                      Next
-                      <ChevronRight className="ml-1 h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </CardContent>
-      </Card>
-
-      <Dialog
-        open={creditsOpen}
-        onOpenChange={(o) => {
-          if (!o) {
-            setCreditsOpen(false);
-            setCreditsUser(null);
-          }
-        }}
-      >
-        <DialogContent className="border-border/80 sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-xl">Adjust credits</DialogTitle>
-            <DialogDescription>
-              {creditsUser ? (
-                <>
-                  {creditsUser.name ?? creditsUser.email} — current balance:{" "}
-                  <span className="font-semibold text-foreground">
-                    {creditsUser.credits?.total ?? 0}
-                  </span>
-                </>
-              ) : null}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-2">
-            <div>
-              <Label htmlFor="credits-mode">Action</Label>
-              <select
-                id="credits-mode"
-                className="app-control mt-2 w-full bg-card"
-                value={creditsMode}
-                onChange={(e) => {
-                  setCreditsMode(e.target.value as "add" | "set");
-                  setCreditsValue("");
-                }}
-              >
-                <option value="add">Add credits</option>
-                <option value="set">Set new balance</option>
-              </select>
-            </div>
-            <div>
-              <Label htmlFor="credits-amount">
-                {creditsMode === "add" ? "Credits to add" : "New balance (total)"}
-              </Label>
-              <Input
-                id="credits-amount"
-                type="number"
-                min={creditsMode === "add" ? 1 : 0}
-                step={1}
-                value={creditsValue}
-                onChange={(e) => setCreditsValue(e.target.value)}
-                placeholder={creditsMode === "add" ? "e.g. 100" : "e.g. 500"}
-                className="mt-2"
-              />
-              {creditsMode === "set" && creditsUser != null && (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Change from current ({creditsUser.credits?.total ?? 0}) to the value above.
-                  Reducing balance is allowed if it does not go below zero.
-                </p>
-              )}
-            </div>
-          </div>
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button
-              variant="outline"
-              className={instituteSecondaryClass}
-              onClick={() => {
-                setCreditsOpen(false);
-                setCreditsUser(null);
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleSaveCredits}
-              disabled={creditsSubmitting || !creditsUser}
-              className={cn(institutePrimaryClass, "shadow-md")}
-            >
-              {creditsSubmitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                "Save"
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={!!reviewUser} onOpenChange={(open) => !open && setReviewUser(null)}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Identity review</DialogTitle>
-            <DialogDescription>
-              {reviewUser?.name || reviewUser?.email} — play the 15s clip and ID, then
-              approve or reject.
-            </DialogDescription>
-          </DialogHeader>
-          {reviewCred ? (
-            <div className="space-y-3">
-              <video
-                src={reviewCred.videoUrl}
-                controls
-                className="w-full rounded-lg bg-black"
-              />
-              {reviewCred.idCardUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={reviewCred.idCardUrl}
-                  alt="ID card"
-                  className="max-h-48 rounded-lg border object-contain"
-                />
-              ) : (
-                <p className="text-sm text-muted-foreground">No ID card uploaded.</p>
-              )}
-              <p className="text-sm capitalize text-muted-foreground">
-                Status: {reviewCred.status.replaceAll("_", " ")}
-              </p>
-              <Textarea
-                value={reviewNote}
-                onChange={(e) => setReviewNote(e.target.value)}
-                placeholder="Review note (optional)"
-              />
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              No credential uploaded yet.
-            </p>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setReviewUser(null)}>
-              Close
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={!reviewCred || reviewBusy}
-              onClick={async () => {
-                if (!reviewUser) return;
-                setReviewBusy(true);
-                try {
-                  await biometricApi.reviewInstitutionCredential(
-                    institutionId,
-                    reviewUser.clerkId,
-                    "reject",
-                    reviewNote,
-                  );
-                  setReviewUser(null);
-                  await loadUsers();
-                } finally {
-                  setReviewBusy(false);
-                }
-              }}
-            >
-              Reject
-            </Button>
-            <Button
-              disabled={!reviewCred || reviewBusy}
-              onClick={async () => {
-                if (!reviewUser) return;
-                setReviewBusy(true);
-                try {
-                  await biometricApi.reviewInstitutionCredential(
-                    institutionId,
-                    reviewUser.clerkId,
-                    "approve",
-                    reviewNote,
-                  );
-                  setReviewUser(null);
-                  await loadUsers();
-                } finally {
-                  setReviewBusy(false);
-                }
-              }}
-            >
-              Approve
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent className="border-border/80 sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-xl">Add user</DialogTitle>
-            <DialogDescription>
-              Enter email and assign a plan. The user will receive an invitation email to verify and sign up.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-2">
-            <FormField label="Email" htmlFor="email" required>
-              <Input
-                id="email"
-                type="email"
-                value={addEmail}
-                onChange={(e) => setAddEmail(e.target.value)}
-                placeholder="user@example.com"
-                className="h-11 border-border shadow-sm"
-              />
-            </FormField>
-            <FormField label="Plan" htmlFor="plan" required>
-              <select
-                id="plan"
-                className="app-control h-11 w-full bg-card"
-                value={addPlan}
-                onChange={(e) =>
-                  setAddPlan(e.target.value as InstituteInvitePlan)
-                }
-              >
-                {planOptions.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </FormField>
-          </div>
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button variant="outline" className={instituteSecondaryClass} onClick={() => setAddOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleAddUser}
-              disabled={!addEmail?.trim() || addSubmitting}
-              className={cn(institutePrimaryClass, "shadow-md")}
-            >
-              {addSubmitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                "Send Invitation"
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <ConfirmationDialog
-        open={!!deleteTarget}
-        onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
-        }}
-        title="Remove candidate?"
-        description={
-          deleteTarget
-            ? `Delete ${deleteTarget.name} (${deleteTarget.email})? This permanently removes their account, resumes, interviews, and reports.`
-            : ""
         }
-        confirmText="Delete"
-        variant="destructive"
-        onConfirm={() => {
-          if (deleteTarget) void handleDeleteUser(deleteTarget);
+        kpis={[
+          { label: "Seats used", value: sum ? `${sum.seats.used} / ${sum.seats.seats}` : "—", hint: sum ? `${sum.seats.left} free` : undefined, definition: "Active and suspended students use a seat. Pending invitations hold one too." },
+          { label: "Pending invitations", value: sum ? String(sum.pendingInvites) : "—", hint: "Not accepted yet" },
+          { label: "Suspended", value: sum ? String(sum.suspended) : "—", hint: "Can't use the institute workspace" },
+        ]}
+      />
+      <PageTabs
+        tabs={[
+          { key: "students", label: "Students", count: sum?.active },
+          { key: "invitations", label: "Invitations", count: sum?.pendingInvites },
+        ]}
+        value={tab}
+        onChange={setTab}
+        label="Students sections"
+        idBase="students-sections"
+      />
+
+      <PageTabPanel idBase="students-sections" tabKey={tab} className="space-y-5 lg:space-y-6">
+      {tab === "students" ? (
+          <SectionCard bodyClassName="p-0">
+            <Toolbar className="flex-col items-stretch gap-3 border-b border-border p-4 sm:flex-row sm:flex-wrap sm:items-end">
+              <label className="flex min-w-0 flex-1 flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:min-w-[220px]">
+                Search
+                <span className="flex items-center gap-2">
+                  <Search className="pointer-events-none size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or email" aria-label="Search students" className={cn(controlClass, "h-10 min-w-0 flex-1")} />
+                </span>
+              </label>
+              {select(
+                "Batch",
+                filters.noBatch ? "__none" : filters.batchId,
+                (v) => setFilter(v === "__none" ? { batch: null, noBatch: "1" } : { batch: v || null, noBatch: null }),
+                [...batches.map((b) => ({ value: b.id, label: b.name })), { value: "__none", label: "Not in a batch" }],
+                "All batches",
+              )}
+              {departments.length ? select("Department", filters.department, (v) => setFilter({ department: v || null }), departments.map((d) => ({ value: d, label: d })), "All departments") : null}
+              {select("Status", filters.status, (v) => setFilter({ status: v }), [
+                { value: "active", label: "Active" },
+                { value: "suspended", label: "Suspended" },
+                { value: "all", label: "All" },
+              ])}
+              {select("Sort", filters.sort, (v) => setFilter({ sort: v }), [
+                { value: "name", label: "Name" },
+                { value: "joined_desc", label: "Newest first" },
+                { value: "joined_asc", label: "Oldest first" },
+              ])}
+            </Toolbar>
+            {selected.size && caps.manageStudents ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-primary/5 px-4 py-2.5 text-[13px]">
+                <span>
+                  <span className="font-semibold">{selected.size}</span> selected
+                </span>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setSelected(new Set())}>
+                    Clear
+                  </Button>
+                  <Button size="sm" onClick={() => setBulkBatch(true)} disabled={!batches.length}>
+                    Add to batch
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            <DataTable
+              rows={data?.items ?? []}
+              columns={columns}
+              rowKey={(s) => s.clerkId}
+              loading={loading && !data}
+              error={error}
+              onRetry={() => void load()}
+              caption="Students"
+              selectable={caps.manageStudents}
+              selected={selected}
+              onSelectedChange={setSelected}
+              page={data ? { index: data.page - 1, total: data.total, size: PAGE_SIZE, onChange: (i) => setFilter({ page: i + 1 }) } : undefined}
+              empty={
+                <EmptyState
+                  icon={Users}
+                  title={filters.q || filters.batchId || filters.noBatch || filters.department || filters.status !== "active" ? "No students match these filters" : "No students yet"}
+                  description={caps.manageStudents ? "Invite students by email, give them a temporary password, or import a CSV." : "Your placement team hasn't added students yet."}
+                  action={caps.manageStudents ? <Button onClick={() => setAddOpen(true)}>Add students</Button> : undefined}
+                />
+              }
+            />
+          </SectionCard>
+        ) : (
+          <Invitations institutionId={institutionId} canManage={caps.manageStudents} version={invitesVersion} onChanged={refresh} batches={batches} />
+        )}
+      </PageTabPanel>
+
+      <AddStudents institutionId={institutionId} open={addOpen} onOpenChange={setAddOpen} batches={batches} defaultBatchId={filters.batchId || undefined} onDone={refresh} />
+      <ChooseBatches
+        open={!!moving}
+        onOpenChange={(o) => !o && setMoving(null)}
+        title={`Batches for ${moving?.name || moving?.email || "student"}`}
+        batches={batches}
+        initial={moving?.batches.map((b) => b.id) ?? []}
+        onSave={async (ids) => {
+          if (!moving) return;
+          await rosterApi.updateStudent(institutionId, moving.clerkId, { batchIds: ids });
+          toast.success("Batches updated");
+          setMoving(null);
+          refresh();
         }}
       />
-    </div>
+      <ChooseBatches
+        open={bulkBatch}
+        onOpenChange={setBulkBatch}
+        single
+        title={`Add ${selected.size} ${selected.size === 1 ? "student" : "students"} to a batch`}
+        batches={batches}
+        initial={[]}
+        onSave={async ([batchId]) => {
+          if (!batchId) return;
+          const res = await rosterApi.addMembers(institutionId, batchId, [...selected]);
+          toast.success(`${res.added} added${res.skipped.length ? `, ${res.skipped.length} already there` : ""}`);
+          setBulkBatch(false);
+          refresh();
+        }}
+      />
+      <Dialog open={!!reissued} onOpenChange={(o) => !o && setReissued(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>New temporary password</DialogTitle>
+            <DialogDescription>
+              Share it with {reissued?.email} privately. It works for 7 days, and they choose their own at first sign-in. It won&apos;t be shown again.
+            </DialogDescription>
+          </DialogHeader>
+          <p className="rounded-lg bg-muted px-3 py-2 font-mono text-[15px] tracking-wide" aria-label="Temporary password">{reissued?.password}</p>
+        </DialogContent>
+      </Dialog>
+      <ConfirmDialog
+        open={!!removing}
+        onOpenChange={(o) => !o && setRemoving(null)}
+        destructive
+        title={`Remove ${removing?.name || removing?.email || "student"} from the institute?`}
+        description="They leave every batch and free a seat. Their own InterviewTrix account, personal plan and history stay with them. You can invite them again later."
+        confirmLabel="Remove student"
+        onConfirm={async () => {
+          if (!removing) return;
+          try {
+            await rosterApi.removeStudent(institutionId, removing.clerkId);
+            toast.success("Student removed");
+            setRemoving(null);
+            refresh();
+          } catch (e) {
+            toast.error(e instanceof B2BApiError ? e.message : "Couldn't remove the student");
+          }
+        }}
+      />
+    </B2BPage>
+  );
+}
+
+function StudentMenu({ student, onMove, onSuspend, onRestore, onRemove, onReissue }: { student: StudentRow; onMove: () => void; onSuspend: () => void; onRestore: () => void; onRemove: () => void; onReissue: () => void }) {
+  const dark = useDashboardDarkClass();
+  const item = "flex cursor-pointer items-center rounded-lg px-2.5 py-2 text-[13.5px] outline-none data-[highlighted]:bg-muted";
+  return (
+    <Dropdown.Root>
+      <Dropdown.Trigger asChild>
+        <Button type="button" variant="ghost" size="icon" aria-label={`Actions for ${student.name || student.email}`}>
+          <MoreHorizontal className="size-4" aria-hidden />
+        </Button>
+      </Dropdown.Trigger>
+      <Dropdown.Portal>
+        <Dropdown.Content align="end" sideOffset={4} className={cn(dark, "z-[200] min-w-[190px] rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-card")}>
+          <Dropdown.Item className={item} onSelect={onMove}>
+            Change batches
+          </Dropdown.Item>
+          {student.status === "suspended" ? (
+            <Dropdown.Item className={item} onSelect={onRestore}>
+              Restore access
+            </Dropdown.Item>
+          ) : (
+            <Dropdown.Item className={item} onSelect={onSuspend}>
+              Suspend
+            </Dropdown.Item>
+          )}
+          {student.mustChangePassword ? (
+            <Dropdown.Item className={item} onSelect={onReissue}>
+              New temporary password
+            </Dropdown.Item>
+          ) : null}
+          <Dropdown.Item className={cn(item, "text-destructive")} onSelect={onRemove}>
+            Remove from institute
+          </Dropdown.Item>
+        </Dropdown.Content>
+      </Dropdown.Portal>
+    </Dropdown.Root>
+  );
+}
+
+/** Pick batches (checkboxes), or one batch with `single`. */
+function ChooseBatches({
+  open,
+  onOpenChange,
+  title,
+  batches,
+  initial,
+  single,
+  onSave,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  title: string;
+  batches: BatchDto[];
+  initial: string[];
+  single?: boolean;
+  onSave: (ids: string[]) => Promise<void>;
+}) {
+  const [picked, setPicked] = useState<Set<string>>(new Set(initial));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (open) {
+      setPicked(new Set(initial));
+      setError(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const toggle = (id: string) =>
+    setPicked((p) => {
+      if (single) return new Set([id]);
+      const n = new Set(p);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onSave([...picked]);
+    } catch (e) {
+      setError(e instanceof B2BApiError ? e.message : "Couldn't save");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{single ? "Choose a batch." : "Tick every batch this student belongs to."}</DialogDescription>
+        </DialogHeader>
+        {batches.length ? (
+          <ul className="max-h-72 space-y-1 overflow-y-auto" role={single ? "radiogroup" : "group"} aria-label="Batches">
+            {batches.map((b) => (
+              <li key={b.id}>
+                <label className={cn("flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 text-[13.5px]", picked.has(b.id) ? "border-primary bg-primary/5" : "border-border")}>
+                  <input type={single ? "radio" : "checkbox"} name="batch-pick" checked={picked.has(b.id)} onChange={() => toggle(b.id)} className="size-4 accent-primary" />
+                  <span className="min-w-0 flex-1 truncate text-foreground">{b.name}</span>
+                  <span className="shrink-0 tabular-nums text-[12px] text-muted-foreground">
+                    {b.memberCount}
+                    {b.maxStudents ? `/${b.maxStudents}` : ""}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[13.5px] text-muted-foreground">No active batches yet. Create one on the Batches page.</p>
+        )}
+        {error ? (
+          <p role="alert" className="text-[13px] text-destructive">
+            {error}
+          </p>
+        ) : null}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
+            Cancel
+          </Button>
+          <Button onClick={() => void save()} disabled={busy || (single && !picked.size)}>
+            Save
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Invitations({ institutionId, canManage, version, onChanged, batches }: { institutionId: string; canManage: boolean; version: number; onChanged: () => void; batches: BatchDto[] }) {
+  const [items, setItems] = useState<InvitationDto[] | null>(null);
+  const [status, setStatus] = useState("pending");
+  const [error, setError] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState<InvitationDto | null>(null);
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setItems((await membersApi.invitations(institutionId, status)).filter((i) => i.role === "student"));
+    } catch (e) {
+      setError(e instanceof B2BApiError ? e.message : "Couldn't load invitations");
+    }
+  }, [institutionId, status]);
+  useEffect(() => {
+    void load();
+  }, [load, version]);
+  const batchName = (id: string) => batches.find((b) => b.id === id)?.name ?? "";
+
+  const resend = async (i: InvitationDto) => {
+    try {
+      await membersApi.resend(institutionId, i.id);
+      toast.success(`Invitation sent again to ${i.email}`);
+      void load();
+    } catch (e) {
+      toast.error(e instanceof B2BApiError ? e.message : "Couldn't resend");
+    }
+  };
+
+  const columns: Column<InvitationDto>[] = [
+    { key: "email", header: "Email", cell: (i) => <span className="break-all font-medium text-foreground">{i.email}</span> },
+    { key: "batch", header: "Batch", cell: (i) => <span className="text-[13px] text-muted-foreground">{i.batchIds.map(batchName).filter(Boolean).join(", ") || "—"}</span>, hideOnMobile: true },
+    { key: "sent", header: "Last sent", cell: (i) => <span className="text-[13px] text-muted-foreground">{fmtDate(i.lastSentAt)}{i.sentCount > 1 ? ` (${i.sentCount}×)` : ""}</span> },
+    { key: "expires", header: "Expires", cell: (i) => <span className="text-[13px] text-muted-foreground">{fmtDate(i.expiresAt)}</span>, hideOnMobile: true },
+    { key: "status", header: "Status", cell: (i) => <StatusBadge status={i.status} /> },
+    {
+      key: "actions",
+      header: "",
+      align: "right",
+      cell: (i) =>
+        canManage && (i.status === "pending" || i.status === "expired") ? (
+          <div className="flex justify-end gap-1">
+            <Button variant="ghost" size="icon" aria-label={`Resend to ${i.email}`} onClick={() => void resend(i)}>
+              <RefreshCw className="size-4" aria-hidden />
+            </Button>
+            <Button variant="ghost" size="icon" aria-label={`Cancel invitation for ${i.email}`} onClick={() => setRevoking(i)}>
+              <XCircle className="size-4" aria-hidden />
+            </Button>
+          </div>
+        ) : null,
+    },
+  ];
+
+  return (
+    <SectionCard bodyClassName="p-0">
+      <Toolbar className="border-b border-border p-4">
+        <label className="flex flex-col gap-1 text-[12px] font-medium text-muted-foreground sm:w-48">
+          Show
+          <SelectControl
+            ariaLabel="Show invites by status"
+            className="h-10"
+            value={status}
+            onChange={setStatus}
+            options={[
+              { value: "pending", label: "Pending" },
+              { value: "expired", label: "Expired" },
+              { value: "accepted", label: "Accepted" },
+              { value: "revoked", label: "Cancelled" },
+            ]}
+          />
+        </label>
+      </Toolbar>
+      <DataTable
+        rows={items ?? []}
+        columns={columns}
+        rowKey={(i) => i.id}
+        loading={!items && !error}
+        error={error}
+        onRetry={() => void load()}
+        caption="Invitations"
+        pageSize={25}
+        empty={<EmptyState title={`No ${status === "revoked" ? "cancelled" : status} invitations`} description="Invitations you send appear here until they're accepted." />}
+      />
+      <ConfirmDialog
+        open={!!revoking}
+        onOpenChange={(o) => !o && setRevoking(null)}
+        title={`Cancel the invitation for ${revoking?.email ?? ""}?`}
+        description="The link stops working and the seat it held is freed. You can invite them again later."
+        confirmLabel="Cancel invitation"
+        onConfirm={async () => {
+          if (!revoking) return;
+          try {
+            await membersApi.revoke(institutionId, revoking.id);
+            toast.success("Invitation cancelled");
+            setRevoking(null);
+            void load();
+            onChanged();
+          } catch (e) {
+            toast.error(e instanceof B2BApiError ? e.message : "Couldn't cancel");
+          }
+        }}
+      />
+    </SectionCard>
   );
 }

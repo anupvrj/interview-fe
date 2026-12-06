@@ -16,7 +16,11 @@ import { roleHome } from "@/lib/roles";
 import {
   SUPER_ADMIN_NAV_GROUPS,
   isSuperAdminNavItemActive,
+  resolveSuperAdminPage,
 } from "@/lib/super-admin-nav";
+import { useDocumentTitle, TITLE_PRIORITY } from "@/lib/a11y/useDocumentTitle";
+import { useMediaQuery } from "@/lib/a11y/useMediaQuery";
+import { inertProps } from "@/lib/a11y/focusable";
 import { SuperAdminTopBreadcrumb } from "@/components/super-admin/SuperAdminTopBreadcrumb";
 import {
   appNavIconWrap,
@@ -38,6 +42,19 @@ export function SuperAdminLayout({
   const roleReady = roleCtx?.ready ?? false;
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const drawerHidden = !isDesktop && !mobileMenuOpen;
+  const crumbs = resolveSuperAdminPage(pathname).crumbs;
+  // Route-level title from the breadcrumb; B2B pages set a more specific one from their h1.
+  useDocumentTitle(crumbs[crumbs.length - 1]?.label ?? "Super admin", TITLE_PRIORITY.layout);
+  useEffect(() => {
+    if (!mobileMenuOpen || isDesktop) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [mobileMenuOpen, isDesktop]);
 
   useEffect(() => {
     if (!roleReady || !profile) return;
@@ -83,6 +100,8 @@ export function SuperAdminLayout({
               href={item.href}
               onClick={() => setMobileMenuOpen(false)}
               title={!showNavLabels ? item.title : undefined}
+              aria-label={!showNavLabels ? item.title : undefined}
+              aria-current={isActive ? "page" : undefined}
               className={cn(
                 "group relative flex items-center gap-2 rounded-[0.625rem] px-2.5 py-2 text-sm font-medium leading-tight transition-all duration-200 lg:py-1.5",
                 showNavLabels ? "justify-start" : "justify-center px-2",
@@ -101,6 +120,7 @@ export function SuperAdminLayout({
                 <Icon
                   className={cn("h-4 w-4", isActive && "text-white")}
                   strokeWidth={2}
+                  aria-hidden
                 />
               </span>
               {showNavLabels ? (
@@ -114,6 +134,12 @@ export function SuperAdminLayout({
 
   return (
     <div className="min-h-screen bg-background text-foreground">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-foreground focus:shadow-header focus:outline-none focus:ring-2 focus:ring-ring"
+      >
+        Skip to content
+      </a>
       <header className="sticky top-0 z-50 border-b border-border/80 bg-header shadow-header lg:hidden">
         <div className="grid h-14 grid-cols-3 items-center px-3 sm:h-16">
           <div className="justify-self-start">
@@ -122,13 +148,14 @@ export function SuperAdminLayout({
               size="icon"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className="h-9 w-9 shrink-0"
-              aria-label="Toggle menu"
+              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
               aria-expanded={mobileMenuOpen}
+              aria-controls="super-admin-sidebar"
             >
               {mobileMenuOpen ? (
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" aria-hidden />
               ) : (
-                <Menu className="h-5 w-5" />
+                <Menu className="h-5 w-5" aria-hidden />
               )}
             </Button>
           </div>
@@ -149,13 +176,18 @@ export function SuperAdminLayout({
             <ProfileMenu placement="bottom-end" />
           </div>
         </div>
-        <div className="border-t border-border/60 px-3 py-2">
-          <SuperAdminTopBreadcrumb />
-        </div>
+        {!isDesktop ? (
+          <div className="border-t border-border/60 px-3 py-2">
+            <SuperAdminTopBreadcrumb />
+          </div>
+        ) : null}
       </header>
 
       <div className="flex">
         <aside
+          id="super-admin-sidebar"
+          aria-label="Super admin menu"
+          {...inertProps(drawerHidden)}
           className={cn(
             appSidebar,
             "z-40 shrink-0 overflow-hidden",
@@ -198,7 +230,7 @@ export function SuperAdminLayout({
               ) : null}
             </div>
 
-            <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-2.5 py-3 max-lg:pt-24">
+            <nav aria-label="Super admin" className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-contain px-2.5 py-3 max-lg:pt-24">
               {renderGroups()}
             </nav>
 
@@ -232,7 +264,7 @@ export function SuperAdminLayout({
           />
         ) : null}
 
-        <main
+        <div
           className={cn(
             "min-w-0 flex-1 overflow-x-hidden bg-background",
             "lg:transition-[margin-left] lg:duration-300",
@@ -253,10 +285,12 @@ export function SuperAdminLayout({
                   onClick={() => setSidebarOpen(!sidebarOpen)}
                   className="shrink-0 text-muted-foreground hover:text-foreground"
                   aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+                  aria-expanded={sidebarOpen}
+                  aria-controls="super-admin-sidebar"
                 >
-                  <Menu className="h-5 w-5" />
+                  <Menu className="h-5 w-5" aria-hidden />
                 </Button>
-                <SuperAdminTopBreadcrumb />
+                {isDesktop ? <SuperAdminTopBreadcrumb /> : null}
               </div>
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <RoleSwitcher />
@@ -265,8 +299,8 @@ export function SuperAdminLayout({
               </div>
             </header>
           </div>
-          <div className="p-4 sm:p-5 lg:px-6 lg:pb-8 lg:pt-5">{children}</div>
-        </main>
+          <main id="main-content" tabIndex={-1} className="p-4 outline-none sm:p-5 lg:px-6 lg:pb-8 lg:pt-5">{children}</main>
+        </div>
       </div>
     </div>
   );

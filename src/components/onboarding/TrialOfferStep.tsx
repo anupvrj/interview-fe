@@ -67,7 +67,7 @@ export function TrialOfferStep({
   return (
     <div className={cn("mx-auto w-full max-w-xl", className)}>
       <div className={cn(appCard, "overflow-hidden")}>
-        <div className="bg-gradient-to-br from-amber-500/15 via-[#7367F0]/10 to-transparent px-6 py-8 text-center sm:px-8">
+        <div className="bg-gradient-to-br from-amber-500/15 via-primary/10 to-transparent px-6 py-8 text-center sm:px-8">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-600">
             <Sparkles className="h-7 w-7" />
           </div>

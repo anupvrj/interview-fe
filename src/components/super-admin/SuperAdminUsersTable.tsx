@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SelectControl } from "@/components/b2b/form";
 import { InterviewQuestionsField } from "@/components/institute/InterviewQuestionsField";
 import { SuperAdminPeriodFilter } from "@/components/super-admin/SuperAdminPeriodFilter";
 import {
@@ -425,13 +426,13 @@ export function SuperAdminUsersTable() {
               }
             />
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-              <div className="relative min-w-0 flex-1 sm:max-w-sm">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-sm">
+                <Search className="pointer-events-none h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                 <Input
                   placeholder="Search users..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="h-11 pl-9"
+                  className="h-11 min-w-0 flex-1"
                 />
               </div>
               <Button onClick={() => setAddOpen(true)} className="h-11 w-full gap-2 sm:w-auto">
@@ -679,20 +680,13 @@ export function SuperAdminUsersTable() {
                               ? [{ value: "trial" as const, label: "Trial" }, ...PLAN_OPTIONS]
                               : PLAN_OPTIONS;
                           return (
-                            <select
-                              className="app-control min-w-[8.5rem] text-xs"
+                            <SelectControl
+                              className="min-w-[8.5rem] text-xs"
                               value={currentPlan}
-                              aria-label={`Plan for ${u.email}`}
-                              onChange={(e) =>
-                                handleUpdatePlan(u, e.target.value as SubscriptionPlanId)
-                              }
-                            >
-                              {options.map((option) => (
-                                <option key={option.value} value={option.value}>
-                                  {option.label}
-                                </option>
-                              ))}
-                            </select>
+                              ariaLabel={`Plan for ${u.email}`}
+                              onChange={(v) => handleUpdatePlan(u, v as SubscriptionPlanId)}
+                              options={options.map((option) => ({ value: option.value, label: option.label }))}
+                            />
                           );
                         })()}
                       </TableCell>
@@ -870,17 +864,16 @@ export function SuperAdminUsersTable() {
             </div>
             <div>
               <Label htmlFor="sa-sch-dur">Duration</Label>
-              <select
+              <SelectControl
                 id="sa-sch-dur"
-                className="app-control mt-1 w-full bg-card"
+                className="mt-1 w-full"
                 value={scheduleDuration}
-                onChange={(e) =>
-                  setScheduleDuration(e.target.value as "15" | "30")
-                }
-              >
-                <option value="15">15 minutes</option>
-                <option value="30">30 minutes</option>
-              </select>
+                onChange={(v) => setScheduleDuration(v as "15" | "30")}
+                options={[
+                  { value: "15", label: "15 minutes" },
+                  { value: "30", label: "30 minutes" },
+                ]}
+              />
             </div>
             <div>
               <Label htmlFor="sa-sch-q" className="mb-1 block">
@@ -939,18 +932,19 @@ export function SuperAdminUsersTable() {
           <div className="grid gap-4 py-4">
             <div>
               <Label htmlFor="credits-mode">Action</Label>
-              <select
+              <SelectControl
                 id="credits-mode"
-                className="app-control mt-1 w-full bg-card"
+                className="mt-1 w-full"
                 value={creditsMode}
-                onChange={(e) => {
-                  setCreditsMode(e.target.value as "add" | "set");
+                onChange={(v) => {
+                  setCreditsMode(v as "add" | "set");
                   setCreditsAmount("");
                 }}
-              >
-                <option value="add">Add credits</option>
-                <option value="set">Set new balance</option>
-              </select>
+                options={[
+                  { value: "add", label: "Add credits" },
+                  { value: "set", label: "Set new balance" },
+                ]}
+              />
             </div>
             <div>
               <Label htmlFor="credits-amount">
@@ -1004,36 +998,23 @@ export function SuperAdminUsersTable() {
             </div>
             <div>
               <Label htmlFor="add-plan">Plan</Label>
-              <select
+              <SelectControl
                 id="add-plan"
-                className="app-control w-full bg-card"
+                className="w-full"
                 value={addPlan}
-                onChange={(e) =>
-                  setAddPlan(e.target.value as (typeof PLAN_OPTIONS)[number]["value"])
-                }
-              >
-                {PLAN_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setAddPlan(v as (typeof PLAN_OPTIONS)[number]["value"])}
+                options={PLAN_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+              />
             </div>
             <div>
               <Label htmlFor="add-institution">Institution (optional)</Label>
-              <select
+              <SelectControl
                 id="add-institution"
-                className="app-control w-full bg-card"
+                className="w-full"
                 value={addInstitutionId}
-                onChange={(e) => setAddInstitutionId(e.target.value)}
-              >
-                <option value="">No institution</option>
-                {institutions.map((inst) => (
-                  <option key={inst._id} value={String(inst._id)}>
-                    {inst.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setAddInstitutionId}
+                options={[{ value: "", label: "No institution" }, ...institutions.map((inst) => ({ value: String(inst._id), label: inst.name }))]}
+              />
             </div>
           </div>
           <DialogFooter className="flex flex-col-reverse gap-2 sm:flex-row">

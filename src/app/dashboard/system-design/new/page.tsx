@@ -14,6 +14,8 @@ import {
 import { PracticeSessionGateDialogs } from "@/components/upsell/PracticeSessionGateDialogs";
 import { PracticeLockedGate } from "@/components/upsell/PracticeLockedGate";
 import { usePracticeSessionGate } from "@/components/upsell/usePracticeSessionGate";
+import { PracticeLimitNotice } from "@/components/b2b/student/PracticeLimitNotice";
+import { usePracticeGuard } from "@/components/b2b/student/usePracticeGuard";
 import {
   SystemDesignDifficultyFilterBar,
   SystemDesignProblemPickCard,
@@ -102,6 +104,8 @@ export default function SystemDesignNewSessionPage() {
 
   const systemDesignLocked =
     !entitlementsLoading && !canUse("systemDesign");
+  // Institute workspace: the self-practice allowance for system design (null when it can start).
+  const { notice: practiceNotice, timeZone: practiceTimeZone, handleRefusal, refreshAllowance } = usePracticeGuard("system_design");
 
   useEffect(() => {
     if (!isLoaded || !user) {
@@ -139,6 +143,7 @@ export default function SystemDesignNewSessionPage() {
 
   const startSession = useCallback(
     async (problemId?: string) => {
+      if (practiceNotice) return;
       const expired = await fetchSubscriptionExpired();
       if (expired) {
         setSubscriptionExpiredOpen(true);
@@ -158,9 +163,13 @@ export default function SystemDesignNewSessionPage() {
           jobDescription: jd.length >= MIN_JOB_DESCRIPTION_CHARS ? jd : undefined,
           useSavedResume: useSavedResume && savedResumeAvailable ? true : undefined,
         });
-        await invalidate(["systemDesignSessions", "entitlements", "interviewSetup"]);
+        await Promise.all([invalidate(["systemDesignSessions", "entitlements", "interviewSetup"]), refreshAllowance()]);
         router.push(`/dashboard/system-design/${session.sessionId}`);
       } catch (e: unknown) {
+        if (handleRefusal(e)) {
+          setViewDialogOpen(false);
+          return;
+        }
         const data = (e as { response?: { data?: { code?: string; message?: string } } })
           ?.response?.data;
         if (data?.code === "BIOMETRIC_REQUIRED") {
@@ -174,7 +183,7 @@ export default function SystemDesignNewSessionPage() {
         setCreateRandomBusy(false);
       }
     },
-    [router, setSubscriptionExpiredOpen, candidate.role, candidate.targetCompany, candidate.experience, jobDescription, useSavedResume, savedResumeAvailable, invalidate],
+    [router, setSubscriptionExpiredOpen, candidate.role, candidate.targetCompany, candidate.experience, jobDescription, useSavedResume, savedResumeAvailable, invalidate, practiceNotice, handleRefusal, refreshAllowance],
   );
 
   const handleSurpriseMe = useCallback(() => {
@@ -274,7 +283,7 @@ export default function SystemDesignNewSessionPage() {
           {!systemDesignLocked ? (
             <SystemDesignSurpriseMeButton
               busy={createRandomBusy}
-              disabled={!!createBusyProblemId || filteredProblems.length === 0}
+              disabled={!!createBusyProblemId || filteredProblems.length === 0 || Boolean(practiceNotice)}
               onClick={handleSurpriseMe}
               className="self-start sm:mb-0.5"
             />
@@ -289,6 +298,7 @@ export default function SystemDesignNewSessionPage() {
         />
       ) : (
         <>
+          {practiceNotice ? <PracticeLimitNotice notice={practiceNotice} timeZone={practiceTimeZone} /> : null}
           <SystemDesignCandidatePanel
             role={candidate.role}
             targetCompany={candidate.targetCompany}
@@ -351,7 +361,7 @@ export default function SystemDesignNewSessionPage() {
                   key={problem.id}
                   problem={problem}
                   attemptBusy={createBusyProblemId === problem.id}
-                  disabled={!!createBusyProblemId || createRandomBusy}
+                  disabled={!!createBusyProblemId || createRandomBusy || Boolean(practiceNotice)}
                   onView={openProblemPreview}
                   onAttempt={(id) => void startSession(id)}
                 />
@@ -367,7 +377,7 @@ export default function SystemDesignNewSessionPage() {
         loading={viewLoading}
         problem={viewProblem}
         attemptBusy={!!viewProblemId && createBusyProblemId === viewProblemId}
-        onAttempt={viewProblemId ? handleAttemptFromPreview : undefined}
+        onAttempt={viewProblemId && !practiceNotice ? handleAttemptFromPreview : undefined}
       />
 
       <PracticeSessionGateDialogs {...practiceGate} />

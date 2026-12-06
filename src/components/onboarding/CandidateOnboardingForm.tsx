@@ -123,7 +123,7 @@ const USER_TYPE_OPTIONS: {
     label: "Student",
     description: "Currently studying or in college",
     icon: GraduationCap,
-    accent: "bg-[#7367F0]/10 text-[#7367F0]",
+    accent: "bg-primary/10 text-primary",
   },
   {
     value: "fresher",
@@ -163,8 +163,8 @@ function ProfileTypeCard({
       className={cn(
         "flex flex-col items-start rounded-xl border p-4 text-left transition-all",
         selected
-          ? "border-[#7367F0]/50 bg-[#7367F0]/[0.06] shadow-sm ring-1 ring-[#7367F0]/20"
-          : "border-border/70 bg-card hover:border-[#7367F0]/30 hover:bg-muted/20",
+          ? "border-primary/50 bg-primary/[0.06] shadow-sm ring-1 ring-primary/20"
+          : "border-border/70 bg-card hover:border-primary/30 hover:bg-muted/20",
       )}
     >
       <span className="mb-3 flex w-full items-center justify-between gap-2">
@@ -180,7 +180,7 @@ function ProfileTypeCard({
           className={cn(
             "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors",
             selected
-              ? "border-[#7367F0] bg-[#7367F0]"
+              ? "border-primary bg-primary"
               : "border-border bg-background",
           )}
         >
@@ -213,8 +213,8 @@ function OptInCard({
       className={cn(
         "rounded-xl border p-4 text-left transition-all",
         active
-          ? "border-[#7367F0]/50 bg-[#7367F0]/[0.06] shadow-sm ring-1 ring-[#7367F0]/20"
-          : "border-border/70 bg-card hover:border-[#7367F0]/30 hover:bg-muted/20",
+          ? "border-primary/50 bg-primary/[0.06] shadow-sm ring-1 ring-primary/20"
+          : "border-border/70 bg-card hover:border-primary/30 hover:bg-muted/20",
       )}
     >
       <div className="flex items-center justify-between gap-2">
@@ -222,7 +222,7 @@ function OptInCard({
         <span
           className={cn(
             "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase",
-            active ? "bg-[#7367F0] text-white" : "bg-muted text-muted-foreground",
+            active ? "bg-primary text-white" : "bg-muted text-muted-foreground",
           )}
         >
           {active ? "On" : "Off"}
@@ -530,10 +530,10 @@ export function CandidateOnboardingForm({
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4">
       <div className={cn(appCardElevated, "overflow-hidden")}>
-        <div className="relative overflow-hidden border-b border-border/60 bg-gradient-to-br from-[#7367F0]/10 via-transparent to-transparent px-5 py-5 sm:px-6">
+        <div className="relative overflow-hidden border-b border-border/60 bg-gradient-to-br from-primary/10 via-transparent to-transparent px-5 py-5 sm:px-6">
           <OnboardingCardGraphics step={currentStep} />
           <div className="relative z-10">
-          <p className="text-center text-[11px] font-semibold uppercase tracking-[0.08em] text-[#7367F0]">
+          <p className="text-center text-[11px] font-semibold uppercase tracking-[0.08em] text-primary">
             Step {currentStep} of {STEPS.length}
           </p>
           <h1 className="mt-2 text-center text-lg font-semibold tracking-tight text-foreground sm:text-xl">
@@ -556,7 +556,7 @@ export function CandidateOnboardingForm({
                         className={cn(
                           "flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold transition-colors",
                           active &&
-                            "border-[#7367F0] bg-[#7367F0] text-white shadow-[0_2px_6px_rgba(115,103,240,0.35)]",
+                            "border-primary bg-primary text-white",
                           done && "border-emerald-500 bg-emerald-500 text-white",
                           !active &&
                             !done &&
@@ -639,7 +639,7 @@ export function CandidateOnboardingForm({
             >
               {existingResumeLabel && !resumeFile ? (
                 <div className="mb-3 flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#7367F0]/10 text-[#7367F0]">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <FileText className="h-5 w-5" />
                   </span>
                   <div className="min-w-0 flex-1">
@@ -656,12 +656,12 @@ export function CandidateOnboardingForm({
                   className={cn(
                     "flex min-h-[12rem] cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-8 text-center transition-colors",
                     isDragActive
-                      ? "border-[#7367F0]/60 bg-[#7367F0]/[0.06]"
-                      : "border-border/70 bg-muted/20 hover:border-[#7367F0]/40 hover:bg-[#7367F0]/[0.03]",
+                      ? "border-primary/60 bg-primary/[0.06]"
+                      : "border-border/70 bg-muted/20 hover:border-primary/40 hover:bg-primary/[0.03]",
                   )}
                 >
                   <input {...getInputProps()} />
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#7367F0]/10 text-[#7367F0]">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
                     <Upload className="h-5 w-5" />
                   </span>
                   <span className="text-sm font-medium text-foreground">
@@ -675,7 +675,7 @@ export function CandidateOnboardingForm({
                 </div>
               ) : (
                 <div className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3.5">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#7367F0]/10 text-[#7367F0]">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <FileText className="h-5 w-5" />
                   </span>
                   <div className="min-w-0 flex-1">
@@ -1135,7 +1135,7 @@ export function CandidateOnboardingForm({
                   {loading && exitPath ? (
                     <a
                       href={exitPath}
-                      className="text-center text-sm font-medium text-[#7367F0] underline-offset-4 hover:underline sm:text-right"
+                      className="text-center text-sm font-medium text-primary underline-offset-4 hover:underline sm:text-right"
                     >
                       Taking too long? Continue
                     </a>

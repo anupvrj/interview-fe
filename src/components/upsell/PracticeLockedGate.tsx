@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/card";
 import { DashboardStatCard } from "@/components/dashboard/DashboardStatCard";
 import { institutePrimaryClass } from "@/components/institute/InstituteChrome";
+import { useEntitlements } from "@/hooks/useEntitlements";
 import { cn, formatDate, getScoreColor } from "@/lib/utils";
 import type { PracticeSessionType } from "./usePracticeSessionGate";
 
@@ -515,8 +516,13 @@ export function PracticeLockedGate({
   showTrialUpsell = false,
   background,
 }: PracticeLockedGateProps) {
+  const { data } = useEntitlements();
   const config = LOCK_CONFIG[type];
   const Preview = PREVIEW_BY_TYPE[type];
+  // Institute workspace: never a paywall; the institute decides what students can practise.
+  if (data?.workspace) {
+    return <InstituteNotIncluded type={type} institution={data.workspace.institution.name} />;
+  }
   const primaryHref = showTrialUpsell
     ? "/dashboard?trial_offer=1"
     : `/checkout?plan=${config.upgradePlan}`;
@@ -573,6 +579,38 @@ export function PracticeLockedGate({
           </Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+const PRACTICE_NAME: Record<PracticeSessionType, string> = {
+  ai: "AI interview practice",
+  coding: "Coding round practice",
+  system_design: "System design practice",
+};
+
+/** Shown in the institute workspace instead of the paywall: no plans, prices or trial. */
+function InstituteNotIncluded({
+  type,
+  institution,
+}: {
+  type: PracticeSessionType;
+  institution: string;
+}) {
+  return (
+    <div
+      role="status"
+      className="flex flex-col items-center rounded-xl border border-border/60 bg-card px-6 py-10 text-center sm:px-10"
+    >
+      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-muted/40">
+        <Lock className="h-6 w-6 text-muted-foreground" aria-hidden />
+      </div>
+      <h2 className="max-w-md text-lg font-semibold text-foreground sm:text-xl">
+        {PRACTICE_NAME[type]} isn&apos;t part of your institute plan
+      </h2>
+      <p className="mt-2 max-w-lg text-sm leading-relaxed text-muted-foreground">
+        Your access is managed by {institution}. Ask your placement office if you need it.
+      </p>
     </div>
   );
 }

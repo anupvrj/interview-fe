@@ -36,6 +36,7 @@ export default function SignUpPage() {
     <AuthCardLayout
       // The same email-first flow signs existing accounts in, so the heading fits both.
       title="Continue with your email"
+      documentTitle="Sign up"
       subtitle="New here? We'll create your free account. Already have one? We'll sign you in."
       footer={
         <>

@@ -92,7 +92,7 @@ const STEP_ICONS: Record<number, FloatingIcon[]> = {
 function FloatingIconLayer({
   icons,
   className,
-  iconClassName = "text-[#7367F0]/40",
+  iconClassName = "text-primary/40",
 }: Readonly<{
   icons: FloatingIcon[];
   className?: string;
@@ -130,14 +130,14 @@ function FloatingIconLayer({
 export function OnboardingPageGraphics() {
   return (
     <div aria-hidden className="pointer-events-none fixed inset-0 overflow-hidden">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_15%,rgba(115,103,240,0.12),transparent_42%),radial-gradient(circle_at_80%_20%,rgba(139,92,246,0.08),transparent_38%),radial-gradient(circle_at_50%_90%,rgba(115,103,240,0.06),transparent_45%)]" />
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_15%,hsl(var(--primary)/0.10),transparent_42%),radial-gradient(circle_at_80%_20%,hsl(var(--primary)/0.06),transparent_38%),radial-gradient(circle_at_50%_90%,hsl(var(--primary)/0.05),transparent_45%)]" />
       <FloatingIconLayer icons={PAGE_ICONS} />
       <div
-        className="absolute -left-20 top-1/4 h-56 w-56 rounded-full bg-[#7367F0]/10 blur-3xl"
+        className="absolute -left-20 top-1/4 h-56 w-56 rounded-full bg-primary/10 blur-3xl"
         style={{ animation: "float-1 12s ease-in-out infinite" }}
       />
       <div
-        className="absolute -right-16 bottom-1/4 h-48 w-48 rounded-full bg-violet-400/10 blur-3xl"
+        className="absolute -right-16 bottom-1/4 h-48 w-48 rounded-full bg-primary/[0.07] blur-3xl"
         style={{ animation: "float-2 14s ease-in-out infinite 1s" }}
       />
     </div>
@@ -151,15 +151,15 @@ export function OnboardingCardGraphics({
 
   return (
     <>
-      <FloatingIconLayer icons={icons} iconClassName="text-[#7367F0]/35" />
+      <FloatingIconLayer icons={icons} iconClassName="text-primary/35" />
       <div
         aria-hidden
-        className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-[#7367F0]/15 blur-2xl"
+        className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-primary/15 blur-2xl"
         style={{ animation: "float-0 10s ease-in-out infinite" }}
       />
       <div
         aria-hidden
-        className="pointer-events-none absolute -bottom-10 left-1/4 h-24 w-24 rounded-full bg-violet-400/10 blur-2xl"
+        className="pointer-events-none absolute -bottom-10 left-1/4 h-24 w-24 rounded-full bg-primary/[0.07] blur-2xl"
         style={{ animation: "float-2 11s ease-in-out infinite 0.5s" }}
       />
     </>
@@ -201,10 +201,10 @@ export function OnboardingPathHeroGraphic() {
         ])}
       />
       <div
-        className="absolute left-1/2 top-1/2 flex h-20 w-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-2xl border border-[#7367F0]/20 bg-[#7367F0]/10 shadow-[0_8px_32px_rgba(115,103,240,0.18)]"
+        className="absolute left-1/2 top-1/2 flex h-20 w-20 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 shadow-md"
         style={{ animation: "float-1 5s ease-in-out infinite" }}
       >
-        <Sparkles className="h-9 w-9 text-[#7367F0]" />
+        <Sparkles className="h-9 w-9 text-primary" />
       </div>
     </div>
   );

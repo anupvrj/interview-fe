@@ -50,7 +50,9 @@ export function usePlatformFeatures() {
   return {
     features,
     byKey,
-    isLoading: query.isLoading,
+    // `data` is suppressed until hydrated, so callers that gate on isLoading (e.g. the nav
+    // skeleton) must also wait for hydration, or feature-gated items flash for one frame.
+    isLoading: query.isLoading || !hydrated,
     isVisible,
     isAccessible,
     isNavHrefVisible,

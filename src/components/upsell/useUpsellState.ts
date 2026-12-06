@@ -50,8 +50,9 @@ export function useUpsellState() {
     const params = new URLSearchParams(window.location.search);
     setHackathonTrialContext(isHackathonTrialContextFromUrl(pathname, params));
   }, [pathname]);
+  // Institute workspace: never a trial offer (the server already sends false; belt and braces).
   const showTrialUpsell =
-    (data?.showTrialUpsell ?? false) && !hackathonTrialContext;
+    (data?.showTrialUpsell ?? false) && !hackathonTrialContext && !data?.workspace;
 
   useEffect(() => {
     let cancelled = false;

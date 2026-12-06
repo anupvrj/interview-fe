@@ -20,6 +20,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { trialApi } from "@/lib/api";
+import { ManagedByInstituteDialog } from "@/components/b2b/workspace/ManagedByInstitute";
+import { useInstituteWorkspace } from "@/components/b2b/workspace/useInstituteWorkspace";
 import {
   TRIAL_CTA,
   TRIAL_FEATURES_TAGLINE,
@@ -133,6 +135,7 @@ export function TrialUpsellDialog({
   const copy = VARIANT_COPY[variant];
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
+  const { inWorkspace } = useInstituteWorkspace();
 
   const handleDismiss = () => {
     onDismiss?.();
@@ -160,6 +163,12 @@ export function TrialUpsellDialog({
       setStarting(false);
     }
   };
+
+  // Institute workspace: no trial. Automatic promos never open; a locked feature says who manages the plan.
+  if (inWorkspace) {
+    if (variant === "dashboard_promo" || variant === "onboarding_complete") return null;
+    return <ManagedByInstituteDialog open={open} onOpenChange={onOpenChange} />;
+  }
 
   if (hasPurchasedTrial) {
     return (

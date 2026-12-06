@@ -1,3 +1,5 @@
+import { INSTITUTE_NAV_ITEMS } from "@/lib/institute-nav";
+import { canAccessInstituteNav, type InstituteNavSegment } from "@/lib/institute-access";
 import type { LucideIcon } from "lucide-react";
 import {
   LayoutDashboard,
@@ -28,6 +30,31 @@ import {
 import type { AccessRole, User as ApiUser } from "@/lib/api";
 import { isPathAllowedForRole, type ActiveRole } from "@/lib/roles";
 
+/** Label of the "Subscription" item in the institute workspace (same link; the page says who manages the plan). */
+export const INSTITUTE_PLAN_NAV_LABEL = "Institute plan";
+
+/**
+ * @deprecated Students in the institute workspace no longer see the Subscription item at all
+ * (see {@link withoutInstitutePlanForStudent}). Retained for the managed-surfaces contract test.
+ * The "Subscription" item reads "Institute plan" in the institute workspace; everything else is unchanged.
+ */
+export function withInstitutePlanLabel<T extends { href: string; title: string }>(item: T, inInstituteWorkspace: boolean): T {
+  return inInstituteWorkspace && item.href === "/dashboard/plan" ? { ...item, title: INSTITUTE_PLAN_NAV_LABEL } : item;
+}
+
+/**
+ * A student in the institute workspace has no personal subscription — the plan is the institute's —
+ * so drop the "Subscription" nav item entirely. The /dashboard/plan page itself still shows a
+ * managed message for direct visits. Personal users and staff keep their nav unchanged.
+ */
+export function withoutInstitutePlanForStudent(
+  items: DashboardNavItem[],
+  isWorkspaceStudent: boolean,
+): DashboardNavItem[] {
+  if (!isWorkspaceStudent) return items;
+  return items.filter((item) => item.href !== "/dashboard/plan");
+}
+
 export type DashboardNavAccent = {
   iconBg: string;
   iconText: string;
@@ -45,6 +72,10 @@ export type DashboardNavItem = {
   badge?: string;
   /** Rose pulsing chip. Used for time-sensitive items such as a live hackathon. */
   badgeTone?: "live";
+  /** Small group heading shown above this item in the sidebar (e.g. "Manage"). */
+  sectionLabel?: string;
+  /** Rendered at the bottom of the sidebar, below a spacer (e.g. Profile). */
+  pinBottom?: boolean;
 };
 
 const accent = {
@@ -219,69 +250,33 @@ export function getDashboardNavItems(
   institutionId: string | null,
   activeRole?: ActiveRole | null,
 ): DashboardNavItem[] {
+  const isStaff =
+    accessRole === "institution_admin" ||
+    accessRole === "institution_interview_manager" ||
+    accessRole === "institution_moderator";
   const isInstitutionAdmin =
-    activeRole === "institution_admin" ||
-    (!activeRole && accessRole === "institution_admin");
+    activeRole === "institution_admin" || (!activeRole && isStaff);
 
   if (isInstitutionAdmin && institutionId) {
+    // One institute menu (src/lib/institute-nav.ts), filtered by what this role may open.
     const base = `/dashboard/institute/${institutionId}`;
-    return [
-      {
-        title: "Overview",
-        href: base,
-        icon: LayoutDashboard,
-        accent: accent.purple,
-      },
-      {
-        title: "Candidates",
-        href: `${base}/candidates`,
-        icon: Users,
-        accent: accent.blue,
-      },
-      {
-        title: "Batches",
-        href: `${base}/batches`,
-        icon: Layers,
-        accent: accent.emerald,
-      },
-      {
-        title: "Schedules",
-        href: `${base}/schedules`,
-        icon: CalendarClock,
-        accent: accent.cyan,
-      },
-      {
-        title: "Analytics",
-        href: `${base}/analytics`,
-        icon: BarChart2,
-        accent: accent.amber,
-      },
-      {
-        title: "Institution",
-        href: `${base}/settings`,
-        icon: Settings,
-        accent: accent.indigo,
-      },
-      {
-        title: "Plans & Payments",
-        href: `${base}/billing`,
-        icon: Receipt,
-        accent: accent.orange,
-      },
-      {
-        title: "Your Profile",
-        href: "/dashboard/profile",
-        icon: User,
-        accent: accent.slate,
-      },
-      {
-        title: "AI Connectors",
-        href: "/dashboard/profile/connectors",
-        icon: Plug,
-        accent: accent.violet,
-        featureKey: "api_connector",
-      },
-    ];
+    const allowed = INSTITUTE_NAV_ITEMS.filter((item) =>
+      canAccessInstituteNav(accessRole, (item.segment || "overview") as InstituteNavSegment),
+    );
+    let lastGroup = "";
+    const items: DashboardNavItem[] = allowed.map((item) => {
+      const showLabel = item.group === "Manage" && lastGroup !== "Manage";
+      lastGroup = item.group;
+      return {
+        title: item.title,
+        href: item.segment ? `${base}/${item.segment}` : base,
+        icon: item.icon,
+        accent: item.accent,
+        ...(showLabel ? { sectionLabel: "Manage" } : {}),
+        ...(item.pinBottom ? { pinBottom: true } : {}),
+      };
+    });
+    return items;
   }
 
   if (isInstitutionAdmin && !institutionId) {
