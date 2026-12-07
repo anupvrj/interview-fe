@@ -140,7 +140,7 @@ describe("useResumePolicyGuard", () => {
     await flush();
     expect(getPolicy).toHaveBeenCalledTimes(1);
     expect(latest.current!.createBlock?.code).toBe("RESUME_LIMIT");
-    expect(latest.current!.featureOff).toEqual({ aiWriter: true, atsCheck: false, coverLetter: true });
+    expect(latest.current!.featureOff).toEqual({ aiWriter: true, atsCheck: false, coverLetter: true, jobMatch: false });
   });
 
   it("handleRefusal: plain toast + refetch for RESUME_*, false for other errors", async () => {

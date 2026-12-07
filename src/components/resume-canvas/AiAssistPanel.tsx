@@ -97,8 +97,9 @@ export function AiAssistPanel({
   /** Put a chosen version of the block in; false when it couldn't (the page changed meanwhile). */
   onApplyBlock?: (block: AiBlock, entries: Array<{ index: number; lines: string[] }>) => boolean;
   targetRole?: string;
-  onTailor: () => void;
-  onFixMistakes: () => void;
+  /** Left out when that tab is switched off: its shortcut card is hidden. */
+  onTailor?: () => void;
+  onFixMistakes?: () => void;
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -530,11 +531,12 @@ export function AiAssistPanel({
           )}
         </section>
       ) : null}
+      {onTailor || onFixMistakes ? (
       <section className="space-y-2">
         <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">More ways to improve</p>
         {[
-          { icon: Target, title: "Match a job", note: "Paste a job ad. Opens the Job match tab.", onClick: onTailor },
-          { icon: Gauge, title: "Raise my score", note: "See what to fix. Opens the ATS score tab.", onClick: onFixMistakes },
+          ...(onTailor ? [{ icon: Target, title: "Match a job", note: "Paste a job ad. Opens the Job match tab.", onClick: onTailor }] : []),
+          ...(onFixMistakes ? [{ icon: Gauge, title: "Raise my score", note: "See what to fix. Opens the ATS score tab.", onClick: onFixMistakes }] : []),
         ].map(({ icon: Icon, title, note, onClick }) => (
           <button
             key={title}
@@ -551,6 +553,7 @@ export function AiAssistPanel({
           </button>
         ))}
       </section>
+      ) : null}
     </div>
   );
 }

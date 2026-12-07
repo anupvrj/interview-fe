@@ -592,7 +592,8 @@
     @apply mb-1.5 block text-xs font-normal leading-snug text-muted-foreground;
   }
 
-  .resume-editor-fields label.font-semibold {
+  /* Attribute form so Tailwind does not build focus:/hover: copies of this rule. */
+  .resume-editor-fields label[class~="font-semibold"] {
     @apply mb-2 block text-xs text-foreground;
     font-weight: 600;
   }

@@ -21,6 +21,7 @@ const FEATURE_OFF: Record<ResumeFeature, string> = {
   aiWriter: "AI writing isn't part of your institute plan.",
   atsCheck: "ATS check isn't part of your institute plan.",
   coverLetter: "Cover letters aren't part of your institute plan.",
+  jobMatch: "Job match isn't part of your institute plan.",
 };
 
 export const featureOffMessage = (feature: ResumeFeature) => FEATURE_OFF[feature];
@@ -55,7 +56,9 @@ export function resumeCreateBlock(policy: ResumePolicyDto | null): ResumeRefusal
 /** True when the institute has this AI feature off (a builder that is off switches all of them off). */
 export function resumeFeatureOff(policy: ResumePolicyDto | null, feature: ResumeFeature): boolean {
   if (!policy || policy.context !== "institute") return false;
-  return !policy.enabled || !policy.features[feature];
+  // Job match is newer: a policy that doesn't mention it (older server) leaves it on.
+  const on = feature === "jobMatch" ? policy.features.jobMatch !== false : Boolean(policy.features[feature]);
+  return !policy.enabled || !on;
 }
 
 /** Resume home intro for the institute workspace: only promises the tools that are on. */
@@ -108,6 +111,7 @@ export function useResumePolicyGuard() {
       aiWriter: resumeFeatureOff(policy, "aiWriter"),
       atsCheck: resumeFeatureOff(policy, "atsCheck"),
       coverLetter: resumeFeatureOff(policy, "coverLetter"),
+      jobMatch: resumeFeatureOff(policy, "jobMatch"),
     }),
     [policy],
   );

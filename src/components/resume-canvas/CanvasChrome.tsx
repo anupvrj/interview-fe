@@ -108,6 +108,8 @@ export interface StudioProps {
   tailoring: boolean;
   /** Sample text + "What's left" items waiting in the ATS panel: a count on its tab. */
   todoCount?: number;
+  /** Tabs a super admin switched off (ATS score, Job match, AI Coach). */
+  hiddenPanels?: CanvasPanel[];
 }
 
 function TodoBadge({ id, p }: { id: StudioItem["id"]; p: StudioProps }) {
@@ -137,7 +139,7 @@ function ringFor(id: StudioItem["id"], p: StudioProps, size: number): React.Reac
 export function StudioSidebar(props: StudioProps) {
   return (
     <nav aria-label="Resume studio" className="flex w-[92px] shrink-0 flex-col items-stretch gap-1 overflow-y-auto border-r border-border bg-background px-2 py-3">
-      {ITEMS.map((item) => {
+      {ITEMS.filter((item) => !props.hiddenPanels?.includes(item.id as CanvasPanel)).map((item) => {
         const active = item.id === props.activePanel;
         const ring = ringFor(item.id, props, 34);
         return (
@@ -177,7 +179,10 @@ export function StudioSidebar(props: StudioProps) {
 
 /** Mobile: the same studio as a bottom tab bar (scrolls sideways). */
 export function StudioTabBar(props: StudioProps) {
-  const items: StudioItem[] = [...ITEMS, { id: "add", label: "Section", icon: Plus }];
+  const items: StudioItem[] = [
+    ...ITEMS.filter((item) => !props.hiddenPanels?.includes(item.id as CanvasPanel)),
+    { id: "add", label: "Section", icon: Plus },
+  ];
   return (
     <nav
       aria-label="Resume studio"

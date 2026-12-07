@@ -49,8 +49,8 @@ export type UsageWindow = "day" | "week" | "month" | "total" | "unlimited";
 export const WINDOW_LABELS: Record<UsageWindow, string> = { day: "per day", week: "per week", month: "per month", total: "in total", unlimited: "unlimited" };
 
 export type ResumeMode = "off" | "unlimited" | "limit";
-export type ResumeFeatureKey = "aiWriter" | "atsCheck" | "coverLetter";
-export const RESUME_FEATURE_LABELS: Record<ResumeFeatureKey, string> = { aiWriter: "AI writing & rewrite", atsCheck: "ATS score check", coverLetter: "Cover letters" };
+export type ResumeFeatureKey = "aiWriter" | "atsCheck" | "coverLetter" | "jobMatch";
+export const RESUME_FEATURE_LABELS: Record<ResumeFeatureKey, string> = { aiWriter: "AI writing & rewrite", atsCheck: "ATS score check", coverLetter: "Cover letters", jobMatch: "Job match (compare with a job post)" };
 
 export type InterviewTypePolicy = { enabled: boolean; selfPractice: { window: UsageWindow; limit: number | null } };
 
@@ -746,7 +746,7 @@ export const resultsApi = {
 // ---------- Phase 9: resume policy and student profile ----------
 // Contract: interview-core/docs/b2b/phase9/CONTRACT.md
 
-export type ResumeFeatureFlags = { aiWriter: boolean; atsCheck: boolean; coverLetter: boolean };
+export type ResumeFeatureFlags = { aiWriter: boolean; atsCheck: boolean; coverLetter: boolean; jobMatch?: boolean };
 export type ResumePolicyDto = {
   context: "personal" | "institute";
   institute: { id: string; name: string } | null;

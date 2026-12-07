@@ -255,6 +255,7 @@ import { buildResumeTemplateApplication } from "@/lib/applyResumeTemplate";
 import { debugResumePagination } from "@/lib/debug-resume-pagination";
 import { useResumeEditorHistory } from "@/hooks/useResumeEditorHistory";
 import { useMobileResumeEditor } from "@/hooks/useMobileResumeEditor";
+import { useResumeEditorTabs } from "@/hooks/useResumeEditorTabs";
 import type { ResumeEditorLayout } from "@/lib/resume-editor-history";
 import { NOT_IN_PLAN, featureOffMessage, resumeRefusalFrom, useResumePolicyGuard, type ResumeFeature } from "@/components/b2b/student/ResumePolicyGuard";
 import { ResumeFeatureGate, ResumeFeatureOffNotice } from "@/components/b2b/student/ResumePolicyNotice";
@@ -536,6 +537,8 @@ export default function EditResumePage() {
   /** The form shows one card at a time (mobile sheet, or a canvas side panel). */
   const focusedForm = isMobile || canvasOn;
   const [canvasPanel, setCanvasPanel] = useState<CanvasPanel | null>(null);
+  /** ATS score, Job match and AI Coach can each be switched off by a super admin (or the institute). */
+  const editorTabs = useResumeEditorTabs(resumePolicy.featureOff.jobMatch);
   const [canvasFocus, setCanvasFocus] = useState<CanvasFocus | null>(null);
   const [addSectionAfter, setAddSectionAfter] = useState<{ afterId: string | null } | null>(null);
   /** True while the PDF is captured from the page, so it gets plain (non-editable) markup. */
@@ -2942,7 +2945,7 @@ export default function EditResumePage() {
   // (Never in an institute workspace without the ATS check: the server would refuse it.)
   const hasAtsReport = !atsOff && !!resume?.atsFeedback && isATSReportV3(resume.atsFeedback);
   useEffect(() => {
-    if (!lastSaved || !resumeId || !hasAtsReport || refreshingATS) return;
+    if (!lastSaved || !resumeId || !hasAtsReport || refreshingATS || !editorTabs.ats) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
@@ -2966,7 +2969,7 @@ export default function EditResumePage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [lastSaved, resumeId, hasAtsReport, refreshingATS]);
+  }, [lastSaved, resumeId, hasAtsReport, refreshingATS, editorTabs.ats]);
 
   // A report from before the sample-text check doesn't know about sample text the live
   // check finds: re-score once (no AI) so the score and the list reflect it.
@@ -2977,7 +2980,7 @@ export default function EditResumePage() {
       .flatMap((c) => c?.checks ?? [])
       .find((c) => c.id === "placeholderValues")?.issues.length ?? 0;
   useEffect(() => {
-    if (staleSampleRescored.current || !resumeId || !hasAtsReport || refreshingATS) return;
+    if (staleSampleRescored.current || !resumeId || !hasAtsReport || refreshingATS || !editorTabs.ats) return;
     if (livePlaceholders.length === 0 || reportPlaceholderCount > 0) return;
     staleSampleRescored.current = true;
     void resumeApi
@@ -2988,7 +2991,7 @@ export default function EditResumePage() {
         if (!hasChangesRef.current) setDisplayAtsScore(rescored.atsScore);
       })
       .catch(() => undefined);
-  }, [resumeId, hasAtsReport, refreshingATS, livePlaceholders.length, reportPlaceholderCount]);
+  }, [resumeId, hasAtsReport, refreshingATS, livePlaceholders.length, reportPlaceholderCount, editorTabs.ats]);
 
   const handleDownload = async () => {
     if (!canUse("resumeDownload") && !suppressHackathonTrial && !resumePolicy.institute) {
@@ -3651,6 +3654,14 @@ export default function EditResumePage() {
   const canvasMarks = useMemo<CanvasMark[]>(() => {
     const aiMarks: CanvasMark[] = (aiReview?.lines ?? []).map((line, i) => ({ id: `ai:${i}`, text: line, tone: "ai" }));
     if (aiMarks.length) return aiMarks;
+    if (!editorTabs.ats) {
+      // No ATS tab: only the job keywords while tailoring.
+      return canvasPanel === "tailor"
+        ? (matchedKeywords ?? [])
+            .filter((k) => !excludedKeywords.has(k))
+            .map((k) => ({ id: `kw:${k}`, text: k, tone: "keyword" as const, wholeWord: true }))
+        : [];
+    }
     if (canvasPanel === "fix") return fixMarks(fixGroups, fixResolved);
     // Typos and sample text stay marked on the page even with the panel closed.
     if (!canvasPanel || canvasPanel === "outline" || canvasPanel === "design" || canvasPanel === "details") {
@@ -3669,7 +3680,7 @@ export default function EditResumePage() {
         .map((k) => ({ id: `kw:${k}`, text: k, tone: "keyword" as const, wholeWord: true }));
     }
     return [];
-  }, [aiReview, canvasPanel, fixGroups, fixResolved, matchedKeywords, excludedKeywords]);
+  }, [aiReview, canvasPanel, fixGroups, fixResolved, matchedKeywords, excludedKeywords, editorTabs.ats]);
 
   // Phones: the peek bar steps through the issues marked on the page.
   const peekIndex = peekId ? canvasMarks.findIndex((m) => m.id === peekId) : -1;
@@ -3772,13 +3783,13 @@ export default function EditResumePage() {
   // An AI-built resume opens with its score: run the check once, on first open.
   const autoAtsRanRef = useRef(false);
   useEffect(() => {
-    if (autoAtsRanRef.current || atsOff || loading || !resume?.aiBuildMeta || resume.atsFeedback || refreshingATS) return;
+    if (autoAtsRanRef.current || atsOff || !editorTabs.ats || loading || !resume?.aiBuildMeta || resume.atsFeedback || refreshingATS) return;
     if (!layout || sections.length === 0) return;
     autoAtsRanRef.current = true;
     void handleCheckATS();
     // handleCheckATS is re-created each render; the latest one is what we want.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [atsOff, loading, resume?.aiBuildMeta, resume?.atsFeedback, refreshingATS, layout, sections.length]);
+  }, [atsOff, editorTabs.ats, loading, resume?.aiBuildMeta, resume?.atsFeedback, refreshingATS, layout, sections.length]);
   // Fit an AI-built resume to its page budget with layout first (margins, then text size), once.
   const fitRanRef = useRef(false);
   useEffect(() => {
@@ -3997,6 +4008,7 @@ export default function EditResumePage() {
 
   const openCanvasPanel = useCallback(
     (panel: CanvasPanel, sectionId?: string) => {
+      if (!editorTabs.isPanelOn(panel)) return; // switched off for this account
       if (panel === canvasPanel && panel !== "details") {
         closeCanvasPanel();
         return;
@@ -4019,8 +4031,14 @@ export default function EditResumePage() {
     },
     // handleCheckATS is re-created each render; the latest one is what we want.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canvasPanel, closeCanvasPanel, finishMobileEdit, startLayoutEdit, startSectionEdit, resume?.atsFeedback, refreshingATS, atsOff],
+    [canvasPanel, closeCanvasPanel, finishMobileEdit, startLayoutEdit, startSectionEdit, resume?.atsFeedback, refreshingATS, atsOff, editorTabs],
   );
+
+  // A tab switched off while open, or opened from a link / the last visit: close it.
+  useEffect(() => {
+    if (canvasPanel && !editorTabs.isPanelOn(canvasPanel)) closeCanvasPanel();
+    else if (!editorTabs.ats && viewMode === "ats") setViewMode("edit");
+  }, [canvasPanel, editorTabs, viewMode, closeCanvasPanel]);
 
   const commitCanvasField = useCallback(
     (path: string, value: string) => {
@@ -4297,8 +4315,8 @@ export default function EditResumePage() {
       setDeleteDialogOpen(true);
     },
     onOpenDetails: (sectionId) => openCanvasPanel("details", sectionId),
-    onSectionAi: (sectionId, entryIndex) => openSectionAi(sectionId, entryIndex),
-    onAskAi: () => {
+    onSectionAi: editorTabs.aiCoach ? (sectionId, entryIndex) => openSectionAi(sectionId, entryIndex) : undefined,
+    onAskAi: !editorTabs.aiCoach ? undefined : () => {
       // The line under the caret (or the words selected in it), read before anything blurs,
       // and the whole field / job it sits in. An empty line or field: help writing it.
       const last = lastRichFieldRef.current;
@@ -4503,7 +4521,8 @@ export default function EditResumePage() {
     checkingAts: refreshingATS,
     jobMatchScore: resume?.jobMatchScore ?? null,
     tailoring: matchingJob,
-    todoCount: resume?.atsFeedback ? (livePlaceholders.length > 0 ? 1 : 0) + (tryOnTemplate ? 0 : whatsLeftItems.length) : 0,
+    todoCount: resume?.atsFeedback && editorTabs.ats ? (livePlaceholders.length > 0 ? 1 : 0) + (tryOnTemplate ? 0 : whatsLeftItems.length) : 0,
+    hiddenPanels: editorTabs.hiddenPanels,
   };
   const formPanelOpen = canvasOn && (canvasPanel === "fix" || canvasPanel === "details" || canvasPanel === "design");
 
@@ -4584,7 +4603,7 @@ export default function EditResumePage() {
       ) : null}
     </>
   );
-  const todosInPanel = Boolean(resume?.atsFeedback);
+  const todosInPanel = Boolean(resume?.atsFeedback) && editorTabs.ats;
   return (
     <div className={resumeEditorPage} suppressHydrationWarning>
       {/* Phones on the canvas get a pinned "Submit to Hackathon" bar at the bottom instead. */}
@@ -5304,7 +5323,7 @@ export default function EditResumePage() {
                 fixAllLocked={!!entitlements && !canUse("oneClickResumeOptimizer")}
                 skillPlacement={aiOff ? undefined : skillPlacementApi}
                 fixingAll={fixingAll}
-                onTailor={aiOff ? undefined : () => openCanvasPanel("tailor")}
+                onTailor={aiOff || !editorTabs.jobMatch ? undefined : () => openCanvasPanel("tailor")}
                 aiOff={aiOff}
                 targetRole={resume.content.personalInfo?.portfolio}
                 extra={
@@ -8950,7 +8969,7 @@ export default function EditResumePage() {
                   <TailorPanel
                     resumeText={resumeText}
                     report={atsReportV3}
-                    onShowCheck={(checkId) => {
+                    onShowCheck={!editorTabs.ats ? undefined : (checkId) => {
                       // Jump into the ATS panel on that check's first open finding.
                       const target = fixGroups
                         .flatMap((g) => g.items)
@@ -9017,8 +9036,8 @@ export default function EditResumePage() {
                   onApplyBlock={applyAiBlock}
                   targetRole={resume.content.personalInfo?.portfolio}
                   evidence={resume.aiBuildMeta?.evidence}
-                  onTailor={() => openCanvasPanel("tailor")}
-                  onFixMistakes={() => openCanvasPanel("fix")}
+                  onTailor={editorTabs.jobMatch ? () => openCanvasPanel("tailor") : undefined}
+                  onFixMistakes={editorTabs.ats ? () => openCanvasPanel("fix") : undefined}
                 />
               </ResumeFeatureGate>
             )}
@@ -9255,6 +9274,7 @@ export default function EditResumePage() {
         hasSample={guideHasSample}
         atsTarget={guideAtsTarget}
         openPanel={canvasPanel}
+        hiddenPanels={editorTabs.hiddenPanels}
         atsPanelReady={canvasPanel === "fix" && Boolean(resume?.atsFeedback)}
         onOpenPanel={(panel) => {
           if (canvasPanel !== panel) openCanvasPanel(panel); // open only — never toggle it shut
@@ -9547,11 +9567,16 @@ export default function EditResumePage() {
               const s = sectionOf(type);
               if (s) acts.splice(2, 0, { id: `ai-${type}`, label: `Rewrite ${label} with AI`, hint: "AI", group: "Write", keywords: `write section ${label}`, run: () => openSectionAi(s.id, null) });
             }
-            // Institute workspace: tools that aren't in the plan aren't offered.
+            // Institute workspace: tools that aren't in the plan aren't offered; nor are switched-off tabs.
             const needs: Record<string, ResumeFeature> = { "fix-all": "aiWriter", check: "atsCheck", "tell-us": "aiWriter", tailor: "aiWriter", cover: "coverLetter", coach: "aiWriter" };
             return acts.filter((a) => {
               const feature = needs[a.id] ?? (a.id.startsWith("ai-") ? "aiWriter" : undefined);
-              return !feature || !resumePolicy.featureOff[feature];
+              if (feature && resumePolicy.featureOff[feature]) return false;
+              return (
+                (editorTabs.ats || (a.id !== "fix-all" && a.id !== "check")) &&
+                (editorTabs.jobMatch || a.id !== "tailor") &&
+                (editorTabs.aiCoach || (a.id !== "coach" && !a.id.startsWith("ai-")))
+              );
             });
           })()}
         />

@@ -35,7 +35,7 @@ function startingContract(catalogue: InterviewTypeCatalogItem[]): InstitutionCon
     maxActiveBatches: null,
     products: { resume_builder: true, ai_interview: true, coding_practice: true, system_design: true, job_tracker: true, analytics: true, ix_report: true, api_connector: false },
     resume: { mode: "unlimited", limit: null },
-    resumeFeatures: { aiWriter: true, atsCheck: true, coverLetter: true },
+    resumeFeatures: { aiWriter: true, atsCheck: true, coverLetter: true, jobMatch: true },
     interviewTypes,
     selfPracticeAllowed: true,
     portalTabs: { overview: true, students: true, batches: true, schedules: true, analytics: true, reports: true, settings: true },

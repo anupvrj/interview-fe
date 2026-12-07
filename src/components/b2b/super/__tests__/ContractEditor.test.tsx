@@ -27,7 +27,7 @@ const contract = (over: Partial<InstitutionContract["products"]> = {}): Institut
     ...over,
   },
   resume: { mode: "unlimited", limit: null },
-  resumeFeatures: { aiWriter: true, atsCheck: true, coverLetter: true },
+  resumeFeatures: { aiWriter: true, atsCheck: true, coverLetter: true, jobMatch: true },
   interviewTypes: {} as InstitutionContract["interviewTypes"],
   selfPracticeAllowed: true,
   portalTabs: { overview: true, students: true, batches: true, schedules: true, analytics: true, reports: true, settings: true },
@@ -71,5 +71,16 @@ describe("ContractEditor — products for students", () => {
   it("the review summary names AI connectors only when the contract grants them", () => {
     expect(contractSummary(contract({ api_connector: true }), catalogue).find((i) => i.label === "Products")?.value).toContain("AI connectors (ChatGPT/API)");
     expect(contractSummary(contract({ api_connector: false }), catalogue).find((i) => i.label === "Products")?.value).not.toContain("AI connectors");
+  });
+});
+
+describe("ContractEditor — resume features", () => {
+  it("offers Job match next to the AI writer and ATS check (the editor tabs they control)", () => {
+    const onChange = vi.fn();
+    render(<ContractEditor value={contract()} onChange={onChange} catalogue={catalogue} sections={["resumes"]} />);
+    const label = "Job match (compare with a job post)";
+    expect(toggle(label).getAttribute("aria-checked")).toBe("true");
+    act(() => toggle(label).click());
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ resumeFeatures: expect.objectContaining({ jobMatch: false }) }));
   });
 });
