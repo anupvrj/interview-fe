@@ -299,15 +299,15 @@ export function RichTextToolbar({
             <>
               <button
                 type="button"
-                title="Reword with AI Coach"
-                aria-label="Reword with AI"
+                title="Refine with AI Coach"
+                aria-label="Refine with AI"
                 data-rx-ai-button
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={onAskAi}
                 className={cn("flex h-7 items-center gap-1 rounded-md px-2 text-xs", AI_BUTTON)}
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                Reword
+                Refine
               </button>
               <span className="mx-0.5 h-4 w-px bg-white/20" aria-hidden />
             </>
@@ -431,7 +431,7 @@ export function RichFieldAiChip({
       type="button"
       data-rx-overlay
       data-rx-ai-button
-      aria-label="Reword with AI"
+      aria-label="Refine with AI"
       onPointerDown={(e) => e.preventDefault()}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {

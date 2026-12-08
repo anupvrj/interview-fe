@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, CheckCircle2, ChevronDown, Copy, EyeOff, Info, Loader2, Lock, MapPin, RefreshCw, Sparkles } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, Copy, EyeOff, Info, Loader2, Lock, RefreshCw, Sparkles } from "lucide-react";
 import { resumeApi } from "@/lib/api";
 import { resumeRefusalFrom } from "@/components/b2b/student/ResumePolicyGuard";
 import type { ATSCheckId, ATSCheckResult, ATSIssue, ATSReportV3 } from "@/types/atsReport";
@@ -17,7 +17,6 @@ import type { AtsParseResult } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { ProBadge } from "@/components/ui/badge";
 import { Chip } from "@/components/ui/chip";
-import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { cn } from "@/lib/utils";
 import { ScoreRing, scoreBand } from "./CanvasChrome";
 import type { CanvasMark } from "./CanvasInteractionLayer";
@@ -466,7 +465,7 @@ function CheckRow({
         <div className="space-y-2.5 px-3 pb-3">
           {headline ? <p className="text-xs text-muted-foreground">{headline}</p> : null}
           {handled && check.status === "pass" ? (
-            <p className="text-xs text-muted-foreground">Our exporter produces a clean, text-based PDF, so there is nothing to do here.</p>
+            <p className="text-xs text-muted-foreground">Our PDF export already handles this.</p>
           ) : null}
           {check.id === "peerBenchmarking" && skills.length ? (
             <div className="rounded-lg border border-border p-2.5">
@@ -515,22 +514,20 @@ function CheckRow({
           ) : null}
           {open.length && cardsAbove ? (
             <button type="button" onClick={() => onShowAbove?.(open[0])} className="text-xs font-semibold text-primary hover:underline">
-              Show the {open.length} to fix in the list above
+              Show {open.length === 1 ? "it" : `the ${open.length}`} above
             </button>
           ) : open.length && !(check.id === "peerBenchmarking" && skills.length) ? (
             <div className="space-y-2">{open.map((item) => renderCard(item))}</div>
           ) : !handled && !incomplete && !(check.id === "peerBenchmarking" && missingSkills.length) ? (
             score < 80 && check.issues.some((i) => !POSITIVE.has(i.kind ?? "")) ? (
               // Its findings were about text that has changed since — the score is from before.
-              <p className="text-xs text-muted-foreground">
-                The findings here were about text you&apos;ve since changed. Use “Run the check again” at the top to update this score.
-              </p>
+              <p className="text-xs text-muted-foreground">You&apos;ve changed these lines. Re-check to update.</p>
             ) : score < 80 ? (
               // Scored low without pointing at any line: say so rather than suggest the user changed something.
-              <p className="text-xs text-muted-foreground">No specific line was flagged for this check.</p>
+              <p className="text-xs text-muted-foreground">No specific line flagged.</p>
             ) : (
               <p className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300">
-                <CheckCircle2 className="h-4 w-4" /> Nothing to change here.
+                <CheckCircle2 className="h-4 w-4" /> All good.
               </p>
             )
           ) : null}
@@ -580,6 +577,31 @@ function FilterChips({
   );
 }
 
+/** Pencil with a spark: "rewrite with AI" in one glyph. */
+function AiPencilIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L5.84 14.17a2 2 0 0 0-.5.83l-1.32 4.36a.5.5 0 0 0 .62.62l4.36-1.32a2 2 0 0 0 .83-.5z" />
+      <path d="m15 5 4 4" />
+      <path d="M6 1.8l.9 2.3 2.3.9-2.3.9L6 8.2l-.9-2.3L2.8 5l2.3-.9z" fill="currentColor" strokeWidth={1} />
+    </svg>
+  );
+}
+
+function TipIconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:h-3.5 [&_svg]:w-3.5"
+    >
+      {children}
+    </button>
+  );
+}
+
 function IssueCard({
   item,
   active,
@@ -621,6 +643,7 @@ function IssueCard({
 }) {
   const { issue, check } = item;
   const [ai, setAi] = useState<{ loading: boolean; options: string[]; error?: string }>({ loading: false, options: [] });
+  const [copied, setCopied] = useState(false);
   /** What this card last put in the resume, and where (applying again replaces it). */
   /** What went in from this card, oldest first (Undo steps back one). */
   const [appliedStack, setAppliedStack] = useState<Array<{ at: SuggestionAt; text: string }>>([]);
@@ -707,6 +730,14 @@ function IssueCard({
     }
   };
 
+  // One line of guidance: the fix if there is one, else what's wrong (the heading already names it).
+  const guidance = isWord || isBlank ? (isBlank ? issue.description : "") : howToFix || issue.description;
+  const suggestions = [...(canTapRewrite ? [issue.rewriteSuggestion!] : []), ...ai.options].filter((o, i, all) => all.indexOf(o) === i);
+  const showPicker = !role && !!onApplyRewrite && !orphanSkills.length && suggestions.length > 0;
+  // One main action: AI writes options only while there are none to pick from (the picker
+  // then offers "New options" itself).
+  const showAiButton = (role && !ai.options.length) || (canAskAi && !orphanSkills.length && !showPicker && !(!onApplyRewrite && ai.options.length));
+
   return (
     <div
       ref={cardRef}
@@ -729,133 +760,60 @@ function IssueCard({
         active ? "border-primary shadow-md" : "border-border hover:shadow-sm",
       )}
     >
-      <div className="flex items-center gap-1.5">
-        <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-          <span className={cn("h-1.5 w-1.5 rounded-full", item.tone === "error" ? "bg-red-500" : "bg-amber-500")} />
-          {label}
-        </p>
-        <OverflowMenu
-          label="More for this tip"
-          className="-my-1 -mr-1"
-          groups={[
-            [
-              ...(excerpt && typeof navigator !== "undefined" && navigator.clipboard
-                ? [{ label: "Copy the line", icon: <Copy />, onSelect: () => void navigator.clipboard.writeText(excerpt).catch(() => {}) }]
-                : []),
-              { label: "Not relevant", icon: <EyeOff />, onSelect: onIgnore },
-            ],
-          ]}
-        />
+      <div className="flex items-start gap-1.5">
+        <span className={cn("mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full", item.tone === "error" ? "bg-red-500" : "bg-amber-500")} title={label} />
+        <p className="min-w-0 flex-1 text-sm font-medium leading-snug text-foreground">{heading}</p>
       </div>
-      <p className="mt-1.5 text-sm font-medium text-foreground">{heading}</p>
       {excerpt && !isBlank ? (
         <p
           className={cn(
             "mt-1 text-xs",
-            isWord ? "font-mono text-rose-700 dark:text-rose-300" : "line-clamp-3 text-muted-foreground",
-            applied && "line-through opacity-70",
+            isWord && !applied ? "font-mono text-rose-700 dark:text-rose-300" : "line-clamp-3 text-muted-foreground",
           )}
         >
-          {isWord ? excerpt : `“${excerpt}”`}
+          {applied ? `“${applied.text}”` : isWord ? excerpt : `“${excerpt}”`}
         </p>
       ) : null}
-      {active && locatable ? (
-        <p className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-primary">
-          <MapPin className="h-3 w-3" aria-hidden /> Highlighted on your resume · ⌘/Ctrl-click to pick several
-        </p>
+      {jobQuote ? <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">Job ad: {jobQuote}</p> : null}
+      {!applied && guidance ? <p className="mt-1.5 text-xs leading-relaxed text-foreground/75">{guidance}</p> : null}
+      {!applied && issue.interviewQuestion ? (
+        <p className="mt-1 text-xs italic text-muted-foreground">They may ask: “{issue.interviewQuestion}”</p>
       ) : null}
-      {applied ? (
-        <p className="mt-1 rounded-md bg-emerald-50 px-2 py-1 text-xs text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
-          <span className="font-semibold">Now in your resume: </span>“{applied.text}”
-        </p>
+      {needsDetails && !showPicker && !applied ? (
+        <p className="mt-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">Needs more detail — add what you did, the tools and a result.</p>
       ) : null}
-      {jobQuote ? (
-        <p className="mt-1 text-xs text-muted-foreground">
-          <span className="font-semibold">From the job ad: </span>
-          {jobQuote}
-        </p>
-      ) : null}
-      {!isWord && issue.description ? <p className="mt-1 text-xs text-muted-foreground">{issue.description}</p> : null}
-      {issue.interviewQuestion ? (
-        <p className="mt-1.5 text-xs italic text-muted-foreground">A recruiter may ask: “{issue.interviewQuestion}”</p>
-      ) : null}
-      {needsDetails ? (
-        <p className="mt-1.5 rounded-md border border-amber-300/60 bg-amber-50 px-2 py-1.5 text-xs leading-relaxed text-amber-950 dark:border-amber-800 dark:bg-amber-950/35 dark:text-amber-100">
-          <span className="font-semibold">This is vague.</span> A canned rewrite won&apos;t fix it alone — add what you actually did (tools, scope, who for, result).
-        </p>
-      ) : null}
-      {!isWord && !isBlank && howToFix && howToFix !== issue.description ? (
-        <p className="mt-1.5 text-xs text-foreground/80">
-          <span className="font-semibold">How to fix: </span>
-          {howToFix}
-        </p>
-      ) : null}
-      {chips.length ? <p className="mt-2 text-[11px] font-semibold text-muted-foreground">Tap a word to swap it in:</p> : null}
       {chips.length || (canTapRewrite && !onApplyRewrite && !orphanSkills.length) ? (
-      <div className="mt-2 flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
-        {chips.map((chip) => (
-          <Chip key={chip} onClick={() => onApply(chip)} className="px-3 py-1 font-semibold">
-            {chip}
-          </Chip>
-        ))}
-        {canTapRewrite && !onApplyRewrite && !orphanSkills.length ? (
-          <button
-            type="button"
-            onClick={() => onApply(issue.rewriteSuggestion!)}
-            className="w-full rounded-md border border-emerald-500/50 bg-emerald-50 px-2.5 py-1.5 text-left text-xs text-emerald-900 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-200 dark:hover:bg-emerald-950/40"
-          >
-            <span className="block font-semibold">Suggested wording · tap to use</span>
-            {issue.rewriteSuggestion}
-          </button>
-        ) : null}
-      </div>
+        <div className="mt-2 flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
+          {chips.map((chip) => (
+            <Chip key={chip} onClick={() => onApply(chip)} title="Swap it in" className="px-3 py-1 font-semibold">
+              {chip}
+            </Chip>
+          ))}
+          {canTapRewrite && !onApplyRewrite && !orphanSkills.length ? (
+            <button
+              type="button"
+              onClick={() => onApply(issue.rewriteSuggestion!)}
+              title="Use this wording"
+              className="w-full rounded-md border border-border px-2.5 py-1.5 text-left text-xs text-foreground hover:border-primary/60 hover:bg-primary/[0.04]"
+            >
+              {issue.rewriteSuggestion}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {orphanSkills.length && skillPlacement ? <SkillPlacementBox skills={orphanSkills} api={skillPlacement} /> : null}
-      {/* One main fix, plus Mark done. Everything else is in the ⋯ menu. */}
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-        {role ? (
-          <button
-            type="button"
-            onClick={() => void rewrite()}
-            disabled={ai.loading}
-            className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
-          >
-            {ai.loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-            Write a line for this role
-          </button>
-        ) : null}
-        {canAskAi && !orphanSkills.length ? (
-          <button
-            type="button"
-            onClick={() => void rewrite()}
-            disabled={ai.loading}
-            className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
-          >
-            {ai.loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-            Rewrite with AI
-          </button>
-        ) : null}
-        {onDone ? (
-          <button
-            type="button"
-            onClick={onDone}
-            className="ml-auto inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            <Check className="h-3 w-3" /> Mark done
-          </button>
-        ) : null}
-      </div>
       {role && ai.options.length ? (
         <div onClick={(e) => e.stopPropagation()}>
           <p className="mt-2 text-[11px] text-muted-foreground">
-            Adds a new bullet under <span className="font-semibold text-foreground">{role.title}</span> — the title stays as it is. Written only from what this role
-            already says; edit it to add what only you know (who for, how big, the result).
+            New bullet under <span className="font-semibold text-foreground">{role.title}</span>
           </p>
           <SuggestionPicker
             options={ai.options}
             applyLabel="Add this line"
             needsDetails={needsDetails}
             onUndo={onUndo}
+            onRewrite={() => void rewrite()}
+            rewriting={ai.loading}
             onApply={(text) => {
               const ok = onAddRoleLine!(role, text);
               if (ok) onDone?.();
@@ -864,32 +822,27 @@ function IssueCard({
           />
         </div>
       ) : null}
-      {!role && onApplyRewrite && !orphanSkills.length && (canTapRewrite || ai.options.length) ? (
-        <>
-          {canTapRewrite && !ai.options.length ? (
-            <p className={cn("mt-2 text-[11px] font-semibold", needsDetails ? "text-amber-800 dark:text-amber-200" : "text-emerald-700 dark:text-emerald-300")}>
-              {needsDetails ? "Starter wording — edit with your details before using" : "Suggested wording — tap to edit and use"}
-            </p>
-          ) : null}
-          <SuggestionPicker
-            options={[...(canTapRewrite ? [issue.rewriteSuggestion!] : []), ...ai.options].filter((o, i, all) => all.indexOf(o) === i)}
-            needsDetails={needsDetails}
-            applyLabel={needsDetails ? "Put in after editing" : "Put this in"}
-            onUndo={
-              onUndo
-                ? () => {
-                    onUndo();
-                    setAppliedStack((stack) => stack.slice(0, -1));
-                  }
-                : undefined
-            }
-            onApply={(text) => {
-              const at = onApplyRewrite(text, applied);
-              if (at) setAppliedStack((stack) => [...stack, { at, text }]);
-              return !!at;
-            }}
-          />
-        </>
+      {showPicker ? (
+        <SuggestionPicker
+          options={suggestions}
+          needsDetails={needsDetails}
+          applyLabel={needsDetails ? "Put in after editing" : "Put this in"}
+          onRewrite={canAskAi ? () => void rewrite() : undefined}
+          rewriting={ai.loading}
+          onUndo={
+            onUndo
+              ? () => {
+                  onUndo();
+                  setAppliedStack((stack) => stack.slice(0, -1));
+                }
+              : undefined
+          }
+          onApply={(text) => {
+            const at = onApplyRewrite!(text, applied);
+            if (at) setAppliedStack((stack) => [...stack, { at, text }]);
+            return !!at;
+          }}
+        />
       ) : null}
       {!role && !onApplyRewrite && ai.options.length ? (
         <ul className="mt-2 space-y-1.5" onClick={(e) => e.stopPropagation()}>
@@ -907,6 +860,47 @@ function IssueCard({
         </ul>
       ) : null}
       {ai.error ? <p className="mt-1.5 text-xs text-muted-foreground">{ai.error}</p> : null}
+      <div className="mt-2.5 flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+        {showAiButton ? (
+          <button
+            type="button"
+            onClick={() => void rewrite()}
+            disabled={ai.loading}
+            aria-label={role ? undefined : "Rewrite with AI"}
+            title={role ? undefined : "Rewrite with AI"}
+            className="inline-flex h-7 items-center gap-1.5 rounded-md bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+          >
+            {ai.loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <AiPencilIcon />}
+            {role ? "Write a line for this role" : "Rewrite"}
+          </button>
+        ) : null}
+        <div className="ml-auto flex items-center gap-0.5">
+          {onDone ? (
+            <TipIconButton label="Mark done" onClick={onDone}>
+              <Check />
+            </TipIconButton>
+          ) : null}
+          <TipIconButton label="Not relevant" onClick={onIgnore}>
+            <EyeOff />
+          </TipIconButton>
+          {excerpt && typeof navigator !== "undefined" && navigator.clipboard ? (
+            <TipIconButton
+              label={copied ? "Copied" : "Copy the line"}
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(excerpt)
+                  .then(() => {
+                    setCopied(true);
+                    window.setTimeout(() => setCopied(false), 1500);
+                  })
+                  .catch(() => {});
+              }}
+            >
+              {copied ? <Check className="text-emerald-500" /> : <Copy />}
+            </TipIconButton>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }
@@ -928,7 +922,6 @@ export function FixMistakesPanel({
   fixingAll = false,
   fixAllLocked = false,
   skillPlacement,
-  onTailor,
   aiOff = false,
   onCheckAtsParse,
   targetRole,
@@ -1115,7 +1108,7 @@ export function FixMistakesPanel({
         {edited && !checking ? (
           <p className="mt-3 flex items-start gap-1.5 text-xs text-muted-foreground">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-            This score is from your last full check. Findings below may already reflect your edits — run the check again to update the number.
+            Score is from your last check. Re-check to include your edits.
           </p>
         ) : null}
         {!edited && typeof improvedFrom === "number" && typeof score === "number" && score > improvedFrom ? (
@@ -1123,42 +1116,47 @@ export function FixMistakesPanel({
         ) : null}
         {sampleLeft > 0 && typeof improvedFrom === "number" ? (
           <p className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
-            The AI rewrite left {sampleLeft} spot{sampleLeft === 1 ? "" : "s"} like {"{XX%}"} for your real numbers. Fill
-            {sampleLeft === 1 ? " it" : " them"} in to lift your score.
+            Fill in {sampleLeft} {"{XX%}"} spot{sampleLeft === 1 ? "" : "s"} with real numbers to lift your score.
           </p>
         ) : sampleLeft > 0 ? (
-          <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">Held below 60 while sample text remains — replace it first.</p>
+          <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">Capped below 60 until sample text is replaced.</p>
         ) : null}
         {unfinished.length ? (
           <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">
-            {unfinished.length} check{unfinished.length === 1 ? "" : "s"} didn&apos;t finish ({unfinished.join(", ")}), so the score may be a little
-            off. Running the check again usually fixes it.
+            {unfinished.join(", ")} didn&apos;t finish. Re-check to complete the score.
           </p>
         ) : null}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={onRecheck} disabled={checking} className="relative z-10">
-            {checking ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
-            {checking ? "Checking…" : "Run the check again"}
+        {/* One row: the action on the left (filled once edits make the score out of date, so
+            it reads as the next step), the breakdown toggle as a quiet link on the right. */}
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={edited && !checking ? "default" : "outline"}
+            onClick={onRecheck}
+            disabled={checking}
+            title="Score the resume again with your latest edits"
+            className="relative z-10 h-8 gap-1.5 rounded-lg px-3 text-xs font-semibold"
+          >
+            {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            {checking ? "Checking…" : "Re-check"}
           </Button>
           {report ? (
-            <Button type="button" size="sm" variant="ghost" aria-expanded={showBreakdown} onClick={() => setShowBreakdown((v) => !v)}>
-              What&apos;s in the score
-            </Button>
+            <button
+              type="button"
+              aria-expanded={showBreakdown}
+              onClick={() => setShowBreakdown((v) => !v)}
+              className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Score details
+              <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", showBreakdown && "rotate-180")} aria-hidden />
+            </button>
           ) : null}
         </div>
         {showBreakdown && report ? (
           <div className="mt-3">
             <ScoreBreakdown report={report} />
           </div>
-        ) : null}
-        {onTailor ? (
-          <p className="mt-3 text-[11px] text-muted-foreground">
-            How clean the resume reads. For fit to a posting, use{" "}
-            <button type="button" onClick={onTailor} className="font-semibold text-primary hover:underline">
-              Job match
-            </button>
-            .
-          </p>
         ) : null}
       </div>
       {top}
@@ -1171,7 +1169,7 @@ export function FixMistakesPanel({
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
             {fixingAll
               ? "Rewriting now… about a minute. You can keep editing."
-              : "Rewrites wording, repetition and structure from what's already in your resume, then re-checks. You review every change and can undo any line. Things only you know (real numbers, dates, skills) stay in your list."}
+              : "Rewrites wording and structure, then re-checks. You can undo any line."}
           </p>
           <Button type="button" size="sm" className="mt-2.5 w-full" onClick={onFixAll} disabled={fixingAll || checking}>
             {fixingAll ? (
@@ -1203,15 +1201,12 @@ export function FixMistakesPanel({
               {onHiddenGroupsChange ? (
                 <FilterChips groups={groups} hidden={hiddenGroups} onChange={onHiddenGroupsChange} count={(i) => !i.incomplete && !resolved.has(i.id) && !isApplied(i)} />
               ) : null}
-              {filtering ? (
-                <p className="mt-1.5 text-[11px] text-muted-foreground">Tips you filtered out are hidden here and on the page. Your score still counts them.</p>
-              ) : null}
             </div>
             {visible.map((group) => (
               <section key={group.title}>
                 <div className="mb-2 flex items-center justify-between">
                   <h4 className="text-sm font-semibold text-foreground">{group.title}</h4>
-                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">{group.items.length} to fix</span>
+                  <span className="text-[11px] tabular-nums text-muted-foreground">{group.items.length}</span>
                 </div>
                 <div className="space-y-2">
                   {group.items.map((item) => (

@@ -28,7 +28,7 @@ describe("resume editor tab switches", () => {
     const { container } = render(<StudioSidebar {...props(["fix"])} />);
     const rail = labels(container).join("|");
     expect(rail).not.toMatch(/ATS score|AI Coach/);
-    for (const keep of ["Outline", "Job match", "Designs", "Style", "Reorder"]) expect(rail).toContain(keep);
+    for (const keep of ["Outline", "Job match", "Templates", "Designs", "Reorder"]) expect(rail).toContain(keep);
     cleanup();
     // AI Coach is on-page only — never a studio rail tab.
     expect(labels(render(<StudioSidebar {...props([])} />).container).join("|")).not.toContain("AI Coach");

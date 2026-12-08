@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   flattenEducationFieldIntoDegree,
+  educationFieldJoiner,
   flattenEducationList,
   shouldAppendEducationField,
 } from "../educationDisplay";
+
+describe("educationFieldJoiner", () => {
+  it("uses 'in' after a bare degree and a comma after one that names its major", () => {
+    expect(educationFieldJoiner("B.Tech")).toBe(" in ");
+    expect(educationFieldJoiner("M.Tech in Computer Science")).toBe(", ");
+    expect(educationFieldJoiner("")).toBe("");
+  });
+});
 
 describe("shouldAppendEducationField", () => {
   it("appends field when the degree has no major", () => {
@@ -26,13 +35,8 @@ describe("shouldAppendEducationField", () => {
     expect(shouldAppendEducationField("B.Tech in CSE", "CSE")).toBe(false);
   });
 
-  it("does not append a second major when the degree already has 'in …'", () => {
-    expect(
-      shouldAppendEducationField(
-        "Bachelor of Technology (B.Tech.) in Mechanical Engineering",
-        "CSE",
-      ),
-    ).toBe(false);
+  it("shows a different major even when the degree already has 'in …'", () => {
+    expect(shouldAppendEducationField("M.Tech in Computer Science", "Cloud Computing")).toBe(true);
   });
 
   it("does not append an empty field", () => {
@@ -42,16 +46,22 @@ describe("shouldAppendEducationField", () => {
 });
 
 describe("flattenEducationFieldIntoDegree", () => {
-  it("puts a hidden CSE field into Degree so it can be edited", () => {
+  it("drops CSE when the degree already says Computer Science", () => {
     expect(
       flattenEducationFieldIntoDegree({
         degree: "Bachelor of Technology (B.Tech.) in Computer Science",
         field: "CSE",
       }),
     ).toEqual({
-      degree: "Bachelor of Technology (B.Tech.) in Computer Science in CSE",
+      degree: "Bachelor of Technology (B.Tech.) in Computer Science",
       field: "",
     });
+  });
+
+  it("joins a second major with a comma, as the page shows it", () => {
+    expect(
+      flattenEducationFieldIntoDegree({ degree: "M.Tech in Computer Science", field: "Cloud Computing" }),
+    ).toEqual({ degree: "M.Tech in Computer Science, Cloud Computing", field: "" });
   });
 
   it("does not duplicate a field already in the degree", () => {

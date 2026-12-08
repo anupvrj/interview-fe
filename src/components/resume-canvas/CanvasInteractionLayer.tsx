@@ -364,7 +364,7 @@ export function CanvasInteractionLayer({
   const markBoxesRef = useRef(markBoxes);
   markBoxesRef.current = markBoxes;
   /** The highlight under the pointer, for its "why" tooltip. */
-  const [markTip, setMarkTip] = useState<{ label: string; top: number; left: number; kind: string } | null>(null);
+  const [markTip, setMarkTip] = useState<{ label: string; top: number; left: number; kind: string; below: boolean } | null>(null);
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -375,10 +375,29 @@ export function CanvasInteractionLayer({
       const hit = markBoxesRef.current.find(
         (b) => b.label && x >= b.left && x <= b.left + b.width && y >= b.top && y <= b.top + b.height,
       );
+      // The tip opens above the mark, unless the text toolbar sits there: then below it.
+      let below = false;
+      if (hit?.label) {
+        const bar = root.querySelector<HTMLElement>('[role="toolbar"]')?.getBoundingClientRect();
+        if (bar && bar.width > 0) {
+          const barTop = bar.top - origin.top;
+          const barLeft = bar.left - origin.left;
+          const tipBottom = hit.top - 4;
+          const tipTop = tipBottom - MARK_TIP_HEIGHT;
+          below =
+            barTop < tipBottom && barTop + bar.height > tipTop && barLeft < hit.left + MARK_TIP_WIDTH && barLeft + bar.width > hit.left;
+        }
+      }
       setMarkTip((prev) => {
         if (!hit?.label) return prev ? null : prev;
-        if (prev && prev.label === hit.label && prev.top === hit.top && prev.left === hit.left) return prev;
-        return { label: hit.label, top: hit.top, left: hit.left, kind: MARK_KIND[hit.typo && hit.tone === "error" ? "typo" : hit.tone] };
+        if (prev && prev.label === hit.label && prev.top === hit.top && prev.left === hit.left && prev.below === below) return prev;
+        return {
+          label: hit.label,
+          top: below ? hit.top + hit.height : hit.top,
+          left: hit.left,
+          kind: MARK_KIND[hit.typo && hit.tone === "error" ? "typo" : hit.tone],
+          below,
+        };
       });
     };
     const onLeave = () => setMarkTip(null);
@@ -679,7 +698,8 @@ export function CanvasInteractionLayer({
           section &&
           hasOwnText &&
           !target!.closest("[data-rx-path], [data-rx-date], [data-rx-level], [data-section-header], a") &&
-          section.type !== "personalInfo"
+          section.type !== "personalInfo" &&
+          !focusFieldBesideLabel(target!)
         ) {
           // Combined lines ("Languages: …", "Certifications: …") belong to another section.
           const line = target!.closest("li, p, div");
@@ -1067,8 +1087,11 @@ export function CanvasInteractionLayer({
       {markTip ? (
         <div
           role="tooltip"
-          className="pointer-events-none absolute z-20 max-w-[280px] -translate-y-full rounded-lg bg-popover px-2.5 py-1.5 text-xs leading-snug text-popover-foreground shadow-lg ring-1 ring-border"
-          style={{ top: markTip.top - 4, left: markTip.left }}
+          className={cn(
+            "pointer-events-none absolute z-20 max-w-[280px] rounded-lg bg-popover px-2.5 py-1.5 text-xs leading-snug text-popover-foreground shadow-lg ring-1 ring-border",
+            !markTip.below && "-translate-y-full",
+          )}
+          style={{ top: markTip.below ? markTip.top + 4 : markTip.top - 4, left: markTip.left }}
         >
           <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{markTip.kind}</span>
           <span className="block font-medium">{markTip.label}</span>
@@ -1263,6 +1286,27 @@ export function CanvasInteractionLayer({
 const CONTACT_LINK_TEXT: Record<string, string> = { linkedin: "e.g. LinkedIn", github: "e.g. GitHub", website: "e.g. Portfolio" };
 
 /** The eyebrow on a mark's hover tip. */
+/**
+ * A click on a label wrapped around one field ("(CGPA: 8.5)", "in Cloud Computing") types
+ * into that field, instead of opening the section's side form.
+ */
+function focusFieldBesideLabel(target: HTMLElement): boolean {
+  const fields = target.querySelectorAll<HTMLElement>("[data-rx-path][contenteditable]");
+  if (fields.length !== 1) return false;
+  const field = fields[0];
+  field.focus();
+  const range = document.createRange();
+  range.selectNodeContents(field);
+  range.collapse(false);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  return true;
+}
+
+/** Room the mark tooltip takes (max width, ~3 lines), to keep it clear of the text toolbar. */
+const MARK_TIP_WIDTH = 280;
+const MARK_TIP_HEIGHT = 64;
 const MARK_KIND: Record<string, string> = { typo: "Possible typo", error: "To fix", weak: "Could be stronger", keyword: "Job keyword", ai: "Changed by AI" };
 
 const LEVELS: Array<{ value: number; label: string }> = [

@@ -195,3 +195,57 @@ describe("lineContaining", () => {
     expect(lineContaining(resume(1), "Built a rocket to the moon in a weekend")).toBeNull();
   });
 });
+
+describe("a quote that runs across two lines", () => {
+  const A = "Reached 30+ companies and earned 900 GitHub stars with an open-source monitor for Kafka lag and throughput";
+  const B = "Reached 30+ companies with an open-source Kafka monitor that tracked lag and throughput and earned 900 GitHub stars.";
+  const FIXED = "Reached 30+ companies with an open-source Kafka monitor that tracked lag and throughput, earning 900 GitHub stars.";
+  const withProject = (description: string) =>
+    ({
+      resumeId: "r1",
+      content: { personalInfo: { fullName: "A" }, projects: [{ id: "p1", name: "StreamLens", description }], skills: ["Go"] },
+    }) as never;
+  const lines = (r: any, sel: string) =>
+    Array.from(new DOMParser().parseFromString(r.content.projects[0].description, "text/html").querySelectorAll(sel)).map((el) => el.textContent);
+
+  it("replaces both lines with the one rewrite (paragraph lines)", () => {
+    const out = applySuggestion(withProject(`<p>${A}</p><p>${B}</p>`), { original: `${A} ${B}`, improved: FIXED });
+    expect(out).not.toBeNull();
+    expect(lines(out!.resume, "p")).toEqual([FIXED]);
+    expect(out!.at).toEqual({ path: "projects.0.description", index: 0 });
+  });
+
+  it("replaces both bullets and keeps the ones around them", () => {
+    const out = applySuggestion(withProject(ul("Built the ingest service in Go", A, B, "Wrote the docs")), {
+      original: `“${A} ${B.slice(0, 40)}…`,
+      improved: FIXED,
+    });
+    expect(lines(out!.resume, "li")).toEqual(["Built the ingest service in Go", FIXED, "Wrote the docs"]);
+  });
+
+  it("still finds nothing when the quote isn't on the resume", () => {
+    expect(applySuggestion(withProject(`<p>${A}</p><p>${B}</p>`), { original: "Shipped a mobile app used by 2 million people every day", improved: FIXED })).toBeNull();
+  });
+});
+
+describe("the StreamLens lines as the editor saved them (first line outside any paragraph)", () => {
+  const A = "Reached 30+ companies and earned 900 GitHub stars with an open-source monitor for Kafka lag and throughput";
+  const B = "Reached 30+ companies with an open-source Kafka monitor that tracked lag and throughput and earned 900 GitHub stars.";
+  const FIXED = "Reached 30+ companies with an open-source Kafka monitor that tracked lag and throughput, earning 900 GitHub stars.";
+  const saved = `<span>${A}</span><p><span>${B}</span></p>`;
+  const r = () =>
+    ({ resumeId: "r1", content: { personalInfo: { fullName: "A" }, projects: [{ id: "p1", name: "StreamLens", description: saved }] } }) as never;
+  const paras = (out: any) =>
+    Array.from(new DOMParser().parseFromString(out.content.projects[0].description, "text/html").querySelectorAll("p")).map((p) => p.textContent);
+
+  it("the finding's quote across both lines: replaced by the one rewrite", () => {
+    const out = applySuggestion(r(), { original: `${A} ${B}`, improved: FIXED });
+    expect(out).not.toBeNull();
+    expect(paras(out!.resume)).toEqual([FIXED]);
+  });
+
+  it("a rewrite of just the loose first line replaces only it", () => {
+    const out = applySuggestion(r(), { original: A, improved: "Reached 30+ companies with a Kafka lag monitor that earned 900 GitHub stars." });
+    expect(paras(out!.resume)).toEqual(["Reached 30+ companies with a Kafka lag monitor that earned 900 GitHub stars.", B]);
+  });
+});

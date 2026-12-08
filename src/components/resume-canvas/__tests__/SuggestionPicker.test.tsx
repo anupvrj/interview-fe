@@ -30,21 +30,21 @@ describe("SuggestionPicker", () => {
     await flush();
     expect(optionButtons()).toHaveLength(0); // the others are hidden
     expect(box()!.value).toBe(A);
-    expect(text()).toContain("Option 1 of 2");
+    expect(text()).toContain("1/2");
     type("Led a 7-person team that shipped weekly releases.");
     click(button("Put this in"));
     expect(onApply).toHaveBeenCalledWith("Led a 7-person team that shipped weekly releases.");
-    expect(text()).toContain("In your resume");
+    expect(text()).toContain("Done");
     expect(box()).toBeNull(); // the chosen text isn't repeated
   });
 
   it("vague findings tell the user to add real details, not just paste a rewrite", async () => {
     render(<SuggestionPicker options={[A]} onApply={() => true} needsDetails />);
-    expect(text()).toMatch(/Vague as written/i);
+    expect(text()).toMatch(/Needs more detail/i);
     expect(optionButtons()[0].textContent).toMatch(/Edit with your details/);
     click(button(A));
     await flush();
-    expect(text()).toMatch(/too vague/i);
+    expect(text()).toMatch(/Add your real details/i);
     expect(button(/Put in after editing/)).toBeTruthy();
   });
 
@@ -64,7 +64,6 @@ describe("SuggestionPicker", () => {
     click(button(A));
     click(button("Put this in"));
     click(button("Other options"));
-    expect(text()).toContain("Picking one replaces the line you put in");
     click(button(B));
     await flush();
     click(button(/Replace/));
@@ -84,7 +83,7 @@ describe("SuggestionPicker", () => {
     ui.rerender(<SuggestionPicker options={[C]} onApply={() => true} onRewrite={onRewrite} />);
     await flush();
     expect(text()).toContain(C);
-    expect(text()).not.toContain("In your resume");
+    expect(text()).not.toContain("Done");
   });
 
   it("a {X} left for a number blocks applying until it's filled in", async () => {
@@ -103,7 +102,7 @@ describe("SuggestionPicker", () => {
     render(<SuggestionPicker options={[A]} onApply={() => false} />);
     click(button(A));
     click(button("Put this in"));
-    expect(text()).not.toContain("In your resume");
+    expect(text()).not.toContain("Done");
     expect(box()!.value).toBe(A);
   });
 

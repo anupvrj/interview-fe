@@ -67,7 +67,7 @@ test.describe("editor AI button", () => {
   test("AI on selected words rewrites only them @real-ai", async ({ page }, info) => {
     test.setTimeout(180_000);
     const toolbar = page.getByRole("toolbar", { name: "Text style" });
-    const ai = toolbar.getByRole("button", { name: "Reword with AI" });
+    const ai = toolbar.getByRole("button", { name: "Refine with AI" });
     const coach = page.getByRole("heading", { name: "AI Coach", exact: true });
     let shotTaken = false;
     // The trial offer pops up on a timer and takes the focus (and the selection) with it:
@@ -128,7 +128,7 @@ test.describe("editor AI chip on a phone", () => {
     const bullet = page.locator(".resume-page [data-rx-rich] li", { hasText: SPAN }).filter({ visible: true }).first();
     await expect(bullet).toBeVisible({ timeout: 30_000 });
     await bullet.tap();
-    const chip = page.getByRole("button", { name: "Reword with AI" }).filter({ visible: true });
+    const chip = page.getByRole("button", { name: "Refine with AI" }).filter({ visible: true });
     await expect(chip).toBeVisible();
     await shot(page, info, "ai-chip-phone");
     await chip.tap();

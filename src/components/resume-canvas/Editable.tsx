@@ -88,7 +88,8 @@ const FIELD_HINTS: Record<string, string> = {
   institution: "School or university",
   degree: "Degree",
   field: "Field of study",
-  gpa: "GPA",
+  gpa: "e.g. 8.5/10",
+  percentage: "e.g. 85%",
   title: "Title",
   issuer: "Issued by",
   date: "Date",
@@ -150,6 +151,20 @@ function startBulletList(el: HTMLElement) {
 
 /** Text the field had when it gained focus, so Escape can revert and blur can skip no-op commits. */
 const ORIGINAL = "data-rx-original";
+
+/**
+ * Nothing typed into this page field since it got focus. Ctrl/⌘ Z then belongs to the
+ * editor's own undo (e.g. the item just added), not to the browser's undo inside the field.
+ */
+export function fieldUnchangedSinceFocus(el: HTMLElement): boolean {
+  const original = el.getAttribute(ORIGINAL);
+  if (original === null) return true;
+  if (el.hasAttribute("data-rx-rich")) {
+    // An empty bullet field gets a starter "•" list on focus: still nothing typed.
+    return original === el.innerHTML || (!original.trim() && !(el.textContent ?? "").trim());
+  }
+  return original === (el.textContent ?? "");
+}
 
 function selectAllIn(el: HTMLElement) {
   const range = document.createRange();

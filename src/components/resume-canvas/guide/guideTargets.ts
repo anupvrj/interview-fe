@@ -114,8 +114,8 @@ export function tourSteps(isMobile: boolean, hackathon: boolean, options: TourOp
       id: "ai",
       emoji: "✨",
       title: "Stuck on a line?",
-      body: `${tap} into a bullet, then Reword in the text bar — AI rewrites that line (or the words you selected).`,
-      // Only when Reword is on screen (caret in a rich field). Otherwise the tour skips this step.
+      body: `${tap} into a bullet, then Refine in the text bar — AI rewrites that line (or the words you selected).`,
+      // Only when Refine is on screen (caret in a rich field). Otherwise the tour skips this step.
       find: () => document.querySelector<HTMLElement>("[data-rx-ai-button]"),
       reveal: true,
     },

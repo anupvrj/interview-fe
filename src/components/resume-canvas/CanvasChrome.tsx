@@ -91,8 +91,8 @@ const ITEMS: StudioItem[] = [
   { id: "outline", label: "Outline", icon: ListTree },
   { id: "fix", label: "ATS score", icon: Gauge },
   { id: "tailor", label: "Job match", icon: Target },
-  { id: "templates", label: "Designs", icon: LayoutPanelLeft },
-  { id: "design", label: "Style", icon: Brush },
+  { id: "templates", label: "Templates", icon: LayoutPanelLeft },
+  { id: "design", label: "Designs", icon: Brush },
   { id: "reorder", label: "Reorder", icon: MoveVertical },
 ];
 
@@ -128,7 +128,7 @@ const MATCH_TONE = { ring: "stroke-primary", text: "text-primary" };
 
 /** Items that show a live number as a ring instead of an icon. */
 function ringFor(id: StudioItem["id"], p: StudioProps, size: number): React.ReactNode | null {
-  // No spinner here while a check runs: the panel's "Run the check again" button shows it.
+  // No spinner here while a check runs: the panel's "Re-check" button shows it.
   if (id === "fix") return <ScoreRing score={p.atsScore} size={size} busy={p.checkingAts && p.atsScore === null} />;
   if (id === "tailor" && (p.tailoring || typeof p.jobMatchScore === "number"))
     return <ScoreRing score={p.jobMatchScore} size={size} busy={p.tailoring} tone={MATCH_TONE} />;

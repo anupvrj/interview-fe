@@ -16,7 +16,7 @@ import { isListedInTemplateColumnAssignment } from "@/lib/sectionColumnUtils";
 import { getTemplateStyle, TemplateStyleConfig } from "@/lib/templateRenderer";
 import { TemplateLoader } from "@/lib/templateLoader";
 import { applyScopedCssOverrides, remapColor, sameFontFamily } from "@/lib/resume-template-overrides";
-import { shouldAppendEducationField } from "@/lib/educationDisplay";
+import { educationFieldJoiner, shouldAppendEducationField } from "@/lib/educationDisplay";
 import { useCanvasEdit } from "@/components/resume-canvas/CanvasEditContext";
 import { EdText, pathRevealed, richEditProps, stableHtml } from "@/components/resume-canvas/Editable";
 import {
@@ -1203,14 +1203,22 @@ export function ResumeRenderer({
     ) : null;
 
   /** GPA / percentage under an education entry, for designs whose entry line has no slot for them. */
-  const renderEducationScore = (edu: { gpa?: string; percentage?: string }, index: number) =>
-    edu.gpa?.trim() || edu.percentage?.trim() || pathRevealed(canvas, `education.${index}.gpa`) ? (
+  const renderEducationScore = (edu: { gpa?: string; percentage?: string }, index: number) => {
+    // Filled values always; while the entry is selected, an empty slot to type into (CGPA or
+    // percentage — once one is filled the other isn't offered, most resumes use one).
+    const gpa = edu.gpa?.trim();
+    const pct = edu.percentage?.trim();
+    const showGpa = !!gpa || (!pct && pathRevealed(canvas, `education.${index}.gpa`));
+    const showPct = !!pct || (!gpa && pathRevealed(canvas, `education.${index}.percentage`));
+    if (!showGpa && !showPct) return null;
+    return (
       <div className={`${template.id}-education-score`} style={{ fontSize: `${templateStyle.fontSize.small}px` }}>
-        {edu.gpa?.trim() || pathRevealed(canvas, `education.${index}.gpa`) ? <>CGPA: {ed(`education.${index}.gpa`, edu.gpa)}</> : null}
-        {edu.gpa?.trim() && edu.percentage?.trim() ? " · " : null}
-        {edu.percentage?.trim() ? <>Percentage: {ed(`education.${index}.percentage`, edu.percentage)}</> : null}
+        {showGpa ? <>CGPA: {ed(`education.${index}.gpa`, edu.gpa)}</> : null}
+        {showGpa && showPct ? " · " : null}
+        {showPct ? <>Percentage: {ed(`education.${index}.percentage`, edu.percentage)}</> : null}
       </div>
-    ) : null;
+    );
+  };
 
   const renderAdditionalPersonalInfo = (isInSidebar: boolean = false) => {
     const additionalFields: Array<{
@@ -3263,17 +3271,17 @@ export function ResumeRenderer({
                           {(shouldAppendEducationField(edu.degree, edu.field) ||
                             (!edu.field?.trim() && pathRevealed(canvas, `education.${index}.field`))) && (
                               <span style={{ fontWeight: "normal" }}>
-                                {" "}
-                                in {ed(`education.${index}.field`, edu.field)}
+                                {educationFieldJoiner(edu.degree) || " "}
+                                {ed(`education.${index}.field`, edu.field)}
                               </span>
                             )}
-                          {(edu.gpa || pathRevealed(canvas, `education.${index}.gpa`)) && (
+                          {(edu.gpa?.trim() || (!edu.percentage?.trim() && pathRevealed(canvas, `education.${index}.gpa`))) && (
                             <span style={{ fontWeight: "normal" }}>
                               {" "}
                               (CGPA: {ed(`education.${index}.gpa`, edu.gpa)})
                             </span>
                           )}
-                          {edu.percentage && (
+                          {(edu.percentage?.trim() || (!edu.gpa?.trim() && pathRevealed(canvas, `education.${index}.percentage`))) && (
                             <span style={{ fontWeight: "normal" }}>
                               {" "}
                               (Percentage: {ed(`education.${index}.percentage`, edu.percentage)})
@@ -3329,18 +3337,13 @@ export function ResumeRenderer({
                           ) : null}
                         </div>
                       )}
-                      {edu.field?.trim() && !String(edu.degree ?? "").toLowerCase().includes(edu.field.trim().toLowerCase()) ? (
+                      {shouldAppendEducationField(edu.degree, edu.field) ||
+                      (!edu.field?.trim() && pathRevealed(canvas, `education.${index}.field`)) ? (
                         <div className={`${template.id}-education-field`} style={{ fontSize: `${templateStyle.fontSize.small}px` }}>
                           {ed(`education.${index}.field`, edu.field)}
                         </div>
                       ) : null}
-                      {edu.gpa || edu.percentage || pathRevealed(canvas, `education.${index}.gpa`) ? (
-                        <div className={`${template.id}-education-score`} style={{ fontSize: `${templateStyle.fontSize.small}px` }}>
-                          {edu.gpa || pathRevealed(canvas, `education.${index}.gpa`) ? <>CGPA: {ed(`education.${index}.gpa`, edu.gpa)}</> : null}
-                          {edu.gpa && edu.percentage ? " · " : null}
-                          {edu.percentage ? <>Percentage: {ed(`education.${index}.percentage`, edu.percentage)}</> : null}
-                        </div>
-                      ) : null}
+                      {renderEducationScore(edu, index)}
                       {(hasText(edu.description) || revealEntry(section.id, index)) && (
                         <div
                           data-item-id={`${edu.id || `edu-${index}`}-body`}
@@ -3358,6 +3361,14 @@ export function ResumeRenderer({
                           {(edu.degree || pathRevealed(canvas, `education.${index}.degree`)) && (
                             <span className={`${template.id}-degree`}>
                               {ed(`education.${index}.degree`, edu.degree)}
+                              {/* Field of study was saved but never shown in this design. */}
+                              {(shouldAppendEducationField(edu.degree, edu.field) ||
+                                (!edu.field?.trim() && pathRevealed(canvas, `education.${index}.field`))) && (
+                                <span style={{ fontWeight: "normal" }}>
+                                  {educationFieldJoiner(edu.degree) || " "}
+                                  {ed(`education.${index}.field`, edu.field)}
+                                </span>
+                              )}
                             </span>
                           )}
                           {(edu.institution || pathRevealed(canvas, `education.${index}.institution`)) && (
@@ -3413,25 +3424,37 @@ export function ResumeRenderer({
                           </>
                         )}
                       </div>
-                      {(edu.startDate ||
-                        edu.endDate ||
-                        edu.location ||
-                        canvas ||
-                        shouldAppendEducationField(edu.degree, edu.field)) && (
-                        <div className={`${template.id}-education-meta-line`}>
-                          {edDate(`education.${index}`, [
-                            edu.startDate || edu.endDate
-                              ? `${formatResumeDateForDisplay(String(edu.startDate ?? ""))}${edu.startDate || edu.endDate ? " - " : ""}${formatResumeDateForDisplay(String(edu.endDate ?? ""))}`
-                              : "",
-                            edu.location,
-                            shouldAppendEducationField(edu.degree, edu.field)
-                              ? edu.field
-                              : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" | "))}
-                        </div>
-                      )}
+                      {(() => {
+                        // Dates | location | field of study: each its own field on the page (location
+                        // and field used to sit inside the date text, so clicking them opened the date picker).
+                        const dates =
+                          edu.startDate || edu.endDate
+                            ? `${formatResumeDateForDisplay(String(edu.startDate ?? ""))} - ${formatResumeDateForDisplay(String(edu.endDate ?? ""))}`
+                            : "";
+                        const parts = [
+                          dates || revealEntry(section.id, index) ? (
+                            <React.Fragment key="d">{edDate(`education.${index}`, dates)}</React.Fragment>
+                          ) : null,
+                          edu.location?.trim() || pathRevealed(canvas, `education.${index}.location`) ? (
+                            <React.Fragment key="l">{ed(`education.${index}.location`, edu.location)}</React.Fragment>
+                          ) : null,
+                          shouldAppendEducationField(edu.degree, edu.field) ||
+                          (!edu.field?.trim() && pathRevealed(canvas, `education.${index}.field`)) ? (
+                            <React.Fragment key="f">{ed(`education.${index}.field`, edu.field)}</React.Fragment>
+                          ) : null,
+                        ].filter(Boolean);
+                        if (!parts.length) return null;
+                        return (
+                          <div className={`${template.id}-education-meta-line`}>
+                            {parts.map((part, i) => (
+                              <React.Fragment key={i}>
+                                {i > 0 ? " | " : null}
+                                {part}
+                              </React.Fragment>
+                            ))}
+                          </div>
+                        );
+                      })()}
                       {/* GPA was saved but never shown in this design. */}
                       {renderEducationScore(edu, index)}
                     </>
@@ -3470,17 +3493,17 @@ export function ResumeRenderer({
                             {(shouldAppendEducationField(edu.degree, edu.field) ||
                               (!edu.field?.trim() && pathRevealed(canvas, `education.${index}.field`))) && (
                                 <span style={{ fontWeight: "normal" }}>
-                                  {" "}
-                                  in {ed(`education.${index}.field`, edu.field)}
+                                  {educationFieldJoiner(edu.degree) || " "}
+                                  {ed(`education.${index}.field`, edu.field)}
                                 </span>
                               )}
-                            {(edu.gpa || pathRevealed(canvas, `education.${index}.gpa`)) && (
+                            {(edu.gpa?.trim() || (!edu.percentage?.trim() && pathRevealed(canvas, `education.${index}.gpa`))) && (
                               <span style={{ fontWeight: "normal" }}>
                                 {" "}
                                 (CGPA: {ed(`education.${index}.gpa`, edu.gpa)})
                               </span>
                             )}
-                            {edu.percentage && (
+                            {(edu.percentage?.trim() || (!edu.gpa?.trim() && pathRevealed(canvas, `education.${index}.percentage`))) && (
                               <span style={{ fontWeight: "normal" }}>
                                 {" "}
                                 (Percentage: {ed(`education.${index}.percentage`, edu.percentage)})

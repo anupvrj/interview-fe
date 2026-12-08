@@ -147,11 +147,10 @@ describe("ATS panel (FixMistakesPanel)", () => {
     />
   );
 
-  it("with the AI writer: Rewrite with AI, Fix all and Job match are there (unchanged)", () => {
+  it("with the AI writer: Rewrite with AI and Fix all are there (unchanged)", () => {
     render(panel({ onTailor: vi.fn(), onFixAll: vi.fn() }));
     expect(button("Rewrite with AI")).toBeTruthy();
     expect(button("Fix all with AI")).toBeTruthy();
-    expect(button("Job match")).toBeTruthy();
   });
 
   it("aiOff (and the page leaving out onTailor/onFixAll): no AI actions", () => {
@@ -159,14 +158,14 @@ describe("ATS panel (FixMistakesPanel)", () => {
     expect(() => button("Rewrite with AI")).toThrow();
     expect(() => button("Fix all with AI")).toThrow();
     expect(() => button("Job match")).toThrow();
-    expect(button("Run the check again")).toBeTruthy();
+    expect(button("Re-check")).toBeTruthy();
   });
 
-  it("edited: keeps the last full-check score and asks to run the check again", () => {
+  it("edited: keeps the last check's score and asks to re-check", () => {
     render(panel({ edited: true, score: 72 }));
-    expect(text()).toMatch(/last full check/i);
-    expect(text()).toMatch(/run the check again/i);
-    expect(button("Run the check again")).toBeTruthy();
+    expect(text()).toMatch(/from your last check/i);
+    expect(text()).toMatch(/re-check to include your edits/i);
+    expect(button("Re-check")).toBeTruthy();
   });
 
   it("an AI refusal reads in plain words, not 'Couldn't reach AI'", async () => {

@@ -613,13 +613,14 @@ export function ResumesHome() {
       <ConfirmationDialog
         open={resumeToDelete !== null}
         onOpenChange={(open) => { if (!open) setResumeToDelete(null); }}
-        title="Delete Resume"
-        description="Are you sure you want to delete this resume? This action cannot be undone and all data will be permanently lost."
+        title="Delete this resume?"
+        description="It will be removed for good, with its versions and ATS reports. This can't be undone."
         confirmText="Delete"
         cancelText="Cancel"
         onConfirm={handleDelete}
         variant="destructive"
         isLoading={deletingId !== null}
+        className={dash2026Scope}
       />
 
       <Dialog open={showLimitModal && !resumePolicy.institute} onOpenChange={setShowLimitModal}>
@@ -692,10 +693,30 @@ function ResumeCard({
         {/* The resume's own page 1 (rendered on the server after saves); the template's sample
             only until the first render exists. */}
         <Paper src={r.thumbnailUrl || t?.thumbnail} alt={r.thumbnailUrl ? `${r.title} — page 1` : `${r.title} — ${t?.name ?? "resume"} template`} score={hasAts(r) ? r.atsScore : undefined} className="transition-all duration-300 group-hover:-translate-y-1 group-hover:border-primary/40 group-hover:shadow-[0_28px_50px_-30px_rgba(115,103,240,.65)]" />
-        <span className="pointer-events-none absolute inset-x-0 top-0 flex aspect-[1/1.3] items-end justify-center rounded-xl bg-gradient-to-t from-black/45 via-black/0 to-transparent pb-4 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
-          <span className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12.5px] font-semibold text-slate-900 shadow-lg"><PenLine className="h-3.5 w-3.5" />Open editor</span>
-        </span>
+        <span className="pointer-events-none absolute inset-x-0 top-0 aspect-[1/1.3] rounded-xl bg-gradient-to-t from-black/50 via-black/5 to-transparent opacity-0 transition-all duration-300 group-focus-within:opacity-100 group-hover:-translate-y-1 group-hover:opacity-100" />
       </Link>
+      {/* Hover (or keyboard focus): Edit and Delete as round icon buttons, centred at the foot of
+          the page. Outside the card link, so Delete never opens the editor. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex aspect-[1/1.3] items-end justify-center gap-2.5 pb-4 opacity-0 transition-all duration-300 group-focus-within:opacity-100 group-hover:-translate-y-1 group-hover:opacity-100">
+        <Link
+          href={href}
+          title="Edit"
+          aria-label={`Edit ${r.title}`}
+          className="pointer-events-auto grid size-10 translate-y-1 place-items-center rounded-full bg-white/95 text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,.45)] ring-1 ring-black/5 backdrop-blur transition-all duration-200 hover:scale-105 hover:bg-primary hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary group-hover:translate-y-0"
+        >
+          <PenLine className="h-[17px] w-[17px]" />
+        </Link>
+        <button
+          type="button"
+          onClick={onDelete}
+          disabled={busy}
+          title="Delete"
+          aria-label={`Delete ${r.title}`}
+          className="pointer-events-auto grid size-10 translate-y-1 place-items-center rounded-full bg-white/95 text-rose-600 shadow-[0_8px_20px_-6px_rgba(15,23,42,.45)] ring-1 ring-black/5 backdrop-blur transition-all delay-[40ms] duration-200 hover:scale-105 hover:bg-rose-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-60 group-hover:translate-y-0"
+        >
+          {busy ? <Loader2 className="h-[17px] w-[17px] animate-spin" /> : <Trash2 className="h-[17px] w-[17px]" />}
+        </button>
+      </div>
       {(r.isDefault || r.pdfS3Key) && (
         <div className="pointer-events-none absolute left-2.5 top-2.5 flex gap-1.5">
           {r.isDefault && <span className="inline-flex items-center gap-1 rounded-lg bg-white/95 px-2 py-1 text-[10.5px] font-semibold text-amber-600 shadow-sm"><Star className="h-3 w-3 fill-current" />Default</span>}

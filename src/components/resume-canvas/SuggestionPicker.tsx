@@ -129,6 +129,7 @@ export function SuggestionPicker({
     return (
       <DoneRow
         testId="suggestion-done"
+        label="Done"
         className="mt-2"
         onUndo={onUndo ? undo : undefined}
         extra={
@@ -148,13 +149,8 @@ export function SuggestionPicker({
           <label htmlFor={boxId} className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
             {needsDetails ? "Add your real details" : "Edit before it goes in"}
           </label>
-          {unique.length > 1 && n >= 0 ? <span className="text-[11px] tabular-nums text-muted-foreground">Option {n + 1} of {unique.length}</span> : null}
+          {unique.length > 1 && n >= 0 ? <span className="text-[11px] tabular-nums text-muted-foreground">{n + 1}/{unique.length}</span> : null}
         </div>
-        {needsDetails ? (
-          <p className="mt-1 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
-            This line is too vague as written. Name what you did, tools or scope, and a result — don&apos;t paste a generic rewrite unchanged.
-          </p>
-        ) : null}
         <textarea
           id={boxId}
           ref={boxRef}
@@ -174,22 +170,28 @@ export function SuggestionPicker({
         />
         {hasBlank ? (
           <p className="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-            Replace {draft.match(BLANK_RE)?.[0]} with your real number first — it would print as written.
+            Replace {draft.match(BLANK_RE)?.[0]} with your real number first.
           </p>
         ) : null}
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <button type="button" onClick={() => setView("choose")} className={cn(smallBtn, "text-muted-foreground hover:bg-muted hover:text-foreground")}>
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Back to options
+        <div className="mt-2.5 flex items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => setView("choose")}
+            aria-label="Back to options"
+            className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Back
           </button>
           <button
             type="button"
             onClick={apply}
             disabled={!draft.trim() || hasBlank}
-            title="⌘/Ctrl + Enter"
-            className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-[12px] font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            aria-label={applied ? "Replace" : putInLabel}
+            title={`${applied ? "Replace" : putInLabel} · ⌘/Ctrl + Enter`}
+            className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-50"
           >
             <Check className="h-3.5 w-3.5" aria-hidden />
-            {applied ? "Replace" : putInLabel}
+            {applied ? "Replace" : "Use this"}
           </button>
         </div>
       </div>
@@ -199,11 +201,8 @@ export function SuggestionPicker({
   return (
     <div className="mt-2" onClick={(e) => e.stopPropagation()}>
       {needsDetails ? (
-        <p className="mb-2 rounded-md border border-amber-300/70 bg-amber-50 px-2.5 py-2 text-[11.5px] leading-relaxed text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-          <span className="font-semibold">Vague as written.</span> Suggestions below are starters only — edit them with concrete details (what you owned, tools, scale, outcome) before putting one in.
-        </p>
+        <p className="mb-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">Needs more detail — use these as a start and add your real details.</p>
       ) : null}
-      {applied ? <p className="mb-1.5 text-[11px] text-muted-foreground">Picking one replaces the line you put in.</p> : null}
       {rewriting ? (
         <ul className="space-y-1.5" aria-busy="true" aria-label="Writing new options">
           {[0, 1, 2].map((i) => (
@@ -215,7 +214,7 @@ export function SuggestionPicker({
         </ul>
       ) : (
         <ul className="space-y-1.5" aria-label="Suggested wordings">
-          {unique.map((option, i) => (
+          {unique.map((option) => (
             <li key={option}>
               <button
                 type="button"
@@ -223,9 +222,8 @@ export function SuggestionPicker({
                 className="group w-full rounded-lg border border-border px-2.5 py-2 text-left text-[12.5px] leading-relaxed text-foreground transition-colors hover:border-primary/60 hover:bg-primary/[0.04] focus-visible:border-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30"
               >
                 {drafts[option] ?? option}
-                <span className="mt-1 flex items-center justify-between text-[11px]">
-                  <span className="tabular-nums text-muted-foreground">{unique.length > 1 ? `${i + 1} of ${unique.length}` : ""}</span>
-                  <span className="inline-flex items-center gap-1 font-semibold text-primary opacity-80 group-hover:opacity-100">
+                <span className="mt-1 flex justify-end text-[11px]">
+                  <span className="inline-flex items-center gap-1 font-semibold text-primary opacity-70 group-hover:opacity-100">
                     <Pencil className="h-3 w-3" aria-hidden /> {needsDetails ? "Edit with your details" : "Use & edit"}
                   </span>
                 </span>

@@ -158,6 +158,7 @@ import {
   type CanvasSectionRef,
 } from "@/components/resume-canvas/CanvasInteractionLayer";
 import { StudioSidebar, StudioTabBar, type CanvasPanel, type StudioProps } from "@/components/resume-canvas/CanvasChrome";
+import { fieldUnchangedSinceFocus } from "@/components/resume-canvas/Editable";
 import { AddSectionDialog, ADDABLE_SECTIONS } from "@/components/resume-canvas/AddSectionDialog";
 import { TemplatesPanel } from "@/components/resume-canvas/TemplatesPanel";
 import { ShareLinkDialog } from "@/components/resume-canvas/ShareLinkDialog";
@@ -735,6 +736,22 @@ export default function EditResumePage() {
     }, 800);
   }, [recordImmediateHistory, shouldRecordHistory]);
 
+  /**
+   * Add / move / duplicate / delete is one undo step of its own: never folded into the typing
+   * just before it (the field commits on blur first), and the update right after it doesn't
+   * record a second step.
+   */
+  const recordStepHistory = useCallback(() => {
+    if (contentEditHistoryTimerRef.current) clearTimeout(contentEditHistoryTimerRef.current);
+    contentEditHistoryPendingRef.current = false;
+    recordImmediateHistory();
+    contentEditHistoryPendingRef.current = true;
+    contentEditHistoryTimerRef.current = setTimeout(() => {
+      contentEditHistoryPendingRef.current = false;
+      contentEditHistoryTimerRef.current = null;
+    }, 0);
+  }, [recordImmediateHistory]);
+
   const beginHistoryTransaction = useCallback(() => {
     if (historyTransactionDepthRef.current === 0) {
       recordImmediateHistory();
@@ -871,7 +888,17 @@ export default function EditResumePage() {
       const mod = event.metaKey || event.ctrlKey;
       if (!mod) return;
       const target = event.target as HTMLElement | null;
-      if (
+      const key = event.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      // In a page field with nothing typed yet (like the one "Add item below" just focused),
+      // undo/redo is the editor's. Once something is typed, the browser undoes the typing.
+      const pageField =
+        target?.isContentEditable && target.closest(".resume-page")
+          ? (target.closest("[data-rx-path]") as HTMLElement | null)
+          : null;
+      if (pageField && fieldUnchangedSinceFocus(pageField)) {
+        pageField.blur();
+      } else if (
         target &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
@@ -880,13 +907,10 @@ export default function EditResumePage() {
         return;
       }
 
-      if (event.key.toLowerCase() === "z" && !event.shiftKey) {
+      if (key === "z" && !event.shiftKey) {
         event.preventDefault();
         handleUndo();
-      } else if (
-        (event.key.toLowerCase() === "z" && event.shiftKey) ||
-        event.key.toLowerCase() === "y"
-      ) {
+      } else if ((key === "z" && event.shiftKey) || key === "y") {
         event.preventDefault();
         handleRedo();
       }
@@ -2558,7 +2582,7 @@ export default function EditResumePage() {
       return now !== base.fields[r.index] && now !== base.applied?.[r.index];
     });
     if (changed) {
-      showCanvasNotice("This part changed since AI read it. Press Reword again to work on the new text.");
+      showCanvasNotice("This part changed since AI read it. Press Refine again to work on the new text.");
       return false;
     }
     const c = current.content as unknown as Record<string, unknown>;
@@ -2753,7 +2777,12 @@ export default function EditResumePage() {
       const current = resumeRef.current;
       if (!current) return false;
       const next = applyAtsIssueFixToResume(current, original, improved);
-      if (!next) return applyFixToSectionTitleRef.current?.(original, improved) ?? false;
+      if (!next) {
+        // Not word for word on one line (quoted loosely, or across two lines the AI read as
+        // one): the suggestion matcher finds the line(s) and replaces them as one undo step.
+        if (original.trim() && applySuggestionInEditorRef.current?.({ original, improved })) return true;
+        return applyFixToSectionTitleRef.current?.(original, improved) ?? false;
+      }
       // Record the undo step BEFORE moving the ref: the history snapshot reads resumeRef.
       setResume(next);
       resumeRef.current = next;
@@ -2803,6 +2832,8 @@ export default function EditResumePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+  const applySuggestionInEditorRef = useRef(applySuggestionInEditor);
+  applySuggestionInEditorRef.current = applySuggestionInEditor;
 
   /** Drop one skill name from the Skills section (array, CSV string, or HTML list). */
   const removeSkillFromContent = useCallback((skill: string) => {
@@ -2951,7 +2982,7 @@ export default function EditResumePage() {
   );
 
   // After each save, refresh ATS *findings* without the AI (fixed cards drop). The
-  // headline score stays on the last full check until "Run the check again" — never
+  // headline score stays on the last full check until "Re-check" — never
   // treat this patched pass as a new verified score.
   // (Never in an institute workspace without the ATS check: the server would refuse it.)
   const hasAtsReport = !atsOff && !!resume?.atsFeedback && isATSReportV3(resume.atsFeedback);
@@ -4303,17 +4334,30 @@ export default function EditResumePage() {
       flushCanvasEdit();
       const current = latestContent();
       if (!current || !isEntrySection(type)) return;
+      recordStepHistory();
       const { content, index } = addEntry(current, type, afterIndex ?? undefined);
       updateContent({ [type]: content[type] } as Partial<Resume["content"]>);
       setCanvasFocus({ sectionId, index });
-      // Type straight into the new entry (its sample text gets selected on focus).
+      // Type straight into the new entry (its sample text gets selected on focus). Wait until
+      // the page shows one more entry: before that, "${type}.${index}" is still the item that
+      // used to sit there, and the caret landed in it instead of the new one.
+      const shownEntries = () =>
+        new Set(
+          Array.from(document.querySelectorAll<HTMLElement>(`.resume-page [data-rx-path^="${type}."][contenteditable]`))
+            .filter((el) => el.getClientRects().length > 0)
+            .map((el) => el.dataset.rxPath?.split(".")[1]),
+        ).size;
+      const entriesBefore = shownEntries();
       let tries = 0;
       const focusNew = () => {
-        const field = Array.from(
-          document.querySelectorAll<HTMLElement>(`.resume-page [data-rx-path^="${type}.${index}."][contenteditable]`),
-        ).find((el) => el.getClientRects().length > 0);
+        const field =
+          shownEntries() > entriesBefore
+            ? Array.from(
+                document.querySelectorAll<HTMLElement>(`.resume-page [data-rx-path^="${type}.${index}."][contenteditable]`),
+              ).find((el) => el.getClientRects().length > 0)
+            : undefined;
         if (field) field.focus();
-        else if (tries++ < 20) requestAnimationFrame(focusNew);
+        else if (tries++ < 60) requestAnimationFrame(focusNew);
       };
       requestAnimationFrame(focusNew);
     },
@@ -4322,6 +4366,7 @@ export default function EditResumePage() {
       flushCanvasEdit();
       const current = latestContent();
       if (!current || !isEntrySection(type)) return;
+      recordStepHistory();
       const next = moveEntry(current, type, index, delta);
       updateContent({ [type]: next[type] } as Partial<Resume["content"]>);
       setCanvasFocus({ sectionId, index: index + delta });
@@ -4331,6 +4376,7 @@ export default function EditResumePage() {
       flushCanvasEdit();
       const current = latestContent();
       if (!current || !isEntrySection(type)) return;
+      recordStepHistory();
       const next = duplicateEntry(current, type, index);
       updateContent({ [type]: next[type] } as Partial<Resume["content"]>);
       setCanvasFocus({ sectionId, index: index + 1 });
@@ -4340,6 +4386,7 @@ export default function EditResumePage() {
       flushCanvasEdit();
       const current = latestContent();
       if (!current || !isEntrySection(type)) return;
+      recordStepHistory();
       const next = deleteEntry(current, type, index);
       updateContent({ [type]: next[type] } as Partial<Resume["content"]>);
       setCanvasFocus(null);
@@ -4558,9 +4605,9 @@ export default function EditResumePage() {
         : canvasPanel === "tailor"
           ? "Job match"
           : canvasPanel === "templates"
-            ? "Designs"
+            ? "Templates"
             : canvasPanel === "design"
-              ? "Style"
+              ? "Designs"
               : canvasPanel === "details"
                 ? sections.find((s) => s.id === editingSectionId)?.title ?? "Details"
                 : "";
@@ -9636,14 +9683,14 @@ export default function EditResumePage() {
               { id: "tailor", label: "Tailor to a job post", hint: "Job match", group: "Improve", keywords: "job match keywords", run: () => openCanvasPanel("tailor") },
               {
                 id: "coach",
-                label: "Reword a line",
+                label: "Refine a line",
                 hint: "AI",
                 group: "Improve",
                 keywords: "ai coach rewrite bullet reword",
                 run: () => {
                   const last = lastRichFieldRef.current;
                   if (!last || !last.element.isConnected) {
-                    showCanvasNotice("Click into a bullet point or your summary first, then run Reword a line.");
+                    showCanvasNotice("Click into a bullet point or your summary first, then run Refine a line.");
                     return;
                   }
                   canvasHandlers.onAskAi?.();
@@ -9651,8 +9698,8 @@ export default function EditResumePage() {
               },
               { id: "tell-us", label: "Tell us about your work", hint: "Questions or voice", group: "Write", keywords: "voice talk chat paste build questions", run: () => setTellUsOpen(true) },
               { id: "cover", label: "Write a cover letter", hint: "Opens a dialog", group: "Write", keywords: "cover letter application", run: () => setCoverLetterOpen(true) },
-              { id: "design", label: "Change design", hint: "Designs", group: "Look", keywords: "template layout", run: () => openCanvasPanel("templates") },
-              { id: "style", label: "Fonts, sizes, margins", hint: "Style", group: "Look", keywords: "style font spacing", run: () => openCanvasPanel("design") },
+              { id: "design", label: "Change template", hint: "Templates", group: "Look", keywords: "template layout", run: () => openCanvasPanel("templates") },
+              { id: "style", label: "Fonts, sizes, margins", hint: "Designs", group: "Look", keywords: "style font spacing", run: () => openCanvasPanel("design") },
               { id: "download", label: "Download", hint: "PDF, Word, TXT", group: "Export", keywords: "export pdf docx word txt", run: () => setDownloadDialogOpen(true) },
             ];
             for (const [type, label] of [["profileSummary", "summary"], ["experience", "experience"], ["projects", "projects"], ["skills", "skills"], ["education", "education"]] as const) {

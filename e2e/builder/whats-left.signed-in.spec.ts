@@ -97,7 +97,7 @@ test.describe("what's left for you", () => {
     test.setTimeout(120_000);
     const bullet = page.locator(".resume-page [data-rx-rich] li", { hasText: "annual budget" }).filter({ visible: true }).first();
     await bullet.click();
-    await page.getByRole("toolbar", { name: "Text style" }).getByRole("button", { name: "Reword with AI" }).click();
+    await page.getByRole("toolbar", { name: "Text style" }).getByRole("button", { name: "Refine with AI" }).click();
     const basedOn = page.getByTestId("ai-coach-based-on");
     await expect(basedOn).toBeVisible({ timeout: 20_000 });
     await basedOn.locator("summary").click();

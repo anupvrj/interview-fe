@@ -118,10 +118,38 @@ function replaceTextRange(el: Element, start: number, end: number, improved: str
 
 type Blocks = { doc: Document | null; els: Element[]; plain: string[] | null };
 
+const BLOCK_TAGS = new Set(["P", "DIV", "UL", "OL", "LI", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE"]);
+
+/**
+ * A line typed outside any paragraph next to ones that are in paragraphs
+ * ("<span>line 1</span><p>line 2</p>", as the editor sometimes saves it) becomes a paragraph
+ * of its own, so it counts as a line: otherwise it was invisible to suggestions.
+ */
+function wrapLooseLines(doc: Document): void {
+  const body = doc.body;
+  const children = Array.from(body.childNodes);
+  if (!children.some((n) => n.nodeType === 1 && BLOCK_TAGS.has((n as Element).tagName))) return;
+  let run: ChildNode[] = [];
+  const flush = (before: ChildNode | null) => {
+    if (run.some((n) => (n.textContent ?? "").trim())) {
+      const p = doc.createElement("p");
+      body.insertBefore(p, before);
+      run.forEach((n) => p.appendChild(n));
+    }
+    run = [];
+  };
+  for (const node of children) {
+    if (node.nodeType === 1 && BLOCK_TAGS.has((node as Element).tagName)) flush(node);
+    else run.push(node);
+  }
+  flush(null);
+}
+
 /** The bullets / lines of an HTML (or plain) field. */
 function blocksOf(value: string): Blocks {
   if (value.includes("<") && typeof DOMParser !== "undefined") {
     const doc = new DOMParser().parseFromString(`<body>${value}</body>`, "text/html");
+    wrapLooseLines(doc);
     const lis = Array.from(doc.body.querySelectorAll("li"));
     const els = lis.length ? lis : Array.from(doc.body.querySelectorAll("p"));
     return { doc, els: els.length ? els : [doc.body], plain: null };
@@ -296,6 +324,12 @@ export function applySuggestion(
   const replacement = improved.trim();
   if (!replacement) return null;
   const wholeBlock = isSentence(replacement) && (!original || isSentence(original) || words(original).length >= 4);
+  // The quote is longer than any one line holds (it runs across lines): replace the run, not
+  // just the first line it starts with.
+  if (wholeBlock && original.trim() && !inOneLine(resume, original)) {
+    const across = replaceAcrossLines(resume, original, replacement);
+    if (across) return across;
+  }
 
   if (at) {
     const value = readField(resume, at.path);
@@ -326,6 +360,46 @@ export function applySuggestion(
     const next = replaceInBlock(m.value, m.index, original, replacement, wholeBlock);
     if (next === null) continue;
     return { resume: writeField(resume, m.path, next), at: { path: m.path, index: m.many ? m.index : null } };
+  }
+  return null;
+}
+
+/** Some single line holds the whole quote (loosely, ignoring a trailing "…"). */
+function inOneLine(resume: Resume, quote: string): boolean {
+  const q = looseText(quote.replace(/(…|\.\.\.)\s*$/, ""));
+  if (!q) return true;
+  return textFields(resume).some(([, value]) => {
+    const { els, plain } = blocksOf(value);
+    const texts = els.length ? els.map((el) => el.textContent ?? "") : plain ?? [];
+    return texts.some((t) => looseText(t).includes(q));
+  });
+}
+
+/**
+ * A quote that runs across 2–3 lines in a row of one field (the AI read two bullets as one
+ * sentence, e.g. two lines that say the same thing): the rewrite takes the first line's place
+ * and the other lines go — it is one sentence meant to replace them all.
+ */
+function replaceAcrossLines(resume: Resume, quote: string, improved: string): SuggestionResult | null {
+  for (const [path, value] of textFields(resume)) {
+    const { doc, els, plain } = blocksOf(value);
+    const texts = doc ? els.map((el) => el.textContent ?? "") : plain ?? [];
+    if (texts.length < 2 || (doc && els[0] === doc.body)) continue;
+    for (let size = 2; size <= Math.min(3, texts.length); size++) {
+      for (let i = 0; i + size <= texts.length; i++) {
+        const run = texts.slice(i, i + size);
+        // Every line in the run is part of the quote, not just one long one.
+        if (!quoteMatches(run.join(" "), quote) || !run.every((t) => looseText(quote).includes(looseText(t).split(" ").slice(0, 4).join(" ")))) continue;
+        if (doc) {
+          els[i].innerHTML = withMarks(improved, marksOf(els[i]));
+          for (let j = i + 1; j < i + size; j++) els[j].remove();
+          return { resume: writeField(resume, path, doc.body.innerHTML), at: { path, index: i } };
+        }
+        const lines = [...texts];
+        lines.splice(i, size, improved);
+        return { resume: writeField(resume, path, lines.join("\n")), at: { path, index: i } };
+      }
+    }
   }
   return null;
 }

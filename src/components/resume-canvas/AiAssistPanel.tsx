@@ -387,7 +387,7 @@ export function AiAssistPanel({
         >
           {!target && !block ? (
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Click into any part of your resume and press Reword — AI rewrites that line (or the words you selected).
+              Click into any part of your resume and press Refine — AI rewrites that line (or the words you selected).
             </p>
           ) : null}
 
