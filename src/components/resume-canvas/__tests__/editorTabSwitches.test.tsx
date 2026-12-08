@@ -25,13 +25,17 @@ const labels = (root: HTMLElement) => Array.from(root.querySelectorAll("button")
 
 describe("resume editor tab switches", () => {
   it("leaves switched-off tabs out of the rail and the phone tab bar, keeps the basics", () => {
-    const { container } = render(<StudioSidebar {...props(["fix", "ai"])} />);
+    const { container } = render(<StudioSidebar {...props(["fix"])} />);
     const rail = labels(container).join("|");
     expect(rail).not.toMatch(/ATS score|AI Coach/);
     for (const keep of ["Outline", "Job match", "Designs", "Style", "Reorder"]) expect(rail).toContain(keep);
     cleanup();
+    // AI Coach is on-page only — never a studio rail tab.
+    expect(labels(render(<StudioSidebar {...props([])} />).container).join("|")).not.toContain("AI Coach");
+    cleanup();
     const bar = labels(render(<StudioTabBar {...props(["tailor"])} />).container).join("|");
     expect(bar).not.toContain("Job match");
+    expect(bar).not.toContain("AI Coach");
     expect(bar).toContain("Section");
   });
 

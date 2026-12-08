@@ -162,6 +162,13 @@ describe("ATS panel (FixMistakesPanel)", () => {
     expect(button("Run the check again")).toBeTruthy();
   });
 
+  it("edited: keeps the last full-check score and asks to run the check again", () => {
+    render(panel({ edited: true, score: 72 }));
+    expect(text()).toMatch(/last full check/i);
+    expect(text()).toMatch(/run the check again/i);
+    expect(button("Run the check again")).toBeTruthy();
+  });
+
   it("an AI refusal reads in plain words, not 'Couldn't reach AI'", async () => {
     aiRewrite.mockRejectedValue({ isAxiosError: true, response: { status: 403, data: { code: "RESUME_FEATURE_OFF", details: { feature: "aiWriter" } } } });
     render(panel({}));

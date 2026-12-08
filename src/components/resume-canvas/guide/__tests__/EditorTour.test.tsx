@@ -42,11 +42,12 @@ describe("EditorTour", () => {
     click(button("Start the tour"));
     await flush();
     expect(text()).toContain("This is your resume");
-    expect(text()).toContain("Next · 1/6");
+    // Fixture has no Reword button, so the AI Coach step is skipped (5 steps).
+    expect(text()).toContain("Next · 1/5");
     key("ArrowRight");
     await flush();
     expect(text()).toContain("Add sections");
-    click(button("Next · 2/6"));
+    click(button("Next · 2/5"));
     await flush();
     expect(text()).toContain("Check your ATS score");
     click(button("Back"));
@@ -55,10 +56,11 @@ describe("EditorTour", () => {
     expect(onStep).toHaveBeenCalledWith(0, expect.objectContaining({ id: "page" }));
   });
 
-  it("skips steps whose button isn't on the page", async () => {
-    mountEditorFixture({ withoutCoach: true });
+  it("skips the Reword step when that button isn't on the page", async () => {
+    mountEditorFixture();
     tour({ welcome: false });
     await flush();
+    // Fixture has no [data-rx-ai-button], so the AI Coach tour step is skipped (5 steps left).
     expect(text()).toContain("Next · 1/5");
     expect(text()).not.toContain("Stuck on a line?");
   });

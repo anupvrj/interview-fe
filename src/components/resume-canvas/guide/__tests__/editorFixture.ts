@@ -1,5 +1,5 @@
 /** A stand-in for the editor's DOM: the buttons the guide looks for, with fake layout. */
-export function mountEditorFixture({ hackathon = false, withoutCoach = false } = {}): void {
+export function mountEditorFixture({ hackathon = false } = {}): void {
   document.body.insertAdjacentHTML(
     "beforeend",
     `<div id="editor-fixture">
@@ -8,7 +8,7 @@ export function mountEditorFixture({ hackathon = false, withoutCoach = false } =
       <div class="resume-page"></div>
       <nav aria-label="Resume studio">
         <button>Outline</button><button>ATS score</button><button>Job match</button>
-        ${withoutCoach ? "" : "<button>AI Coach</button>"}<button>Designs</button>
+        <button>Designs</button>
         <button aria-label="Insert section"></button>
       </nav>
       ${hackathon ? "<button>Submit to Hackathon</button>" : ""}

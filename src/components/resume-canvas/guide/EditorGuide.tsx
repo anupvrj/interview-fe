@@ -25,7 +25,6 @@ export type EditorGuideHandle = {
 const BEACONS: Array<{ panel: CanvasPanel; label: string }> = [
   { panel: "fix", label: "ATS score" },
   { panel: "tailor", label: "Job match" },
-  { panel: "ai", label: "AI Coach" },
 ];
 
 /** After this many "Later"s the welcome stops asking (Replay is still there). */

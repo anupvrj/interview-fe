@@ -176,7 +176,8 @@ import { TemplateTryOn } from "@/components/resume-canvas/TemplateTryOn";
 import { atsPlainText } from "@/components/resume-canvas/atsPlainText";
 import { summaryVisible, visibleResumeContent } from "@/lib/resume-visible-content";
 import type { CanvasMark } from "@/components/resume-canvas/CanvasInteractionLayer";
-import { AiAssistPanel, type AiBlock, type AiScope, type AiTarget } from "@/components/resume-canvas/AiAssistPanel";
+import { type AiBlock, type AiScope, type AiTarget } from "@/components/resume-canvas/AiAssistPanel";
+import { AiAssistPopover, type AiAssistAnchor } from "@/components/resume-canvas/AiAssistPopover";
 import { rebuildLike } from "@/lib/aiFormat";
 import { WhatsLeftCard } from "@/components/resume-canvas/WhatsLeftCard";
 import { TellUsAboutYouDialog } from "@/components/resume-canvas/TellUsAboutYouDialog";
@@ -575,6 +576,11 @@ export default function EditResumePage() {
   /** Job match: keywords the user marked as not relevant for this job. */
   const [excludedKeywords, setExcludedKeywords] = useState<Set<string>>(() => new Set());
   const [aiTarget, setAiTarget] = useState<AiTarget | null>(null);
+  /** On-page AI Coach chat (replaces the left-rail AI panel). */
+  const [aiAssistOpen, setAiAssistOpen] = useState(false);
+  const [aiAssistAnchor, setAiAssistAnchor] = useState<AiAssistAnchor | null>(null);
+  /** Live DOM node to float under (tracks scroll). */
+  const [aiAssistAnchorEl, setAiAssistAnchorEl] = useState<HTMLElement | null>(null);
   const [canvasNotice, setCanvasNotice] = useState<string | null>(null);
   const canvasNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const canvasRootRef = useRef<HTMLDivElement>(null);
@@ -2519,7 +2525,11 @@ export default function EditResumePage() {
       requestId: Date.now(),
     };
   };
-  /** Item menu / command palette "Write or rewrite with AI": the whole section or entry, in the AI panel. */
+  /** Opens the on-page AI Coach chat. Set via ref after lastRichFieldRef exists (see below). */
+  const openAiAssistRef = useRef<() => void>(() => undefined);
+  const openAiAssist = useCallback(() => openAiAssistRef.current(), []);
+
+  /** Item menu / command palette "Write or rewrite with AI": whole section/entry in the on-page chat. */
   const openSectionAi = (sectionId: string, entryIndex: number | null) => {
     if (aiOff) {
       showCanvasNotice(featureOffMessage("aiWriter"));
@@ -2530,7 +2540,7 @@ export default function EditResumePage() {
     flushCanvasEdit();
     setAiBlock(block);
     setAiScope("block");
-    if (canvasPanel !== "ai") openCanvasPanel("ai");
+    openAiAssist();
   };
   /**
    * Put a chosen version in, shaped like what was there: a numbered list stays numbered, bullets
@@ -2940,8 +2950,9 @@ export default function EditResumePage() {
     [resumeId],
   );
 
-  // After each save, bring the ATS report up to date without the AI: fixed findings drop
-  // off and the score moves by the formula, so "Run check again" is only for a fresh AI read.
+  // After each save, refresh ATS *findings* without the AI (fixed cards drop). The
+  // headline score stays on the last full check until "Run the check again" — never
+  // treat this patched pass as a new verified score.
   // (Never in an institute workspace without the ATS check: the server would refuse it.)
   const hasAtsReport = !atsOff && !!resume?.atsFeedback && isATSReportV3(resume.atsFeedback);
   useEffect(() => {
@@ -2956,11 +2967,10 @@ export default function EditResumePage() {
           if (!cancelled) rescored = await resumeApi.rescoreATS(resumeId);
         }
         if (cancelled || !rescored) return;
+        // Findings only — keep atsScore / displayAtsScore frozen (stale until full check).
         setResumeState((prev) =>
-          prev ? { ...prev, atsScore: rescored.atsScore, atsFeedback: rescored.atsFeedback } : prev,
+          prev ? { ...prev, atsFeedback: rescored.atsFeedback } : prev,
         );
-        // Still typing: the score is for the last save, so keep showing it as out of date.
-        if (!hasChangesRef.current) setDisplayAtsScore(rescored.atsScore);
       } catch {
         // Not critical: the panel keeps the last report and "Run check again" still works.
       }
@@ -2972,7 +2982,7 @@ export default function EditResumePage() {
   }, [lastSaved, resumeId, hasAtsReport, refreshingATS, editorTabs.ats]);
 
   // A report from before the sample-text check doesn't know about sample text the live
-  // check finds: re-score once (no AI) so the score and the list reflect it.
+  // check finds: refresh findings once (no AI). Score stays stale until a full check.
   const staleSampleRescored = useRef(false);
   const savedReport = resume?.atsFeedback && isATSReportV3(resume.atsFeedback) ? resume.atsFeedback : null;
   const reportPlaceholderCount =
@@ -2987,8 +2997,7 @@ export default function EditResumePage() {
       .rescoreATS(resumeId)
       .then((rescored) => {
         if (!rescored) return;
-        setResumeState((prev) => (prev ? { ...prev, atsScore: rescored.atsScore, atsFeedback: rescored.atsFeedback } : prev));
-        if (!hasChangesRef.current) setDisplayAtsScore(rescored.atsScore);
+        setResumeState((prev) => (prev ? { ...prev, atsFeedback: rescored.atsFeedback } : prev));
       })
       .catch(() => undefined);
   }, [resumeId, hasAtsReport, refreshingATS, livePlaceholders.length, reportPlaceholderCount, editorTabs.ats]);
@@ -3577,6 +3586,12 @@ export default function EditResumePage() {
   }, [sections, resume?.content]);
 
   const atsReportV3 = resume?.atsFeedback && isATSReportV3(resume.atsFeedback) ? resume.atsFeedback : null;
+  // Authoritative score = last full check only. Edits clear displayAtsScore; fast rescore
+  // must not restore it, so the ring stays frozen and the panel stays "needs recheck".
+  const lastFullAtsScore =
+    typeof resume?.atsScore === "number" && Number.isFinite(resume.atsScore) ? resume.atsScore : null;
+  const atsScoreStale = displayAtsScore === null && lastFullAtsScore !== null;
+  const shownAtsScore = displayAtsScore ?? lastFullAtsScore;
   // A fresh AI read replaces the session's fixed/done list. Not the re-score after every save
   // (it keeps analyzedText): that brought cards marked done back a few seconds later.
   const atsReadText = atsReportV3?.analyzedText;
@@ -4009,6 +4024,11 @@ export default function EditResumePage() {
   const openCanvasPanel = useCallback(
     (panel: CanvasPanel, sectionId?: string) => {
       if (!editorTabs.isPanelOn(panel)) return; // switched off for this account
+      // AI Coach is on-page only (no left-rail tab).
+      if (panel === "ai") {
+        openAiAssist();
+        return;
+      }
       if (panel === canvasPanel && panel !== "details") {
         closeCanvasPanel();
         return;
@@ -4031,7 +4051,7 @@ export default function EditResumePage() {
     },
     // handleCheckATS is re-created each render; the latest one is what we want.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [canvasPanel, closeCanvasPanel, finishMobileEdit, startLayoutEdit, startSectionEdit, resume?.atsFeedback, refreshingATS, atsOff, editorTabs],
+    [canvasPanel, closeCanvasPanel, finishMobileEdit, startLayoutEdit, startSectionEdit, resume?.atsFeedback, refreshingATS, atsOff, editorTabs, openAiAssist],
   );
 
   // A tab switched off while open, or opened from a link / the last visit: close it.
@@ -4130,6 +4150,41 @@ export default function EditResumePage() {
 
   /** The rich field last focused on the page (the phone "AI" chip can blur it before its tap lands). */
   const lastRichFieldRef = useRef<{ path: string; element: HTMLElement } | null>(null);
+  openAiAssistRef.current = () => {
+    const last = lastRichFieldRef.current;
+    const el = last?.element;
+    let node: HTMLElement | null = null;
+    let anchor: AiAssistAnchor | null = null;
+    if (el?.isConnected) {
+      const sel = window.getSelection();
+      const anchorNode = sel?.anchorNode ?? null;
+      // Prefer the bullet/paragraph under the caret so the chat floats with that line.
+      const line =
+        anchorNode && el.contains(anchorNode)
+          ? ((anchorNode instanceof Element ? anchorNode : anchorNode.parentElement)?.closest("li, p") as HTMLElement | null)
+          : null;
+      node = line && el.contains(line) ? line : el;
+      if (sel && sel.rangeCount && !sel.isCollapsed && el.contains(sel.anchorNode)) {
+        const r = sel.getRangeAt(0).getBoundingClientRect();
+        if (r.width || r.height) anchor = { top: r.top, left: r.left, width: r.width, height: r.height };
+      }
+      if (!anchor) {
+        const r = node.getBoundingClientRect();
+        anchor = { top: r.top, left: r.left, width: r.width, height: r.height };
+      }
+    } else {
+      const sectionEl = canvasRootRef.current?.querySelector<HTMLElement>(".resume-page [data-section]");
+      if (sectionEl) {
+        node = sectionEl;
+        const r = sectionEl.getBoundingClientRect();
+        anchor = { top: r.top, left: r.left, width: r.width, height: Math.min(r.height, 48) };
+      }
+    }
+    setAiAssistAnchorEl(node);
+    setAiAssistAnchor(anchor);
+    setAiAssistOpen(true);
+    setCanvasPanel((p) => (p === "ai" ? null : p));
+  };
   const aiTargetRef = useRef(aiTarget);
   aiTargetRef.current = aiTarget;
 
@@ -4336,7 +4391,7 @@ export default function EditResumePage() {
       setAiBlock(block);
       // Nothing written here yet (or no single line to work on): write the whole field.
       setAiScope(target && target.text.trim() ? "line" : "block");
-      if (canvasPanel !== "ai") openCanvasPanel("ai");
+      openAiAssist();
     },
     canDesignSection: (sectionId) => supportsListDesigns(sectionTypeOf(sectionId), template?.id),
     getSectionDesign: (sectionId) => sectionDesignOf(layout, sectionId),
@@ -4499,25 +4554,23 @@ export default function EditResumePage() {
     canvasPanel === "outline"
       ? "Outline"
       : canvasPanel === "fix"
-      ? "ATS score"
-      : canvasPanel === "tailor"
-        ? "Job match"
-      : canvasPanel === "templates"
-        ? "Designs"
-        : canvasPanel === "design"
-          ? "Style"
-          : canvasPanel === "ai"
-            ? "AI Coach"
-            : canvasPanel === "details"
-              ? sections.find((s) => s.id === editingSectionId)?.title ?? "Details"
-              : "";
+        ? "ATS score"
+        : canvasPanel === "tailor"
+          ? "Job match"
+          : canvasPanel === "templates"
+            ? "Designs"
+            : canvasPanel === "design"
+              ? "Style"
+              : canvasPanel === "details"
+                ? sections.find((s) => s.id === editingSectionId)?.title ?? "Details"
+                : "";
   const studioProps: StudioProps = {
     activePanel: canvasPanel,
     onPanel: (panel) => openCanvasPanel(panel),
     onReorder: () => setRearrangeSectionsOpen(true),
     reorderDisabled: !layout || sections.length === 0,
     onAddSection: () => setAddSectionAfter({ afterId: null }),
-    atsScore: displayAtsScore ?? resume?.atsScore ?? null,
+    atsScore: shownAtsScore,
     checkingAts: refreshingATS,
     jobMatchScore: resume?.jobMatchScore ?? null,
     tailoring: matchingJob,
@@ -4817,7 +4870,7 @@ export default function EditResumePage() {
                 <div className="ml-auto flex shrink-0 items-center gap-0.5 self-center">
                   {atsOff ? (
                     <span className="max-w-[12rem] text-[11px] leading-tight text-muted-foreground">ATS check: {NOT_IN_PLAN.toLowerCase()}</span>
-                  ) : displayAtsScore === null ? (
+                  ) : shownAtsScore === null ? (
                     <Button
                       type="button"
                       variant="outline"
@@ -4837,14 +4890,17 @@ export default function EditResumePage() {
                       <div
                         className={cn(
                           resumeAtsScoreShell,
-                          resumeAtsScoreTone(displayAtsScore),
+                          resumeAtsScoreTone(shownAtsScore),
                           "gap-0.5 px-1.5 py-0.5 text-[10px]",
+                          atsScoreStale && "opacity-70",
                         )}
+                        title={atsScoreStale ? "Score from your last full check — run again to update" : undefined}
                       >
                         <span className="font-bold tabular-nums">
-                          {displayAtsScore}
+                          {shownAtsScore}
                         </span>
                         <span className="opacity-70">/100</span>
+                        {atsScoreStale ? <span className="font-medium opacity-80">· recheck</span> : null}
                       </div>
                       <Button
                         type="button"
@@ -4853,7 +4909,7 @@ export default function EditResumePage() {
                         className="h-7 w-7 shrink-0"
                         onClick={handleCheckATS}
                         disabled={refreshingATS || autoSaving || saving}
-                        aria-label="Recheck ATS score"
+                        aria-label={atsScoreStale ? "Run ATS check again to update score" : "Recheck ATS score"}
                       >
                         {refreshingATS ? (
                           <Loader2 className="h-3 w-3 animate-spin" />
@@ -4907,7 +4963,7 @@ export default function EditResumePage() {
             <div className="hidden shrink-0 items-center justify-center md:flex">
               {atsOff ? (
                     <span className="max-w-[12rem] text-[11px] leading-tight text-muted-foreground">ATS check: {NOT_IN_PLAN.toLowerCase()}</span>
-                  ) : displayAtsScore === null ? (
+                  ) : shownAtsScore === null ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -4930,18 +4986,27 @@ export default function EditResumePage() {
                   <div
                     className={cn(
                       resumeAtsScoreShell,
-                      resumeAtsScoreTone(displayAtsScore),
+                      resumeAtsScoreTone(shownAtsScore),
+                      atsScoreStale && "opacity-70",
                     )}
+                    title={atsScoreStale ? "Score from your last full check — run again to update" : undefined}
                   >
                     <span className="whitespace-nowrap">ATS Score:</span>
-                    <span className="text-xl font-bold">{displayAtsScore}</span>
+                    <span className="text-xl font-bold">{shownAtsScore}</span>
                     <span className="text-xs opacity-70">/100</span>
+                    {atsScoreStale ? (
+                      <span className="text-xs font-medium opacity-80">Needs recheck</span>
+                    ) : null}
                   </div>
                   <IconTooltipButton
                     onClick={handleCheckATS}
                     variant="outline"
                     label={
-                      refreshingATS ? "Rechecking ATS…" : "Recheck ATS score"
+                      refreshingATS
+                        ? "Rechecking ATS…"
+                        : atsScoreStale
+                          ? "Run ATS check again to update score"
+                          : "Recheck ATS score"
                     }
                     disabled={refreshingATS || autoSaving || saving}
                   >
@@ -5293,9 +5358,9 @@ export default function EditResumePage() {
                 hiddenGroups={hiddenFixGroups}
                 onHiddenGroupsChange={updateHiddenFixGroups}
                 report={atsReportV3}
-                score={displayAtsScore ?? resume.atsScore ?? null}
+                score={shownAtsScore}
                 checking={refreshingATS}
-                edited={displayAtsScore === null}
+                edited={atsScoreStale}
                 resolved={fixResolved}
                 activeId={activeMarkId}
                 activeIds={activeMarkIds}
@@ -8925,7 +8990,7 @@ export default function EditResumePage() {
           </div>
         </div>
 
-        {canvasOn && (canvasPanel === "templates" || canvasPanel === "ai" || canvasPanel === "tailor" || canvasPanel === "outline") ? (
+        {canvasOn && (canvasPanel === "templates" || canvasPanel === "tailor" || canvasPanel === "outline") ? (
           <div
             className={
               isMobile
@@ -9014,33 +9079,7 @@ export default function EditResumePage() {
                 applying={changingTemplate}
                 onPreview={setTryOnTemplate}
               />
-            ) : (
-              <ResumeFeatureGate feature="aiWriter" className="m-4">
-                <AiAssistPanel
-                  onApply={(text, at, original) => {
-                    const where = applySuggestionInEditor({ original, improved: text, at });
-                    if (!where) showCanvasNotice("Couldn't put that in — the line may have changed. Click the bullet again and retry.");
-                    return where;
-                  }}
-                  onUndo={handleUndo}
-                  textAt={(at) => textAtLocation(resume, at)}
-                  liveText={resumeText}
-                  target={aiTarget}
-                  block={aiBlock}
-                  scope={aiScope}
-                  onScope={(next) => {
-                    // Switching to the whole field reads it fresh (it may have changed since).
-                    if (next === "block" && aiBlock) setAiBlock(buildAiBlock(aiBlock.sectionId, aiBlock.entries.length === 1 ? aiBlock.entries[0].index : null, true) ?? aiBlock);
-                    setAiScope(next);
-                  }}
-                  onApplyBlock={applyAiBlock}
-                  targetRole={resume.content.personalInfo?.portfolio}
-                  evidence={resume.aiBuildMeta?.evidence}
-                  onTailor={editorTabs.jobMatch ? () => openCanvasPanel("tailor") : undefined}
-                  onFixMistakes={editorTabs.ats ? () => openCanvasPanel("fix") : undefined}
-                />
-              </ResumeFeatureGate>
-            )}
+            ) : null}
           </div>
         ) : null}
 
@@ -9548,6 +9587,45 @@ export default function EditResumePage() {
           defaultRole={resume.content.personalInfo?.portfolio}
         />
       ) : null}
+      {canvasOn && editorTabs.aiCoach && !aiOff ? (
+        <AiAssistPopover
+          open={aiAssistOpen}
+          onClose={() => {
+            setAiAssistOpen(false);
+            setAiAssistAnchorEl(null);
+          }}
+          anchorEl={aiAssistAnchorEl}
+          anchor={aiAssistAnchor}
+          isMobile={isMobile}
+          panelProps={{
+            onApply: (text, at, original) => {
+              const where = applySuggestionInEditor({ original, improved: text, at });
+              if (!where) showCanvasNotice("Couldn't put that in — the line may have changed. Click the bullet again and retry.");
+              return where;
+            },
+            onUndo: handleUndo,
+            textAt: (at) => textAtLocation(resume, at),
+            liveText: resumeText,
+            target: aiTarget,
+            block: aiBlock,
+            scope: aiScope,
+            onScope: (next) => {
+              if (next === "block" && aiBlock) {
+                setAiBlock(
+                  buildAiBlock(aiBlock.sectionId, aiBlock.entries.length === 1 ? aiBlock.entries[0].index : null, true) ??
+                    aiBlock,
+                );
+              }
+              setAiScope(next);
+            },
+            onApplyBlock: applyAiBlock,
+            targetRole: resume?.content.personalInfo?.portfolio,
+            evidence: resume?.aiBuildMeta?.evidence,
+            onTailor: editorTabs.jobMatch ? () => openCanvasPanel("tailor") : undefined,
+            onFixMistakes: editorTabs.ats ? () => openCanvasPanel("fix") : undefined,
+          }}
+        />
+      ) : null}
       {resume && canvasOn ? (
         <CommandPalette
           actions={(() => {
@@ -9556,7 +9634,21 @@ export default function EditResumePage() {
               { id: "fix-all", label: "Fix all with AI", hint: "ATS score", group: "Improve", keywords: "improve ats score", run: () => void handleFixAllWithAi() },
               { id: "check", label: "Check ATS score", hint: "ATS score", group: "Improve", keywords: "rescore run check", run: () => openCanvasPanel("fix") },
               { id: "tailor", label: "Tailor to a job post", hint: "Job match", group: "Improve", keywords: "job match keywords", run: () => openCanvasPanel("tailor") },
-              { id: "coach", label: "Reword a line", hint: "AI Coach", group: "Improve", keywords: "ai coach rewrite bullet", run: () => openCanvasPanel("ai") },
+              {
+                id: "coach",
+                label: "Reword a line",
+                hint: "AI",
+                group: "Improve",
+                keywords: "ai coach rewrite bullet reword",
+                run: () => {
+                  const last = lastRichFieldRef.current;
+                  if (!last || !last.element.isConnected) {
+                    showCanvasNotice("Click into a bullet point or your summary first, then run Reword a line.");
+                    return;
+                  }
+                  canvasHandlers.onAskAi?.();
+                },
+              },
               { id: "tell-us", label: "Tell us about your work", hint: "Questions or voice", group: "Write", keywords: "voice talk chat paste build questions", run: () => setTellUsOpen(true) },
               { id: "cover", label: "Write a cover letter", hint: "Opens a dialog", group: "Write", keywords: "cover letter application", run: () => setCoverLetterOpen(true) },
               { id: "design", label: "Change design", hint: "Designs", group: "Look", keywords: "template layout", run: () => openCanvasPanel("templates") },

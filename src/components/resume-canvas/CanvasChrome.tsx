@@ -2,9 +2,10 @@
 
 
 import React from "react";
-import { Brush, Gauge, LayoutPanelLeft, ListTree, MoveVertical, Plus, Sparkles, Target } from "lucide-react";
+import { Brush, Gauge, LayoutPanelLeft, ListTree, MoveVertical, Plus, Target } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+/** `"ai"` remains for feature flags / guide history; it is not a studio rail tab. */
 export type CanvasPanel = "outline" | "fix" | "tailor" | "templates" | "design" | "details" | "ai";
 
 /** ATS score → band shown next to the number (we show a 0–100 score, not a letter grade). */
@@ -90,7 +91,6 @@ const ITEMS: StudioItem[] = [
   { id: "outline", label: "Outline", icon: ListTree },
   { id: "fix", label: "ATS score", icon: Gauge },
   { id: "tailor", label: "Job match", icon: Target },
-  { id: "ai", label: "AI Coach", icon: Sparkles },
   { id: "templates", label: "Designs", icon: LayoutPanelLeft },
   { id: "design", label: "Style", icon: Brush },
   { id: "reorder", label: "Reorder", icon: MoveVertical },
@@ -108,7 +108,7 @@ export interface StudioProps {
   tailoring: boolean;
   /** Sample text + "What's left" items waiting in the ATS panel: a count on its tab. */
   todoCount?: number;
-  /** Tabs a super admin switched off (ATS score, Job match, AI Coach). */
+  /** Tabs a super admin switched off (ATS score, Job match). AI Coach is on-page, not a rail tab. */
   hiddenPanels?: CanvasPanel[];
 }
 

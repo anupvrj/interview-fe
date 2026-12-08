@@ -1,8 +1,8 @@
 "use client";
 
 import { track } from "@/lib/analytics/productEvents";
-import { useEffect, useState } from "react";
-import { Check, ChevronRight, Gauge, Info, Loader2, MessageCircleQuestion, Pencil, RefreshCw, Sparkles, Target } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUp, Check, ChevronDown, Loader2, MessageCircleQuestion, RefreshCw, Sparkles, X } from "lucide-react";
 import { resumeApi, type SectionAiResult } from "@/lib/api";
 import { sectionChips, type ChipContext } from "@/lib/sectionChips";
 import { DoneRow } from "./DoneRow";
@@ -64,21 +64,7 @@ const WRITE_EXAMPLES: Record<string, string> = {
   custom: "e.g. what you want this section to say, in your own words",
 };
 
-export function AiAssistPanel({
-  target,
-  block = null,
-  scope = "line",
-  onScope,
-  onApplyBlock,
-  targetRole,
-  onTailor,
-  onFixMistakes,
-  liveText,
-  textAt,
-  onApply,
-  onUndo,
-  evidence,
-}: {
+export type AiAssistPanelProps = {
   /** Where each AI-written line came from (Resume Writer v2), shown as "Based on…". */
   evidence?: { path: string; text: string; sources: string[] }[];
   /** What's at that spot in the resume now (follows undo/redo and typing on the page). */
@@ -100,7 +86,29 @@ export function AiAssistPanel({
   /** Left out when that tab is switched off: its shortcut card is hidden. */
   onTailor?: () => void;
   onFixMistakes?: () => void;
-}) {
+  /** On-page floating chat: tighter padding. Side panel was the default. */
+  layout?: "panel" | "popover";
+  /** Close the floating bar (shown in the ⋮ menu). */
+  onClose?: () => void;
+};
+
+export function AiAssistPanel({
+  target,
+  block = null,
+  scope = "line",
+  onScope,
+  onApplyBlock,
+  targetRole,
+  onTailor,
+  onFixMistakes,
+  liveText,
+  textAt,
+  onApply,
+  onUndo,
+  evidence,
+  layout = "panel",
+  onClose,
+}: AiAssistPanelProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -120,6 +128,14 @@ export function AiAssistPanel({
   const [note, setNote] = useState("");
   const [blockOptions, setBlockOptions] = useState<SectionAiResult[]>([]);
   const [appliedOption, setAppliedOption] = useState<number | null>(null);
+  /** Last prompt shown as a user bubble in the chat (chips / typed send). */
+  const [lastPrompt, setLastPrompt] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  /** Collapsed by default so the Docs bar stays slim; same edit-before-ask path as the old coach. */
+  const [editOpen, setEditOpen] = useState(false);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const moreRef = useRef<HTMLDivElement>(null);
   void liveText;
 
   const useBlock = scope === "block" && !!block;
@@ -135,6 +151,8 @@ export function AiAssistPanel({
     setError(null);
     setLineDraft(null);
     setBlockDraft(null);
+    setLastPrompt(null);
+    setEditOpen(false);
     setCurrent(target ? { text: target.text, at: target.at } : null);
     setSelection(target?.selection ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -143,10 +161,17 @@ export function AiAssistPanel({
   useEffect(() => {
     setInstruction("");
     setNote("");
-  }, [target?.requestId, block?.requestId]);
+    setLastPrompt(null);
+    setEditOpen(Boolean(target?.selection));
+  }, [target?.requestId, block?.requestId, target?.selection]);
   useEffect(() => {
     if (target) setCurrent((prev) => (prev && prev.text !== target.text ? { ...prev, text: target.text } : prev));
   }, [target?.text]);
+  useEffect(() => {
+    const el = threadRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [loading, suggestions, blockOptions, lastPrompt, error, defend]);
 
   // The bullet as it is now on the page (after undo/redo or typing), else what we last knew.
   const currentText = (current && textAt?.(current.at)) || current?.text || target?.text || "";
@@ -158,13 +183,14 @@ export function AiAssistPanel({
   const needsNote = blockEmpty && !!block && !["profileSummary", "skills"].includes(block.sectionType);
   const chips = useBlock ? sectionChips(block!.sectionType, { ...block!.context, empty: blockEmpty }) : LINE_CHIPS;
 
-  const run = async (span: AiSelection | null = selection) => {
+  const run = async (span: AiSelection | null = selection, instructionOverride?: string) => {
     if (!target) return;
     const text = lineSource.trim();
     if (!canRewrite(text)) {
       setError("Write a few words first. AI improves what you wrote and never makes things up.");
       return;
     }
+    const how = (instructionOverride ?? instruction).trim();
     setLoading(true);
     setError(null);
     track("resume_ai_enhancement_requested", { kind: span ? `${target.kind}_selection` : String(target.kind) });
@@ -175,7 +201,7 @@ export function AiAssistPanel({
         role: target.role,
         company: target.company,
         targetRole,
-        instruction: instruction.trim() || undefined,
+        instruction: how || undefined,
         goal: span
           ? `Reword only this phrase, taken from the line "${currentText.slice(0, 300)}". Reply with a phrase that fits back in its place in that sentence, not a whole new bullet.`
           : undefined,
@@ -189,7 +215,7 @@ export function AiAssistPanel({
     }
   };
 
-  const runBlock = async () => {
+  const runBlock = async (instructionOverride?: string) => {
     if (!block) return;
     if (needsNote && note.trim().length < 8) {
       setError("Tell AI a little about it first — a few words is enough.");
@@ -199,6 +225,7 @@ export function AiAssistPanel({
     const entries = oneEntry
       ? [{ ...block.entries[0], lines: blockSource.split("\n").map((l) => l.trim()).filter(Boolean) }]
       : block.entries;
+    const how = (instructionOverride ?? instruction).trim();
     setLoading(true);
     setError(null);
     setAppliedOption(null);
@@ -209,7 +236,7 @@ export function AiAssistPanel({
         sectionTitle: block.sectionTitle,
         entries,
         note: note.trim() || undefined,
-        instruction: instruction.trim() || undefined,
+        instruction: how || undefined,
         targetRole: block.context.targetRole,
         seniority: block.context.seniority,
         industry: block.context.industry,
@@ -225,12 +252,6 @@ export function AiAssistPanel({
       setLoading(false);
     }
   };
-
-  const toggleChip = (c: string) =>
-    setInstruction((v) => {
-      const on = v.includes(c);
-      return on ? v.replace(c, "").replace(/;\s*;/g, ";").replace(/^;\s*|;\s*$/g, "").trim() : [v.trim(), c].filter(Boolean).join("; ");
-    });
 
   const practice = async () => {
     if (!target) return;
@@ -248,152 +269,160 @@ export function AiAssistPanel({
     }
   };
 
-  const label = "text-[11px] font-semibold uppercase tracking-wide text-muted-foreground";
-  const box = "mt-1 w-full rounded-lg border border-border bg-background p-2.5 text-[13px] leading-relaxed text-foreground outline-none focus:border-primary";
-  const instructions = (
-    <div className="mt-3">
-      <p className={label}>How should it read? (optional)</p>
-      <div className="mt-1.5 flex flex-wrap gap-1.5">
-        {chips.map((c) => {
-          const on = instruction.includes(c);
-          return (
-            <button
-              key={c}
-              type="button"
-              aria-pressed={on}
-              onClick={() => toggleChip(c)}
-              className={cn(
-                "rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors",
-                on ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-foreground hover:border-primary/60",
-              )}
-            >
-              {c}
-            </button>
-          );
-        })}
-      </div>
-      <input
-        aria-label="Instructions for AI"
-        value={instruction}
-        onChange={(e) => setInstruction(e.target.value)}
-        placeholder="e.g. more technical, mention leading the migration"
-        className={cn(box, "h-9 py-0")}
-      />
-    </div>
-  );
+  const send = (prompt?: string) => {
+    const text = (prompt ?? instruction).trim();
+    if (prompt !== undefined) setInstruction(text);
+    setLastPrompt(text || (useBlock ? (blockEmpty ? "Write this section" : "Rewrite this section") : "Improve this"));
+    if (useBlock) void runBlock(text || undefined);
+    else void run(selection, text || undefined);
+  };
+
+  const sendChip = (chip: string) => {
+    setInstruction(chip);
+    setLastPrompt(chip);
+    if (useBlock) void runBlock(chip);
+    else void run(selection, chip);
+  };
+
+  const contextLabel = useBlock
+    ? blockEmpty
+      ? `Write ${block!.label}`
+      : `Rewriting ${block!.label}`
+    : selection
+      ? "Selected text"
+      : target?.kind === "summary"
+        ? "Summary"
+        : "This line";
+
+  const contextBody = useBlock
+    ? needsNote || blockEmpty
+      ? note.trim() || null
+      : oneEntry
+        ? blockSource || block!.entries[0]?.lines.join("\n") || null
+        : `${block!.entries.reduce((n, e) => n + e.lines.length, 0)} lines in ${block!.label}`
+    : lineSource || currentText || null;
+
+  const canSend = useBlock
+    ? !loading && (!needsNote || note.trim().length >= 8 || instruction.trim().length > 0)
+    : !loading && !!target && canRewrite(lineSource.trim());
+
+  const placeholder = useBlock
+    ? blockEmpty
+      ? WRITE_EXAMPLES[block!.sectionType]?.replace(/^e\.g\.\s*/, "") ?? "What should this say?"
+      : "How should this section read?"
+    : selection
+      ? "Refine selected text…"
+      : "Refine this line…";
+
+  void layout;
+  void contextLabel;
+  void contextBody;
+
+  // Docs chrome: Rephrase + one secondary chip; the rest under More ▾.
+  const primaryChip = useBlock && blockEmpty ? "Write it" : "Rephrase";
+  const secondaryChip = useBlock && blockEmpty ? chips[0] ?? null : "More concise";
+  const menuChips = chips.filter((c) => c !== "More professional" && c !== secondaryChip);
+
+  const hasResults =
+    loading ||
+    defendLoading ||
+    !!error ||
+    suggestions.length > 0 ||
+    blockOptions.length > 0 ||
+    !!defend?.length;
+
+  const evidenceHit = (() => {
+    if (!target || !evidence?.length) return null;
+    const key = target.at.index === null ? target.at.path : `${target.at.path}.${target.at.index}`;
+    const words = (t: string) => new Set(t.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
+    const similar = (a: string, b: string) => {
+      const wa = words(a);
+      const wb = words(b);
+      const shared = [...wa].filter((w) => wb.has(w)).length;
+      return shared / Math.max(1, Math.min(wa.size, wb.size)) >= 0.6;
+    };
+    return (
+      evidence.find((e) => e.text === target.text) ??
+      evidence.find((e) => e.path === key && similar(e.text, target.text)) ??
+      null
+    );
+  })();
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    let armed = false;
+    const arm = window.setTimeout(() => {
+      armed = true;
+    }, 0);
+    const onDown = (e: MouseEvent) => {
+      if (!armed) return;
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => {
+      window.clearTimeout(arm);
+      document.removeEventListener("mousedown", onDown);
+    };
+  }, [moreOpen]);
+
+  const chipBtn =
+    "inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-foreground/90 hover:bg-muted/80 disabled:opacity-40";
+
+  const needsNoteField = useBlock && (needsNote || blockEmpty);
+  const showUpper =
+    hasResults ||
+    editOpen ||
+    needsNoteField ||
+    !!evidenceHit?.sources.length ||
+    isSampleText(target?.text ?? "") ||
+    (!target && !block);
 
   return (
-    <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-6">
-      <section className="rounded-xl border border-border bg-card p-3.5" data-testid="ai-write">
-        <h4 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-          <Sparkles className="h-4 w-4 text-primary" aria-hidden />
-          <span className="flex-1">Write with AI</span>
-          <span
-            tabIndex={0}
-            role="img"
-            aria-label="How it works: AI only uses what you wrote and tell it. Where a number would help, it leaves [X%] for you to fill in."
-            title="AI only uses what you wrote and tell it. Where a number would help, it leaves [X%] for you to fill in."
-            className="grid h-6 w-6 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            <Info className="h-3.5 w-3.5" aria-hidden />
-          </span>
-        </h4>
+    <div className="flex flex-col overflow-visible rounded-2xl" data-testid="ai-write">
+      {/* Coach outputs / edit source — only expands when needed so fresh bar stays slim */}
+      {showUpper ? (
+        <div
+          ref={threadRef}
+          className="max-h-[min(280px,40vh)] space-y-2 overflow-y-auto rounded-t-2xl border-b border-border/70 px-3 py-2"
+        >
+          {!target && !block ? (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Click into any part of your resume and press Reword — AI rewrites that line (or the words you selected).
+            </p>
+          ) : null}
 
-        {target && block && onScope ? (
-          <div role="radiogroup" aria-label="What to rewrite" className="mt-2.5 grid grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1 text-[12px] font-medium">
-            {(
-              [
-                ["line", selection ? "Selected words" : target.kind === "summary" ? "This sentence" : "This line"],
-                ["block", blockEmpty ? `Write ${block.label}` : `Whole ${block.label}`],
-              ] as const
-            ).map(([id, text]) => (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={scope === id}
-                onClick={() => onScope(id)}
-                className={cn("truncate rounded-md px-2 py-1", scope === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}
-                title={text}
-              >
-                {text}
-              </button>
-            ))}
-          </div>
-        ) : null}
+          {needsNoteField ? (
+            <textarea
+              aria-label="What do you want to say"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={2}
+              placeholder={WRITE_EXAMPLES[block!.sectionType] ?? WRITE_EXAMPLES.custom}
+              className="w-full resize-none rounded-md border border-border bg-muted/20 px-2.5 py-1.5 text-[12.5px] outline-none focus:border-primary"
+            />
+          ) : null}
 
-        {useBlock ? (
-          <>
-            {needsNote || blockEmpty ? (
-              <label className="mt-3 block">
-                <span className={label}>What do you want to say?{needsNote ? "" : " (optional)"}</span>
-                <textarea
-                  aria-label="What do you want to say"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  rows={3}
-                  placeholder={WRITE_EXAMPLES[block!.sectionType] ?? WRITE_EXAMPLES.custom}
-                  className={box}
-                />
-                <span className="mt-1 block text-[11px] text-muted-foreground">Rough notes are fine. AI turns them into resume lines for {block!.label}.</span>
-              </label>
-            ) : oneEntry ? (
-              <label className="mt-3 block">
-                <span className={label}>Rewriting {block!.label} · one line per row</span>
-                <textarea
-                  data-testid="ai-block-source"
-                  aria-label="Text to rewrite"
-                  value={blockSource}
-                  onChange={(e) => setBlockDraft(e.target.value)}
-                  rows={Math.min(8, Math.max(3, blockSource.split("\n").length + 1))}
-                  className={box}
-                />
-              </label>
-            ) : (
-              <p className="mt-3 rounded-lg bg-muted/60 px-2.5 py-2 text-xs text-muted-foreground">
-                Rewriting all of {block!.label}: {block!.entries.reduce((n, e) => n + e.lines.length, 0)} lines.
-              </p>
-            )}
-            {instructions}
-            {!blockOptions.length ? (
-              <Button type="button" size="sm" className="mt-3 w-full" onClick={() => void runBlock()} disabled={loading}>
-                {loading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
-                {loading ? "Writing options…" : blockEmpty ? "Write it" : "Show me options"}
-              </Button>
-            ) : null}
-            {error ? <p className="mt-2 text-xs text-muted-foreground">{error}</p> : null}
-            {blockOptions.length ? (
-              <div className="mt-3 space-y-2" data-testid="ai-block-options">
-                {blockOptions.map((opt, i) => (
-                  <BlockOption
-                    key={i}
-                    n={i + 1}
-                    block={block!}
-                    option={opt}
-                    applied={appliedOption === i}
-                    disabled={loading}
-                    onUse={() => {
-                      if (onApplyBlock?.(block!, opt.entries)) setAppliedOption(i);
-                    }}
-                    onUndo={() => {
-                      onUndo?.();
-                      setAppliedOption(null);
-                    }}
-                  />
-                ))}
-                <Button type="button" size="sm" variant="outline" className="w-full" onClick={() => void runBlock()} disabled={loading}>
-                  {loading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
-                  {loading ? "Writing…" : "Try again"}
-                </Button>
-              </div>
-            ) : null}
-          </>
-        ) : target ? (
-          <>
-            {selection ? (
-              <>
-                <p className={cn(label, "mt-3")}>In this line</p>
-                <p data-testid="ai-coach-target" className="mt-1 line-clamp-4 rounded-lg bg-muted/60 px-2.5 py-2 text-xs leading-relaxed text-foreground">
+          {editOpen && useBlock && !blockEmpty && oneEntry ? (
+            <textarea
+              data-testid="ai-block-source"
+              aria-label="Text to rewrite"
+              value={blockSource}
+              onChange={(e) => setBlockDraft(e.target.value)}
+              rows={Math.min(5, Math.max(2, blockSource.split("\n").length + 1))}
+              className="w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-[12.5px] leading-relaxed outline-none focus:border-primary"
+            />
+          ) : null}
+
+          {useBlock && !blockEmpty && !oneEntry ? (
+            <p className="text-xs text-muted-foreground">
+              Rewriting all of {block!.label}: {block!.entries.reduce((n, e) => n + e.lines.length, 0)} lines.
+            </p>
+          ) : null}
+
+          {editOpen && !useBlock && target ? (
+            <>
+              {selection ? (
+                <p className="line-clamp-3 rounded-md bg-muted/60 px-2.5 py-1.5 text-xs leading-relaxed text-foreground">
                   {currentText.slice(selection.start, selection.start + selection.text.length) === selection.text ? (
                     <>
                       {currentText.slice(0, selection.start)}
@@ -404,107 +433,92 @@ export function AiAssistPanel({
                     currentText
                   )}
                 </p>
-              </>
-            ) : null}
-            <label className="mt-3 block">
-              <span className={label}>{selection ? "Selected words" : target.kind === "summary" ? "Your summary" : "This line"}</span>
+              ) : null}
               <textarea
                 data-testid={selection ? "ai-line-source" : "ai-coach-target"}
                 aria-label="Text to rewrite"
                 value={lineSource}
                 onChange={(e) => setLineDraft(e.target.value)}
-                rows={Math.min(6, Math.max(2, Math.ceil(lineSource.length / 48)))}
-                className={box}
+                rows={Math.min(4, Math.max(2, Math.ceil(lineSource.length / 64)))}
+                className="w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-[12.5px] leading-relaxed outline-none focus:border-primary"
               />
-            </label>
-            {(() => {
-              const key = target.at.index === null ? target.at.path : `${target.at.path}.${target.at.index}`;
-              const words = (t: string) => new Set(t.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
-              const similar = (a: string, b: string) => {
-                const wa = words(a), wb = words(b);
-                const shared = [...wa].filter((w) => wb.has(w)).length;
-                return shared / Math.max(1, Math.min(wa.size, wb.size)) >= 0.6;
-              };
-              const hit =
-                evidence?.find((e) => e.text === target.text) ??
-                evidence?.find((e) => e.path === key && similar(e.text, target.text));
-              if (!hit?.sources.length) return null;
-              return (
-                <details data-testid="ai-coach-based-on" className="mt-2 rounded-lg border border-border px-2.5 py-1.5 text-xs">
-                  <summary className="cursor-pointer font-medium text-muted-foreground">Based on your resume ({hit.sources.length})</summary>
-                  <ul className="mt-1.5 list-disc space-y-1 pl-4 text-foreground">
-                    {hit.sources.slice(0, 4).map((src) => (
-                      <li key={src}>{src}</li>
-                    ))}
-                  </ul>
-                </details>
-              );
-            })()}
-            {isSampleText(target.text) ? (
-              <p className="mt-3 rounded-lg bg-amber-50 px-2.5 py-2 text-xs leading-relaxed text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-                This is still sample text. Write what you really did in a few words first. AI will make it sharper without making
-                anything up.
-              </p>
-            ) : null}
-            {instructions}
-            {/* The first ask is the big button; after that, new options and Rewrite live in the card. */}
-            {!suggestions.length ? (
-              <Button type="button" size="sm" className="mt-3 w-full" onClick={() => void run()} disabled={loading || !canRewrite(lineSource.trim())}>
-                {loading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
-                {loading ? "Writing 3 options…" : "Show me 3 options"}
-              </Button>
-            ) : null}
-            {error ? <p className="mt-2 text-xs text-muted-foreground">{error}</p> : null}
-            {(suggestions.length || loading) && current ? (
-              <SuggestionPicker
-                key={targetKey}
-                options={suggestions}
-                rewriting={loading}
-                onRewrite={() => void run()}
-                onUndo={onUndo}
-                onApply={(text) => {
-                  // A selected span goes back into its line; otherwise the option is the whole line.
-                  const spliced = selection ? spliceSelection(currentText, selection, text) : null;
-                  if (selection && !spliced) return false;
-                  const line = spliced ? spliced.text : text;
-                  const at = onApply(line, current.at, currentText);
-                  if (at) {
-                    setCurrent({ text: line, at });
-                    setLineDraft(null);
-                    if (spliced) setSelection(spliced.selection);
-                  }
-                  return !!at;
-                }}
-              />
-            ) : null}
-          </>
-        ) : (
-          <p className="mt-2 flex items-start gap-2 rounded-lg bg-muted/60 px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
-            <Pencil className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-            Click into any part of your resume and press Reword in the text bar. Select words to rewrite just those, or start in an empty
-            section and AI helps you write it.
-          </p>
-        )}
-      </section>
-      {!useBlock && target?.kind === "bullet" && canRewrite(target.text) ? (
-        <section className="rounded-xl border border-border bg-card p-3.5">
-          <h4 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-            <MessageCircleQuestion className="h-4 w-4 text-primary" aria-hidden />
-            Practise defending this line
-          </h4>
-          {!defend?.length ? (
-            <>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                {defendLoading ? "Thinking of questions…" : "See the questions an interviewer may ask about this bullet, and what a strong answer shows."}
-              </p>
-              <Button type="button" size="sm" variant="outline" className="mt-2.5 w-full" onClick={() => void practice()} disabled={defendLoading}>
-                {defendLoading ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <MessageCircleQuestion className="mr-1.5 h-3.5 w-3.5" />}
-                Show interview questions
-              </Button>
             </>
-          ) : (
-            <>
-              <ol data-testid="ai-coach-defend" className="mt-2.5 space-y-2 text-xs">
+          ) : null}
+
+          {evidenceHit?.sources.length ? (
+            <details data-testid="ai-coach-based-on" className="rounded-md border border-border px-2.5 py-1.5 text-xs">
+              <summary className="cursor-pointer font-medium text-muted-foreground">
+                Based on your resume ({evidenceHit.sources.length})
+              </summary>
+              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-foreground">
+                {evidenceHit.sources.slice(0, 4).map((src) => (
+                  <li key={src}>{src}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+
+          {target && isSampleText(target.text) ? (
+            <p className="rounded-md bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+              This is still sample text. Write what you really did first — AI sharpens it without making anything up.
+            </p>
+          ) : null}
+
+          {loading || defendLoading ? (
+            <p className="text-xs text-muted-foreground">
+              <Loader2 className="mr-1 inline h-3.5 w-3.5 animate-spin" aria-hidden />
+              {defendLoading ? "Thinking of questions…" : "Writing options…"}
+            </p>
+          ) : null}
+          {error ? <p className="text-xs text-muted-foreground">{error}</p> : null}
+
+          {!useBlock && suggestions.length > 0 && current ? (
+            <SuggestionPicker
+              key={targetKey}
+              options={suggestions}
+              rewriting={loading}
+              onRewrite={() => void run()}
+              onUndo={onUndo}
+              onApply={(text) => {
+                const spliced = selection ? spliceSelection(currentText, selection, text) : null;
+                if (selection && !spliced) return false;
+                const line = spliced ? spliced.text : text;
+                const at = onApply(line, current.at, currentText);
+                if (at) {
+                  setCurrent({ text: line, at });
+                  setLineDraft(null);
+                  if (spliced) setSelection(spliced.selection);
+                }
+                return !!at;
+              }}
+            />
+          ) : null}
+
+          {useBlock && blockOptions.length ? (
+            <div className="space-y-2" data-testid="ai-block-options">
+              {blockOptions.map((opt, i) => (
+                <BlockOption
+                  key={i}
+                  n={i + 1}
+                  block={block!}
+                  option={opt}
+                  applied={appliedOption === i}
+                  disabled={loading}
+                  onUse={() => {
+                    if (onApplyBlock?.(block!, opt.entries)) setAppliedOption(i);
+                  }}
+                  onUndo={() => {
+                    onUndo?.();
+                    setAppliedOption(null);
+                  }}
+                />
+              ))}
+            </div>
+          ) : null}
+
+          {defend?.length ? (
+            <div className="space-y-2">
+              <ol data-testid="ai-coach-defend" className="space-y-1.5 text-xs">
                 {defend.map((q, i) => (
                   <li key={i} className="rounded-lg bg-muted/60 px-2.5 py-2">
                     <p className="font-medium text-foreground">
@@ -518,7 +532,7 @@ export function AiAssistPanel({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="mt-2.5 w-full"
+                className="h-8 w-full"
                 onClick={() => {
                   saveMockFocusLines([{ text: currentText, questions: defend.map((q) => q.question) }]);
                   track("resume_ai_defend_requested", { kind: "mock_interview" });
@@ -527,33 +541,232 @@ export function AiAssistPanel({
               >
                 Practise in a mock interview
               </Button>
-            </>
-          )}
-        </section>
-      ) : null}
-      {onTailor || onFixMistakes ? (
-      <section className="space-y-2">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">More ways to improve</p>
-        {[
-          ...(onTailor ? [{ icon: Target, title: "Match a job", note: "Paste a job ad. Opens the Job match tab.", onClick: onTailor }] : []),
-          ...(onFixMistakes ? [{ icon: Gauge, title: "Raise my score", note: "See what to fix. Opens the ATS score tab.", onClick: onFixMistakes }] : []),
-        ].map(({ icon: Icon, title, note, onClick }) => (
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <p data-testid={selection ? "ai-line-source" : "ai-coach-target"} className="sr-only">
+          {selection?.text || lineSource || currentText}
+        </p>
+      )}
+
+      {/* Docs-style: actions row | hairline | flat composer */}
+      <div className="relative z-10 shrink-0 overflow-visible rounded-b-2xl bg-background">
+        <div className="flex items-center gap-0.5 px-2 py-1">
           <button
-            key={title}
             type="button"
-            onClick={onClick}
-            className="flex w-full items-center gap-2.5 rounded-xl border border-border bg-card p-3 text-left hover:border-primary/60"
+            disabled={loading || (!useBlock && !target)}
+            onClick={() =>
+              sendChip(primaryChip === "Rephrase" ? "More professional" : primaryChip === "Write it" ? "" : primaryChip)
+            }
+            className={chipBtn}
           >
-            <Icon className="h-4 w-4 shrink-0 text-primary" aria-hidden />
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold text-foreground">{title}</span>
-              <span className="block text-xs text-muted-foreground">{note}</span>
-            </span>
-            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+            <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden />
+            {primaryChip}
           </button>
-        ))}
-      </section>
-      ) : null}
+          {secondaryChip ? (
+            <button
+              type="button"
+              disabled={loading || (!useBlock && !target)}
+              onClick={() => sendChip(secondaryChip)}
+              className={cn(chipBtn, "hidden sm:inline-flex")}
+            >
+              {secondaryChip}
+            </button>
+          ) : null}
+
+          <div className="relative" ref={moreRef}>
+            <button
+              type="button"
+              aria-expanded={moreOpen}
+              aria-haspopup="menu"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMoreOpen((v) => !v);
+              }}
+              className={chipBtn}
+            >
+              More
+              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+            </button>
+            {moreOpen ? (
+              <div
+                data-ai-more-menu
+                role="menu"
+                className="absolute bottom-full left-0 z-[80] mb-1 max-h-[min(320px,50vh)] min-w-[220px] overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-lg"
+                onMouseDown={(e) => e.stopPropagation()}
+              >
+                {secondaryChip ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-muted sm:hidden"
+                    onClick={() => {
+                      sendChip(secondaryChip);
+                      setMoreOpen(false);
+                    }}
+                  >
+                    {secondaryChip}
+                  </button>
+                ) : null}
+                {(target || block) && !needsNoteField ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-muted"
+                    onClick={() => {
+                      setEditOpen((v) => !v);
+                      setMoreOpen(false);
+                    }}
+                  >
+                    {editOpen ? "Hide source text" : "Edit source text"}
+                  </button>
+                ) : null}
+                {target && block && onScope ? (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="flex w-full rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-muted"
+                      onClick={() => {
+                        onScope("line");
+                        setMoreOpen(false);
+                      }}
+                    >
+                      {selection ? "Selected words" : "This line"} {scope === "line" ? "✓" : ""}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="flex w-full rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-muted"
+                      onClick={() => {
+                        onScope("block");
+                        setMoreOpen(false);
+                      }}
+                    >
+                      Whole {block.label} {scope === "block" ? "✓" : ""}
+                    </button>
+                    <div className="my-1 h-px bg-border" />
+                  </>
+                ) : null}
+                {menuChips.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-muted"
+                    onClick={() => {
+                      sendChip(c);
+                      setMoreOpen(false);
+                    }}
+                  >
+                    {c}
+                  </button>
+                ))}
+                {!useBlock && target?.kind === "bullet" && canRewrite(target.text) ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-muted"
+                    disabled={defendLoading}
+                    onClick={() => {
+                      void practice();
+                      setMoreOpen(false);
+                    }}
+                  >
+                    <MessageCircleQuestion className="h-3.5 w-3.5" aria-hidden />
+                    {defendLoading ? "Thinking…" : "Practise defending"}
+                  </button>
+                ) : null}
+                {onFixMistakes ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-muted"
+                    onClick={() => {
+                      onFixMistakes();
+                      setMoreOpen(false);
+                    }}
+                  >
+                    Open ATS score
+                  </button>
+                ) : null}
+                {onTailor ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-muted"
+                    onClick={() => {
+                      onTailor();
+                      setMoreOpen(false);
+                    }}
+                  >
+                    Open Job match
+                  </button>
+                ) : null}
+                {hasResults ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-muted"
+                    onClick={() => {
+                      send();
+                      setMoreOpen(false);
+                    }}
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden />
+                    Try again
+                  </button>
+                ) : null}
+                {onClose ? (
+                  <>
+                    <div className="my-1 h-px bg-border" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        onClose();
+                      }}
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden />
+                      Close
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <form
+          className="flex items-center gap-2 border-t border-border/70 px-3 py-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (canSend) send();
+          }}
+        >
+          <input
+            ref={inputRef}
+            aria-label="Message to AI"
+            value={instruction}
+            onChange={(e) => setInstruction(e.target.value)}
+            placeholder={placeholder}
+            disabled={!target && !block}
+            className="h-9 min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-muted-foreground/80 disabled:opacity-50"
+          />
+          <button
+            type="submit"
+            disabled={!canSend}
+            aria-label="Send"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground transition-colors enabled:bg-primary enabled:text-primary-foreground disabled:opacity-50"
+          >
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

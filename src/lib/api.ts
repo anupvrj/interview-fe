@@ -2717,9 +2717,9 @@ export const resumeApi = {
   },
 
   /**
-   * Update the ATS report after an edit without the AI: rule checks re-run, fixed
-   * findings drop, score recomputed by the formula. null = no report yet, or a newer
-   * edit/check got there first.
+   * Update ATS findings after an edit without the AI (fixed findings drop). The
+   * returned atsScore is the last full-check score — rescore does not change it.
+   * null = no report yet, or a newer edit/check got there first.
    */
   rescoreATS: async (
     resumeId: string,

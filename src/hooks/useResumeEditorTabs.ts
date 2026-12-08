@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { CanvasPanel } from "@/components/resume-canvas/CanvasChrome";
 import { usePlatformFeatures } from "@/hooks/usePlatformFeatures";
 
-/** Super-admin switches for the resume editor's smart tabs (Outline, Designs, Style, Reorder are always on). */
+/** Super-admin switches for smart editor tools (Outline, Designs, Style, Reorder are always on). AI Coach is on-page, not a rail tab. */
 export const RESUME_TAB_FEATURES = {
   fix: "resume_ats_panel",
   tailor: "resume_job_match",

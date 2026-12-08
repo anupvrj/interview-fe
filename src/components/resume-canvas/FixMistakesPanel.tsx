@@ -975,7 +975,7 @@ export function FixMistakesPanel({
   report: ATSReportV3 | null;
   score: number | null;
   checking: boolean;
-  /** The resume changed since the last check (grade may be out of date). */
+  /** Last full-check score is stale (edits since); findings may have refreshed without a new number. */
   edited: boolean;
   resolved: Set<string>;
   activeId: string | null;
@@ -1099,7 +1099,9 @@ export function FixMistakesPanel({
       {checking ? <div className="absolute inset-0 z-[5] cursor-progress rounded-none bg-background/60 backdrop-blur-[1px]" aria-hidden /> : null}
       <div data-guide="ats-score" className="relative rounded-2xl bg-gradient-to-br from-primary/10 via-background to-background p-4 ring-1 ring-border">
         <div className="flex items-center gap-4">
-          <ScoreRing score={score} size={64} />
+          <div className={cn(edited && !checking && "opacity-70")} title={edited ? "Score from your last full check" : undefined}>
+            <ScoreRing score={score} size={64} />
+          </div>
           <div className="min-w-0 flex-1">
             <p className={cn("text-xs font-bold uppercase tracking-wide", band.text)}>{band.label}</p>
             <p className="mt-0.5 text-sm font-semibold text-foreground">
@@ -1112,7 +1114,8 @@ export function FixMistakesPanel({
         </div>
         {edited && !checking ? (
           <p className="mt-3 flex items-start gap-1.5 text-xs text-muted-foreground">
-            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden /> You&apos;ve edited since this check. Run it again to update the score.
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+            This score is from your last full check. Findings below may already reflect your edits — run the check again to update the number.
           </p>
         ) : null}
         {!edited && typeof improvedFrom === "number" && typeof score === "number" && score > improvedFrom ? (
