@@ -63,7 +63,6 @@ import {
   RESUME_CONFLICT_EVENT,
   type ResumeConflictDetail,
 } from "@/lib/api";
-import { flattenEducationList } from "@/lib/educationDisplay";
 import {
   normalizeExperienceList,
 } from "@/lib/resume-date-utils";
@@ -177,6 +176,7 @@ import { TemplateTryOn } from "@/components/resume-canvas/TemplateTryOn";
 import { atsPlainText } from "@/components/resume-canvas/atsPlainText";
 import { summaryVisible, visibleResumeContent } from "@/lib/resume-visible-content";
 import type { CanvasMark } from "@/components/resume-canvas/CanvasInteractionLayer";
+import { TEXT_SIZE_MAX, TEXT_SIZE_MIN } from "@/components/resume-canvas/RichTextToolbar";
 import { type AiBlock, type AiScope, type AiTarget } from "@/components/resume-canvas/AiAssistPanel";
 import { AiAssistPopover, type AiAssistAnchor } from "@/components/resume-canvas/AiAssistPopover";
 import { rebuildLike } from "@/lib/aiFormat";
@@ -1174,16 +1174,10 @@ export default function EditResumePage() {
         resumeData.content as unknown as Record<string, unknown>,
       );
 
-      const flattenedEducation = flattenEducationList(
-        resumeData.content.education,
-      );
-      resumeData.content.education = flattenedEducation.education;
-
+      // Degree and field of study stay separate (the page joins them for display). Merging
+      // the field into the degree here re-saved every resume on open and emptied the field.
       rememberResumeRevision(resumeData);
       setResumeState(resumeData);
-      if (flattenedEducation.changed) {
-        setHasChanges(true);
-      }
       syncAtsScoreDisplayFromResume(resumeData);
 
       // Extract filename from profile picture URL if it exists
@@ -1619,13 +1613,6 @@ export default function EditResumePage() {
         };
 
         setSections(getDefaultSections());
-      }
-
-      if (flattenedEducation.changed) {
-        setSectionsState((prev) => {
-          const educationId = prev.find((s) => s.type === "education")?.id;
-          return educationId ? expandOnlySection(prev, educationId) : prev;
-        });
       }
 
       // Unsaved edits from before a reload / crash: put them back if the server copy is the
@@ -4418,6 +4405,16 @@ export default function EditResumePage() {
     },
     onOpenDetails: (sectionId) => openCanvasPanel("details", sectionId),
     onSectionAi: editorTabs.aiCoach ? (sectionId, entryIndex) => openSectionAi(sectionId, entryIndex) : undefined,
+    textSize: effectiveTypography?.fontSize.body,
+    onTextSize:
+      effectiveTypography && layout
+        ? (delta) => {
+            const next = Math.min(TEXT_SIZE_MAX, Math.max(TEXT_SIZE_MIN, effectiveTypography.fontSize.body + delta * 0.5));
+            if (next === effectiveTypography.fontSize.body) return;
+            setLayout({ ...layout, fontSize: { ...layout.fontSize, body: next } });
+            setHasChanges(true);
+          }
+        : undefined,
     onAskAi: !editorTabs.aiCoach ? undefined : () => {
       // The line under the caret (or the words selected in it), read before anything blurs,
       // and the whole field / job it sits in. An empty line or field: help writing it.

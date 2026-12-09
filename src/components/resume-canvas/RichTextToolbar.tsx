@@ -17,6 +17,8 @@ import {
   Sparkles,
   Underline,
   X,
+  AArrowDown,
+  AArrowUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -53,6 +55,9 @@ export const RICH_ACTIONS: Array<{ cmd: RichCommand; label: string; icon: React.
 /** Shown on the bar: B / I / U, then the lists. Alignment sits under "⋯" with link and clear. */
 const MAIN_ACTIONS = RICH_ACTIONS.slice(0, 5);
 const ALIGN_ACTIONS = RICH_ACTIONS.slice(5);
+/** Body text size range for A−/A+ (same bounds as Style → Body). */
+export const TEXT_SIZE_MIN = 8;
+export const TEXT_SIZE_MAX = 24;
 /** A divider goes before this position on the bar. */
 const LIST_START = 3;
 
@@ -129,8 +134,13 @@ export function RichTextToolbar({
   rootRef,
   onAskAi,
   hidden = false,
+  textSize,
+  onTextSize,
 }: Readonly<{
   rootRef: React.RefObject<HTMLElement | null>;
+  /** Body text size (pt), shown between A− and A+. */
+  textSize?: number;
+  onTextSize?: (delta: 1 | -1) => void;
   /** Another card (item menu, skills, dates…) is open: stay out of its way. */
   hidden?: boolean;
   /** Reword the line under the caret (or the selected words) with the AI Coach. */
@@ -328,6 +338,38 @@ export function RichTextToolbar({
               </button>
             </span>
           ))}
+          {onTextSize ? (
+            <>
+              <span className="mx-0.5 h-4 w-px bg-white/20" aria-hidden />
+              <button
+                type="button"
+                title="Smaller text"
+                aria-label="Smaller text"
+                disabled={textSize !== undefined && textSize <= TEXT_SIZE_MIN}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onTextSize(-1)}
+                className="flex h-7 w-8 items-center justify-center rounded-md hover:bg-white/15 disabled:opacity-40"
+              >
+                <AArrowDown className="h-4 w-4" />
+              </button>
+              {textSize !== undefined ? (
+                <span className="min-w-[2.25rem] text-center text-[11px] tabular-nums text-white/80" aria-live="polite" title="Body text size (pt)">
+                  {textSize}
+                </span>
+              ) : null}
+              <button
+                type="button"
+                title="Bigger text"
+                aria-label="Bigger text"
+                disabled={textSize !== undefined && textSize >= TEXT_SIZE_MAX}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onTextSize(1)}
+                className="flex h-7 w-8 items-center justify-center rounded-md hover:bg-white/15 disabled:opacity-40"
+              >
+                <AArrowUp className="h-4 w-4" />
+              </button>
+            </>
+          ) : null}
           <span className="mx-0.5 h-4 w-px bg-white/20" aria-hidden />
           <button
             type="button"

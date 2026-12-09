@@ -41,3 +41,17 @@ describe("getResumeProcessingMessages", () => {
     expect(messages[0]).toContain("default content");
   });
 });
+
+describe("mapExtractedSectionsToContent: education", () => {
+  it("keeps the field of study in its own field (not merged into the degree)", async () => {
+    const { mapExtractedSectionsToContent } = await import("../resume-data-import");
+    const content = mapExtractedSectionsToContent({
+      education: {
+        sectionType: "education",
+        format: "structured",
+        content: [{ degree: "B.E.", field: "Computer Science Engineering", institution: "BITS Pilani" }],
+      },
+    }) as unknown as { education: Array<{ degree?: string; field?: string }> };
+    expect(content.education[0]).toMatchObject({ degree: "B.E.", field: "Computer Science Engineering" });
+  });
+});

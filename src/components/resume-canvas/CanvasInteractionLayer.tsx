@@ -191,6 +191,9 @@ export interface CanvasInteractionHandlers {
   onAskAi?: () => void;
   /** ✦ on a section (or one entry of it): write it with AI if empty, rewrite it if filled. */
   onSectionAi?: (sectionId: string, entryIndex: number | null) => void;
+  /** Body text size (pt) and A−/A+ on the text toolbar; the same setting as Style → Body. */
+  textSize?: number;
+  onTextSize?: (delta: 1 | -1) => void;
 }
 
 interface Box {
@@ -1034,7 +1037,13 @@ export function CanvasInteractionLayer({
   // Desktop: an "AI" button leads the style toolbar. Phones: a small "AI" chip by the field.
   const askAi = handlers.onAskAi ? () => handlersRef.current.onAskAi?.() : undefined;
   const selectionBar = !isMobile ? (
-    <RichTextToolbar rootRef={rootRef} onAskAi={askAi} hidden={openCards.some(Boolean)} />
+    <RichTextToolbar
+      rootRef={rootRef}
+      onAskAi={askAi}
+      hidden={openCards.some(Boolean)}
+      textSize={handlers.textSize}
+      onTextSize={handlers.onTextSize ? (d) => handlersRef.current.onTextSize?.(d) : undefined}
+    />
   ) : askAi ? (
     <RichFieldAiChip rootRef={rootRef} onAskAi={askAi} />
   ) : null;
