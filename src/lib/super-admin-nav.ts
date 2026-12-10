@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   LayoutDashboard,
+  ListChecks,
   SlidersHorizontal,
   AudioLines,
   Cpu,
@@ -118,6 +119,14 @@ export const SUPER_ADMIN_NAV_GROUPS: SuperAdminNavGroup[] = [
         accent: accent.blue,
         description:
           "Turn resume templates on or off, set their order for every list, and edit each one's name, colours, font and spacing.",
+      },
+      {
+        title: "ATS & Job Match Checks",
+        href: `${SUPER_ADMIN_HOME}/resume-analysis-checks`,
+        icon: ListChecks,
+        accent: accent.emerald,
+        description:
+          "Switch single ATS score checks and Job match parts on or off. Switched-off checks aren't run, scored or shown.",
       },
       {
         title: "Interview Integrity",

@@ -3376,6 +3376,48 @@ export type AdminAiStageRow = {
   current: AiStageConfig & { source: "admin" | "env" | "default" };
   override: AiStageOverride | null;
 };
+/** Same statuses as Super Admin → Features: disabled = Super Admin only, enabled = admins + testers, live / beta = everyone. */
+export type AnalysisItemStatus = "disabled" | "enabled" | "live" | "beta";
+export type AdminAnalysisCheckRow = {
+  id: string;
+  label: string;
+  status: AnalysisItemStatus;
+  source: "rule" | "ai" | "both";
+  needsJobDescription: boolean;
+};
+/** Editor tools Super Admin controls. Keep in step with resumeEditorFeatures.ts in core. */
+export type ResumeEditorFeatureId =
+  | "fixAllWithAi"
+  | "aiRewritesOnTips"
+  | "peerSkills"
+  | "skillPlacement"
+  | "atsParsePreview"
+  | "rewriteForJob"
+  | "jobMatchAiSummary"
+  | "tailorSummary";
+export type AdminEditorFeatureRow = {
+  id: ResumeEditorFeatureId;
+  tab: "ats" | "jobMatch";
+  label: string;
+  description: string;
+  usesAi: boolean;
+  status: AnalysisItemStatus;
+};
+export type AdminResumeAnalysisSettings = {
+  ats: Array<{ id: string; label: string; weightStandalone: number; weightWithJob: number; checks: AdminAnalysisCheckRow[] }>;
+  jobMatch: Array<AdminAnalysisCheckRow & { weight: number }>;
+  features: AdminEditorFeatureRow[];
+  /** Clerk ids or emails that also get Enabled items. */
+  testers: string[];
+};
+export type AnalysisItemKind = "atsCheck" | "jobMatchCheck" | "feature";
+export type ResumeAnalysisSettingsPatch =
+  | { kind: AnalysisItemKind; id: string; status: AnalysisItemStatus }
+  | { testers: string[] };
+type AnalysisItemLists = { atsChecks: string[]; jobMatchChecks: string[]; features: ResumeEditorFeatureId[] };
+/** For the signed-in person: items to hide, and items to tag "Beta". */
+export type ResumeAnalysisConfig = { off: AnalysisItemLists; beta: AnalysisItemLists };
+
 export type AdminAiModelSettings = { stages: AdminAiStageRow[]; build: AiBuildSettings; models: AiModelInfo[] };
 
 export const adminApi = {
@@ -4200,6 +4242,16 @@ export const adminApi = {
 
   deletePlatformFeature: async (key: string): Promise<void> => {
     await apiClient.delete(`/admin/features/${encodeURIComponent(key)}`);
+  },
+
+  /** Super Admin → ATS & Job match checks: switch single checks on or off. */
+  getResumeAnalysisSettings: async (): Promise<AdminResumeAnalysisSettings> => {
+    const response = await apiClient.get<{ data: AdminResumeAnalysisSettings }>("/admin/resume-analysis-checks");
+    return response.data.data;
+  },
+  updateResumeAnalysisSettings: async (patch: ResumeAnalysisSettingsPatch): Promise<AdminResumeAnalysisSettings> => {
+    const response = await apiClient.patch<{ data: AdminResumeAnalysisSettings }>("/admin/resume-analysis-checks", patch);
+    return response.data.data;
   },
 
   /** Super Admin → AI models: model per resume-AI stage, and build-wide switches. */
@@ -6814,6 +6866,18 @@ export const marketingApi = {
 };
 
 export const configApi = {
+  getResumeAnalysisConfig: async (): Promise<ResumeAnalysisConfig> => {
+    const response = await apiClient.get<{ success: boolean; data: Partial<ResumeAnalysisConfig> }>(
+      "/config/resume-analysis",
+    );
+    const lists = (raw?: Partial<AnalysisItemLists>): AnalysisItemLists => ({
+      atsChecks: raw?.atsChecks ?? [],
+      jobMatchChecks: raw?.jobMatchChecks ?? [],
+      features: raw?.features ?? [],
+    });
+    return { off: lists(response.data.data?.off), beta: lists(response.data.data?.beta) };
+  },
+
   getClientCacheVersion: async (): Promise<{
     version: number;
     updatedAt: string;

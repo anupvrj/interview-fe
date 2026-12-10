@@ -171,7 +171,7 @@ export function ATSReportWorkspace({
   };
 
   const v = verdict(r.score);
-  const categories = CATEGORY_ORDER.filter((id) => id !== "jobMatch" && r.categories[id]);
+  const categories = CATEGORY_ORDER.filter((id) => id !== "jobMatch" && r.categories[id]?.checks.length);
   const editorHref = guest ? guest.signUpHref : `/dashboard/resumes/${resumeId}/edit?view=ats`;
   const checkLabels = useMemo(
     () => Object.fromEntries(CATEGORY_ORDER.flatMap((id) => r.categories[id]?.checks ?? []).map((c) => [c.id, c.label])),

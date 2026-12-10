@@ -21,6 +21,8 @@ import { cn } from "@/lib/utils";
 import { ScoreRing, scoreBand } from "./CanvasChrome";
 import type { CanvasMark } from "./CanvasInteractionLayer";
 import { keywordOnResume } from "./jobKeywords";
+import { BetaBadge } from "@/components/ui/beta-badge";
+import type { ResumeEditorFeatureId } from "@/lib/api";
 
 /** Our own check: "{XX%}"-style blanks left by suggestions, which would print as-is. */
 const PLACEHOLDER_CHECK = "placeholderValues" as ATSCheckId;
@@ -454,7 +456,10 @@ function CheckRow({
         aria-expanded={isOpen}
         className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-muted/40"
       >
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{ROW_LABEL[check.id] ?? check.label}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="truncate text-sm font-medium text-foreground">{ROW_LABEL[check.id] ?? check.label}</span>
+          {check.beta ? <BetaBadge /> : null}
+        </span>
         {toFix ? <span className="text-[11px] text-muted-foreground">{toFix} to fix</span> : null}
         <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", incomplete ? "bg-muted text-muted-foreground" : band.className)}>
           {incomplete ? "not checked" : `${score}% · ${handled && check.status === "pass" ? "handled" : band.label}`}
@@ -940,8 +945,11 @@ export function FixMistakesPanel({
   roleOf,
   onAddRoleLine,
   extra,
+  betaTools,
   children,
 }: {
+  /** Tools Super Admin marked Beta: shown with a "Beta" tag. */
+  betaTools?: ReadonlySet<ResumeEditorFeatureId>;
   /** Sample-text notice and "What's left for you": shown under the score. */
   top?: React.ReactNode;
   /** The score before the AI rewrite ("Improve with AI", or the rewrite kept at sign-up). */
@@ -1164,6 +1172,7 @@ export function FixMistakesPanel({
         <div data-testid="fix-all" className="rounded-xl border border-primary/30 bg-primary/5 p-3">
           <p className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
             <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden /> Fix all with AI
+            {betaTools?.has("fixAllWithAi") ? <BetaBadge /> : null}
             {fixAllLocked ? <ProBadge className="bg-primary/15 text-primary" /> : null}
           </p>
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
@@ -1299,7 +1308,7 @@ export function FixMistakesPanel({
           })
         : null}
 
-      {onCheckAtsParse ? <AtsParseCard onCheck={onCheckAtsParse} /> : null}
+      {onCheckAtsParse ? <AtsParseCard onCheck={onCheckAtsParse} beta={betaTools?.has("atsParsePreview")} /> : null}
       {onRestoreSetAside ? <SetAsideLink count={countSetAsideIssues(report)} onRestore={onRestoreSetAside} /> : null}
 
     </div>

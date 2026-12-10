@@ -4,6 +4,7 @@ import { useState } from "react";
 import { EyeOff, Loader2, Plus, RefreshCw } from "lucide-react";
 import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { Chip } from "@/components/ui/chip";
+import { BetaBadge } from "@/components/ui/beta-badge";
 
 export type PeerSkill = { name: string; type?: "technical" | "soft" };
 
@@ -21,8 +22,11 @@ export function PeerSkillsCard({
   onRerun,
   onAdd,
   onDismiss,
+  beta = false,
 }: {
   skills: PeerSkill[];
+  /** Super Admin marked this card Beta. */
+  beta?: boolean;
   role?: string;
   /** The AI check didn't return skills for this role (or the report predates it). */
   unavailable?: boolean;
@@ -39,6 +43,7 @@ export function PeerSkillsCard({
     <div className="flex items-start gap-2">
       <p className="min-w-0 flex-1 text-[13px] font-semibold text-foreground">
         Skills recruiters want{role ? ` for ${role}` : ""}
+        {beta ? <BetaBadge className="ml-1.5 align-middle" /> : null}
         {!unavailable ? (
           <span className="mt-0.5 block text-[11.5px] font-normal text-muted-foreground">Pick the ones you really have. We&apos;ll add them to your Skills.</span>
         ) : null}

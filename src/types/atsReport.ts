@@ -127,6 +127,8 @@ export interface ATSCheckResult {
   score: number;
   issueCount: number;
   issues: ATSIssue[];
+  /** Set on the page (not by the server): Super Admin marked this check Beta. */
+  beta?: boolean;
   parseRate?: number;
   meta?: ATSMatchMeta;
   summary?: ATSCheckSummary;

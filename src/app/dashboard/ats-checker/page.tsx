@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState, Suspense } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useUser } from "@clerk/nextjs";
 import { useRouter, useSearchParams } from "next/navigation";
 import { atsGuestApi, isATSReportV3, resumeApi, userApi, type AtsHistoryEntry } from "@/lib/api";
 import { applyPersistedJobMatchScore } from "@/lib/atsReportNormalize";
 import { insightsFromAtsReport } from "@/lib/ats-insights";
 import { useEntitlements } from "@/hooks/useEntitlements";
+import { useResumeAnalysisConfig } from "@/hooks/useResumeAnalysisConfig";
 import { TrialUpsellDialog } from "@/components/upsell/TrialUpsellDialog";
 import { UpgradeUpsellDialog } from "@/components/upsell/UpgradeUpsellDialog";
 import { useUpsellState } from "@/components/upsell/useUpsellState";
@@ -65,6 +66,9 @@ function DashboardATSCheckerContent() {
   const [rerunning, setRerunning] = useState(false);
   const [processingStep, setProcessingStep] = useState(0);
   const [report, setReport] = useState<ATSReportV3 | null>(null);
+  const { applyToReport } = useResumeAnalysisConfig();
+  // Checks Super Admin switched off are hidden, even in a report saved before the switch.
+  const shownReport = useMemo(() => (report ? applyToReport(report) : null), [report, applyToReport]);
   const [resumeId, setResumeId] = useState<string | null>(null);
   const [jobDescription, setJobDescription] = useState("");
   const [fileName, setFileName] = useState<string | undefined>();
@@ -549,7 +553,7 @@ function DashboardATSCheckerContent() {
 
       {step === "results" && report && resumeId && (
         <ATSReportWorkspace
-          report={report}
+          report={shownReport ?? report}
           resumeId={resumeId}
           resumeTitle={resumeTitle}
           templateName={TEMPLATES_CATALOG.find((t) => t.id === currentTemplateId)?.name}

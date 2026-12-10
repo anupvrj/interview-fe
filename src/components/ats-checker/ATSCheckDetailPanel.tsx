@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Lock } from "lucide-react";
 import { isAdvisoryCheck } from "@/types/atsReport";
+import { BetaBadge } from "@/components/ui/beta-badge";
 import { CheckPanelRouter } from "./panels/CheckPanelRouter";
 
 interface ATSCheckDetailPanelProps {
@@ -40,6 +41,7 @@ export function ATSCheckDetailPanel({
           )}
           <h3 className="break-words text-lg font-bold text-foreground sm:text-xl">
             {check.label}
+            {check.beta ? <BetaBadge className="ml-2 align-middle" /> : null}
           </h3>
           <p className="mt-2 break-words text-sm leading-relaxed text-muted-foreground">
             {check.description}

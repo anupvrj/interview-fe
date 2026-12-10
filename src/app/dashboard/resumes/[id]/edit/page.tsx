@@ -258,6 +258,7 @@ import { debugResumePagination } from "@/lib/debug-resume-pagination";
 import { useResumeEditorHistory } from "@/hooks/useResumeEditorHistory";
 import { useMobileResumeEditor } from "@/hooks/useMobileResumeEditor";
 import { useResumeEditorTabs } from "@/hooks/useResumeEditorTabs";
+import { useResumeAnalysisConfig } from "@/hooks/useResumeAnalysisConfig";
 import type { ResumeEditorLayout } from "@/lib/resume-editor-history";
 import { NOT_IN_PLAN, featureOffMessage, resumeRefusalFrom, useResumePolicyGuard, type ResumeFeature } from "@/components/b2b/student/ResumePolicyGuard";
 import { ResumeFeatureGate, ResumeFeatureOffNotice } from "@/components/b2b/student/ResumePolicyNotice";
@@ -405,6 +406,8 @@ export default function EditResumePage() {
   const aiOff = resumePolicy.featureOff.aiWriter;
   const { invalidate } = useDashboardInvalidation();
   const atsOff = resumePolicy.featureOff.atsCheck;
+  // Super Admin switches for single ATS checks and the tools inside the ATS / Job match tabs.
+  const { isFeatureOn: editorFeatureOn, betaTools, applyToReport } = useResumeAnalysisConfig();
   const [hasChanges, setHasChanges] = useState(false);
   const [autoSaving, setAutoSaving] = useState(false);
   const [refreshingATS, setRefreshingATS] = useState(false);
@@ -3603,7 +3606,9 @@ export default function EditResumePage() {
     return counts;
   }, [sections, resume?.content]);
 
-  const atsReportV3 = resume?.atsFeedback && isATSReportV3(resume.atsFeedback) ? resume.atsFeedback : null;
+  const savedAtsReport = resume?.atsFeedback && isATSReportV3(resume.atsFeedback) ? resume.atsFeedback : null;
+  // Switched-off checks are hidden at once, even in a report saved before the switch.
+  const atsReportV3 = useMemo(() => (savedAtsReport ? applyToReport(savedAtsReport) : null), [savedAtsReport, applyToReport]);
   // Authoritative score = last full check only. Edits clear displayAtsScore; fast rescore
   // must not restore it, so the ring stays frozen and the panel stays "needs recheck".
   const lastFullAtsScore =
@@ -3798,7 +3803,8 @@ export default function EditResumePage() {
   );
   // Skills recruiters for this role usually look for: a checklist inside the ATS score panel.
   const peerSkills = useMemo(() => {
-    const report = resume?.atsFeedback && isATSReportV3(resume.atsFeedback) ? resume.atsFeedback : null;
+    if (!editorFeatureOn("peerSkills")) return null;
+    const report = atsReportV3;
     const peer = report ? Object.values(report.categories ?? {}).flatMap((c) => c?.checks ?? []).find((c) => c.id === "peerBenchmarking") : undefined;
     const dismissed = new Set(resume?.aiBuildMeta?.dismissed ?? []);
     if (!report || !peer || dismissed.has("peerskills")) return null;
@@ -3812,7 +3818,7 @@ export default function EditResumePage() {
       .map((s) => ({ name: s.name, type: s.type }))
       .slice(0, 12);
     return missing.length ? { skills: missing, role, unavailable: false } : null;
-  }, [resume?.content, resume?.aiBuildMeta, resume?.atsFeedback]);
+  }, [resume?.content, resume?.aiBuildMeta, atsReportV3, editorFeatureOn]);
   // An AI-built resume opens with its score: run the check once, on first open.
   const autoAtsRanRef = useRef(false);
   useEffect(() => {
@@ -5397,7 +5403,7 @@ export default function EditResumePage() {
                   showCanvasNotice(`Added a line under ${role.title}. Undo takes it out.`);
                   return true;
                 }}
-                onCheckAtsParse={checkAtsParse}
+                onCheckAtsParse={editorFeatureOn("atsParsePreview") ? checkAtsParse : undefined}
                 onAddSkill={addSkillFromJob}
                 hiddenGroups={hiddenFixGroups}
                 onHiddenGroupsChange={updateHiddenFixGroups}
@@ -5428,16 +5434,18 @@ export default function EditResumePage() {
                 onRestoreSetAside={restoreSetAside}
                 improvedFrom={resume.atsImprovementMeta?.previousScore}
                 onRecheck={handleCheckATS}
-                onFixAll={aiOff ? undefined : () => void handleFixAllWithAi()}
+                onFixAll={aiOff || !editorFeatureOn("fixAllWithAi") ? undefined : () => void handleFixAllWithAi()}
                 fixAllLocked={!!entitlements && !canUse("oneClickResumeOptimizer")}
-                skillPlacement={aiOff ? undefined : skillPlacementApi}
+                skillPlacement={aiOff || !editorFeatureOn("skillPlacement") ? undefined : skillPlacementApi}
                 fixingAll={fixingAll}
                 onTailor={aiOff || !editorTabs.jobMatch ? undefined : () => openCanvasPanel("tailor")}
-                aiOff={aiOff}
+                aiOff={aiOff || !editorFeatureOn("aiRewritesOnTips")}
+                betaTools={betaTools}
                 targetRole={resume.content.personalInfo?.portfolio}
                 extra={
                   peerSkills ? (
                     <PeerSkillsCard
+                      beta={betaTools.has("peerSkills")}
                       skills={peerSkills.skills}
                       role={peerSkills.role}
                       unavailable={peerSkills.unavailable}
@@ -5466,7 +5474,7 @@ export default function EditResumePage() {
                 )}
                   <ATSReportView
                   key={`${resume.atsScore ?? 0}-${resume.jobMatchScore ?? "none"}-${isATSReportV3(resume.atsFeedback) ? resume.atsFeedback.issueCount : 0}-${resume.atsImprovementMeta?.improvedAt ?? "fresh"}`}
-                  feedback={resume.atsFeedback}
+                  feedback={atsReportV3 ?? resume.atsFeedback}
                   jobMatchScore={resume.jobMatchScore}
                   resumeId={resume.resumeId}
                   embedded
@@ -9088,7 +9096,11 @@ export default function EditResumePage() {
                       if (target) requestAnimationFrame(() => setActiveMarkIds([target.id]));
                     }}
                     summaryText={htmlToPlainText(resume.profileSummary ?? "")}
-                    onApplySummary={(text) => commitCanvasFieldRef.current?.("@profileSummary", `<p>${escapeHtmlText(text)}</p>`)}
+                    onApplySummary={
+                      editorFeatureOn("tailorSummary")
+                        ? (text) => commitCanvasFieldRef.current?.("@profileSummary", `<p>${escapeHtmlText(text)}</p>`)
+                        : undefined
+                    }
                     targetRole={resume.content.personalInfo?.portfolio}
                     jobDescription={lastMatchedJd ?? resume.atsScoringContext?.lastJobDescription ?? ""}
                     match={resume.jobMatchFeedback ?? null}
@@ -9111,8 +9123,9 @@ export default function EditResumePage() {
                       return handleRunJobMatch(jd);
                     }}
                     onUndo={handleUndo}
-                    onTailor={(jd) => handleRequestMatchJobDescription(jd)}
+                    onTailor={editorFeatureOn("rewriteForJob") ? (jd) => handleRequestMatchJobDescription(jd) : undefined}
                     onAddSkill={addSkillFromJob}
+                    betaTools={betaTools}
                   />
                 </ResumeFeatureGate>
               </div>
@@ -9710,6 +9723,7 @@ export default function EditResumePage() {
               if (feature && resumePolicy.featureOff[feature]) return false;
               return (
                 (editorTabs.ats || (a.id !== "fix-all" && a.id !== "check")) &&
+                (editorFeatureOn("fixAllWithAi") || a.id !== "fix-all") &&
                 (editorTabs.jobMatch || a.id !== "tailor") &&
                 (editorTabs.aiCoach || (a.id !== "coach" && !a.id.startsWith("ai-")))
               );

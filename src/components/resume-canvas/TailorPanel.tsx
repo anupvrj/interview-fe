@@ -2,12 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, EyeOff, FileText, Loader2, RotateCcw, Sparkles, Target, X, XCircle } from "lucide-react";
-import { resumeApi, type Resume } from "@/lib/api";
+import { resumeApi, type Resume, type ResumeEditorFeatureId } from "@/lib/api";
 import { resumeRefusalFrom } from "@/components/b2b/student/ResumePolicyGuard";
 import type { ATSCheckId, ATSCheckResult, ATSReportV3 } from "@/types/atsReport";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { OverflowMenu } from "@/components/ui/overflow-menu";
+import { BetaBadge } from "@/components/ui/beta-badge";
 import { cn } from "@/lib/utils";
 import { ScoreRing } from "./CanvasChrome";
 import { SuggestionPicker } from "./SuggestionPicker";
@@ -77,6 +78,7 @@ export function TailorPanel({
   onApplySummary,
   onUndo,
   targetRole,
+  betaTools,
 }: {
   /** Current resume text (lower-cased): keywords move to "found" as you add them. */
   resumeText: string;
@@ -89,7 +91,8 @@ export function TailorPanel({
   onToggleExclude: (keyword: string) => void;
   /** Compare: a rejected promise shows the error under the job box (the text stays). */
   onCheck: (jobDescription: string) => Promise<void> | void;
-  onTailor: (jobDescription: string) => void;
+  /** "Rewrite for this job". Absent: no button (switched off by Super Admin). */
+  onTailor?: (jobDescription: string) => void;
   /** User confirms they have a missing skill → add it to Skills. */
   onAddSkill: (skill: string) => void;
   /** Last ATS report, for the job checklist. */
@@ -102,6 +105,8 @@ export function TailorPanel({
   /** Undo the last change (the summary option just put in). */
   onUndo?: () => void;
   targetRole?: string;
+  /** Tools Super Admin marked Beta: shown with a "Beta" tag. */
+  betaTools?: ReadonlySet<ResumeEditorFeatureId>;
 }) {
   const [draft, setDraft] = useState(jobDescription);
   const [editing, setEditing] = useState(!match);
@@ -265,17 +270,27 @@ export function TailorPanel({
           <ScoreRing score={shownScore} size={56} />
           <div className="min-w-0 flex-1">
             <span className={cn("inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold", pill.className)}>{pill.label}</span>
-            {match.headline ? <p className="mt-1 text-sm font-medium text-foreground">{match.headline}</p> : null}
+            {match.headline ? (
+              <p className="mt-1 text-sm font-medium text-foreground">
+                {match.headline}
+                {betaTools?.has("jobMatchAiSummary") ? <BetaBadge className="ml-1.5 align-middle" /> : null}
+              </p>
+            ) : null}
           </div>
         </div>
         {match.summary ? <p className="mt-2 text-xs text-muted-foreground">{match.summary}</p> : null}
-        <Button type="button" size="sm" className="mt-3 w-full" onClick={() => onTailor(jobDescription)} disabled={tailoring}>
-          {tailoring ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
-          {tailoring ? "Rewriting for this job…" : "Rewrite for this job"}
-        </Button>
-        <p className="mt-1.5 text-[11px] text-muted-foreground">
-          {tailoring ? "About a minute." : "Uses only what's already in your resume. You choose: a new copy or this one."}
-        </p>
+        {onTailor ? (
+          <>
+            <Button type="button" size="sm" className="mt-3 w-full" onClick={() => onTailor(jobDescription)} disabled={tailoring}>
+              {tailoring ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
+              {tailoring ? "Rewriting for this job…" : "Rewrite for this job"}
+              {betaTools?.has("rewriteForJob") ? <BetaBadge className="ml-1.5" /> : null}
+            </Button>
+            <p className="mt-1.5 text-[11px] text-muted-foreground">
+              {tailoring ? "About a minute." : "Uses only what's already in your resume. You choose: a new copy or this one."}
+            </p>
+          </>
+        ) : null}
       </section>
 
       <section className="space-y-2">
@@ -353,6 +368,7 @@ export function TailorPanel({
                   <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
                   <span className="min-w-0 flex-1">
                     <span className="font-semibold text-foreground">Summary</span>
+                    {betaTools?.has("tailorSummary") ? <BetaBadge className="ml-1.5 align-middle" /> : null}
                     <span className="block text-muted-foreground">Point your summary at this job, using only what you already wrote.</span>
                   </span>
                 </div>
