@@ -3,14 +3,21 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { button, cleanup, click, flush, render } from "@/test-utils/render";
 import { AiAssistPanel } from "../AiAssistPanel";
 import { SuggestionPicker } from "../SuggestionPicker";
+import type { FixItem } from "../FixMistakesPanel";
 
 const REWRITE = "Closed the books for four entities in five working days.";
 const aiSection = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api", () => ({ resumeApi: { aiRewrite: async () => ["Closed the books for four entities in five working days."], aiSection } }));
+const aiRewrite = vi.hoisted(() => vi.fn(async (_: Record<string, unknown>) => ["Closed the books for four entities in five working days."]));
+vi.mock("@/lib/api", () => ({ resumeApi: { aiRewrite, aiSection } }));
 vi.mock("@/lib/analytics/productEvents", () => ({ track: () => undefined }));
 vi.mock("@/components/b2b/student/ResumePolicyGuard", () => ({ resumeRefusalFrom: () => null }));
 vi.mock("../SuggestionPicker", () => ({
-  SuggestionPicker: ({ onApply }: Parameters<typeof SuggestionPicker>[0]) => <button onClick={() => onApply(REWRITE)}>use it</button>,
+  SuggestionPicker: ({ onApply }: Parameters<typeof SuggestionPicker>[0]) => (
+    <>
+      <button onClick={() => onApply(REWRITE, true)}>use it</button>
+      <button onClick={() => onApply(REWRITE, false)}>use it, blank not filled</button>
+    </>
+  ),
 }));
 
 Element.prototype.scrollTo ??= () => undefined;
@@ -62,6 +69,56 @@ describe("AI Refine on one bullet", () => {
   it("the same bullet: replaced", async () => {
     const onApply = await openWith(() => `${LINE}.`);
     expect(onApply).toHaveBeenCalledWith(REWRITE, at, `${LINE}.`);
+  });
+});
+
+describe("AI Refine on a line the ATS check flagged", () => {
+  const LINE = "Mentored 5 data engineers and led the weekly design review";
+  const at = { path: "experience.0.description", index: 0 };
+  const target = { path: at.path, kind: "bullet" as const, text: LINE, at, requestId: 1 };
+  const finding = {
+    id: "interviewRisks:1",
+    check: { id: "interviewRisks" },
+    issue: { title: "Unclear impact of mentoring", description: "No outcome is given.", fixBody: "Add measurable outcomes.", excerpt: LINE },
+  } as unknown as FixItem;
+
+  async function refine(props: Partial<Parameters<typeof AiAssistPanel>[0]> = {}) {
+    aiRewrite.mockClear();
+    const onFindingsFixed = vi.fn();
+    render(<AiAssistPanel target={target} textAt={() => LINE} onApply={() => at} findings={[finding]} onFindingsFixed={onFindingsFixed} {...props} />);
+    click(button("Rephrase"));
+    await flush();
+    return { onFindingsFixed, sent: aiRewrite.mock.calls[0][0] };
+  }
+
+  it("names the finding and asks the AI to fix it, along with how the person wants it", async () => {
+    const { sent } = await refine();
+    expect(document.querySelector('[data-testid="ai-ats-findings"]')?.textContent).toContain("Unclear impact of mentoring");
+    expect(sent).toMatchObject({ goal: "Unclear impact of mentoring — No outcome is given. — Add measurable outcomes.", instruction: "More professional" });
+  });
+
+  it("marks it fixed with the line that went in", async () => {
+    const { onFindingsFixed } = await refine();
+    click(button("use it"));
+    expect(onFindingsFixed).toHaveBeenCalledWith([finding], REWRITE);
+  });
+
+  it("not when the figure it asks for wasn't given", async () => {
+    const { onFindingsFixed } = await refine();
+    click(button("use it, blank not filled"));
+    expect(onFindingsFixed).not.toHaveBeenCalled();
+  });
+
+  it("only some words selected: still told about it, and only those words are reworded", async () => {
+    const { sent } = await refine({ target: { ...target, selection: { text: "led the weekly design review", start: 30 } } });
+    expect(sent.goal).toMatch(/^Reword only this phrase.*Also fix this: Unclear impact of mentoring/);
+  });
+
+  it("a line with nothing flagged: no goal, nothing marked", async () => {
+    const { onFindingsFixed, sent } = await refine({ findings: [] });
+    click(button("use it"));
+    expect(sent.goal).toBeUndefined();
+    expect(onFindingsFixed).not.toHaveBeenCalled();
   });
 });
 

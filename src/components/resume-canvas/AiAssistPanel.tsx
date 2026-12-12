@@ -10,6 +10,8 @@ import { resumeRefusalFrom } from "@/components/b2b/student/ResumePolicyGuard";
 import { looseText, type SuggestionAt } from "@/lib/suggestionApply";
 import { spliceSelection, type AiSelection, type SelectedLines } from "@/lib/aiSelection";
 import { SuggestionPicker } from "./SuggestionPicker";
+import { findingAdvice, findingGoal, findingMinWords, findingNeedsDetails } from "./findingRewrite";
+import type { FixItem } from "./FixMistakesPanel";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { saveMockFocusLines } from "@/lib/mockFocusLines";
@@ -86,6 +88,10 @@ export type AiAssistPanelProps = {
   /** Put a chosen version of the block in; false when it couldn't (the page changed meanwhile). */
   onApplyBlock?: (block: AiBlock, entries: Array<{ index: number; lines: string[] }>) => boolean;
   targetRole?: string;
+  /** Open ATS findings about what's being rewritten: the AI fixes them too, as Rewrite on their cards does. */
+  findings?: FixItem[];
+  /** `line` went in and answers these findings. */
+  onFindingsFixed?: (findings: FixItem[], line: string) => void;
   /** Left out when that tab is switched off: its shortcut card is hidden. */
   onTailor?: () => void;
   onFixMistakes?: () => void;
@@ -111,10 +117,14 @@ export function AiAssistPanel({
   evidence,
   layout = "panel",
   onClose,
+  findings = [],
+  onFindingsFixed,
 }: AiAssistPanelProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
+  /** The findings the options were written for (they leave `findings` once one goes in). */
+  const [asked, setAsked] = useState<FixItem[]>([]);
   /** "Practice defending this line": interview follow-ups for the line. */
   const [defend, setDefend] = useState<{ question: string; showWith: string }[] | null>(null);
   const [defendLoading, setDefendLoading] = useState(false);
@@ -153,6 +163,7 @@ export function AiAssistPanel({
   resetKeyRef.current = resetKey;
   useEffect(() => {
     setSuggestions([]);
+    setAsked([]);
     setBlockOptions([]);
     setAppliedOption(null);
     setDefend(null);
@@ -206,6 +217,10 @@ export function AiAssistPanel({
       return;
     }
     const how = (instructionOverride ?? instruction).trim();
+    // "Rewrite" after one went in: still for the same findings.
+    const fixing = findings.length ? findings : asked;
+    const each = Math.floor(400 / Math.max(1, fixing.length));
+    const need = fixing.map((f) => findingGoal(f.issue).slice(0, each)).join(" Also: ");
     setLoading(true);
     setError(null);
     track("resume_ai_enhancement_requested", { kind: span ? `${target.kind}_selection` : String(target.kind) });
@@ -218,11 +233,13 @@ export function AiAssistPanel({
         targetRole,
         instruction: how || undefined,
         goal: span
-          ? `Reword only this phrase, taken from the line "${currentText.slice(0, 300)}". Reply with a phrase that fits back in its place in that sentence, not a whole new bullet.`
-          : undefined,
+          ? `Reword only this phrase, taken from the line "${currentText.slice(0, 300)}". Reply with a phrase that fits back in its place in that sentence, not a whole new bullet.${need ? ` Also fix this: ${need}` : ""}`
+          : need || undefined,
+        minWords: span ? undefined : fixing.map((f) => findingMinWords(f.issue)).find(Boolean),
       });
       if (resetKeyRef.current !== resetKey) return;
       setSuggestions(out);
+      setAsked(fixing);
       if (out.length === 0) setError("No better wording found — try adding a little more detail first.");
     } catch (e) {
       setError(resumeRefusalFrom(e)?.message ?? "Couldn't get suggestions right now. Your resume is unchanged — try again in a moment.");
@@ -256,7 +273,10 @@ export function AiAssistPanel({
         sectionTitle: block.sectionTitle,
         entries,
         note: note.trim() || undefined,
-        instruction: how || undefined,
+        instruction:
+          [how, findings.length && `Also fix what the ATS check found: ${findings.map((f) => `“${(f.issue.excerpt ?? "").slice(0, 40)}” ${f.issue.title}`).join("; ")}`]
+            .filter(Boolean)
+            .join(". ") || undefined,
         targetRole: block.context.targetRole,
         seniority: block.context.seniority,
         industry: block.context.industry,
@@ -392,6 +412,7 @@ export function AiAssistPanel({
     hasResults ||
     editOpen ||
     needsNoteField ||
+    findings.length > 0 ||
     !!evidenceHit?.sources.length ||
     isSampleText(target?.text ?? "") ||
     (!target && !block);
@@ -483,6 +504,15 @@ export function AiAssistPanel({
             </p>
           ) : null}
 
+          {findings.length ? (
+            <p data-testid="ai-ats-findings" className="text-xs text-muted-foreground">
+              <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-amber-500 align-middle" aria-hidden />
+              AI will also work on the ATS point{findings.length === 1 ? "" : "s"} here:{" "}
+              <span className="font-medium text-foreground">{findings.map((f) => f.issue.title).join(" · ")}</span>
+              {findings.length === 1 && findingAdvice(findings[0].issue) ? `. ${findingAdvice(findings[0].issue)}` : null}
+            </p>
+          ) : null}
+
           {loading || defendLoading ? (
             <p className="text-xs text-muted-foreground">
               <Loader2 className="mr-1 inline h-3.5 w-3.5 animate-spin" aria-hidden />
@@ -495,10 +525,12 @@ export function AiAssistPanel({
             <SuggestionPicker
               key={targetKey}
               options={suggestions}
+              fixesFinding={asked.length > 0}
+              needsDetails={asked.some((f) => findingNeedsDetails(f.issue))}
               rewriting={loading}
               onRewrite={() => void run()}
               onUndo={onUndo}
-              onApply={(text) => {
+              onApply={(text, fixed) => {
                 const spliced = selection ? spliceSelection(currentText, selection, text) : null;
                 if (selection && !spliced) return false;
                 const line = spliced ? spliced.text : text;
@@ -508,6 +540,7 @@ export function AiAssistPanel({
                   wordings.current.push(line);
                   setLineDraft(null);
                   if (spliced) setSelection(spliced.selection);
+                  if (fixed && asked.length) onFindingsFixed?.(asked, line);
                 }
                 return !!at;
               }}

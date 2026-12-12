@@ -23,6 +23,7 @@ import type { CanvasMark } from "./CanvasInteractionLayer";
 import { isSampleLine } from "@/lib/sampleText";
 import { keywordOnResume } from "./jobKeywords";
 import { BetaBadge } from "@/components/ui/beta-badge";
+import { findingGoal, findingMinWords, findingNeedsDetails } from "./findingRewrite";
 import type { ResumeEditorFeatureId } from "@/lib/api";
 
 /** Our own check: "{XX%}"-style blanks left by suggestions, which would print as-is. */
@@ -335,6 +336,25 @@ export function buildFixItems(
       });
     }),
   }));
+}
+
+/** Can AI reword the line this finding quotes? (Not a typo's word, a blank, or a date / section finding.) */
+function canRewriteFinding({ check, quote, wordFix }: FixItem): boolean {
+  return !wordFix && check.id !== PLACEHOLDER_CHECK && !STRUCTURE_CHECKS.has(check.id) && quote.split(/\s+/).length >= 4 && !/^(sample|your)\b/i.test(quote);
+}
+
+/** The open findings about this text that a rewrite of it can fix, the picked card's first. */
+export function findingsOnText(groups: Array<{ items: FixItem[] }>, resolved: Set<string>, lines: string[], activeId?: string | null): FixItem[] {
+  const texts = lines.map(squash).filter((t) => t.split(" ").length >= 4);
+  const titles = new Set<string>();
+  return groups
+    .flatMap((g) => g.items)
+    .filter((i) => !i.incomplete && !resolved.has(i.id) && canRewriteFinding(i) && !isOrphanSkillsFinding(i.issue))
+    // The quote is (part of) the line, or the line is part of the quote.
+    .filter((i) => texts.some((t) => t.includes(squash(i.quote)) || squash(i.quote).includes(t)))
+    .sort((a, b) => Number(b.id === activeId) - Number(a.id === activeId))
+    .filter((i) => !titles.has(i.issue.title) && titles.add(i.issue.title))
+    .slice(0, 3);
 }
 
 /**
@@ -674,7 +694,7 @@ function IssueCard({
    * Put a reworded sentence in (edited or not). `previous`: what this card last put in and
    * where, so applying another option replaces it. Returns where it went, or null.
    */
-  onApplyRewrite?: (text: string, previous: { at: SuggestionAt; text: string } | null) => SuggestionAt | null;
+  onApplyRewrite?: (text: string, previous: { at: SuggestionAt; text: string } | null, fixed: boolean) => SuggestionAt | null;
   onUndo?: () => void;
   onIgnore: () => void;
   /** "I've handled it": hides the card until the next check (doesn't change the score). */
@@ -708,16 +728,10 @@ function IssueCard({
     !!excerpt && !isWord && !isBlank && !!issue.rewriteSuggestion && issue.rewriteSuggestion.trim() !== excerpt;
   // A finding about a role as a whole (it quotes the role's heading): add a line there instead.
   const role = excerpt && roleOf && onAddRoleLine && !isWord && !isBlank ? roleOf(excerpt) : null;
-  const canAskAi =
-    !aiOff && !role && !!excerpt && !isWord && !isBlank && !STRUCTURE_CHECKS.has(check.id) && excerpt.split(/\s+/).length >= 4 && !/^(sample|your)\b/i.test(excerpt);
+  const canAskAi = !aiOff && !role && canRewriteFinding(item);
   const howToFix = issue.fixBody || issue.suggestion;
   /** Generic / vague lines: coach suggestions are starters — user must add real details. */
-  const needsDetails =
-    !isWord &&
-    !isBlank &&
-    /vague|generic|lack of specific|too general|not specific|add (more )?detail|specificity|without (clear |concrete )?detail/i.test(
-      `${issue.title} ${issue.description} ${howToFix ?? ""}`,
-    );
+  const needsDetails = !isWord && !isBlank && findingNeedsDetails(issue);
   // Skills listed but never shown in the work: these need adding in the right place, not replacing.
   const orphanSkills =
     check.id === "skillEvidence" && skillPlacement && /orphan|not (evidenced|shown|backed|mentioned)|listed but/i.test(`${issue.title} ${issue.description}`)
@@ -749,7 +763,7 @@ function IssueCard({
     setAi({ loading: true, options: [] });
     if (role) {
       try {
-        const goal = [issue.title, issue.description, howToFix].filter(Boolean).join(" — ");
+        const goal = findingGoal(issue);
         const options = await resumeApi.aiRewrite({ text: role.lines.join("\n") || role.title, kind: "newBullet", role: role.title, company: role.company, targetRole, goal });
         setAi({ loading: false, options, error: options.length ? undefined : "Couldn't write a new line from what this role already says. Add one yourself on the page." });
       } catch (e) {
@@ -758,14 +772,11 @@ function IssueCard({
       return;
     }
     try {
-      const goal = [issue.title, issue.description, howToFix].filter(Boolean).join(" — ");
-      // "Too short" findings say the floor ("recommended: 10–35"); options below it wouldn't fix anything.
-      const floor = /too short/i.test(issue.title ?? "") ? Number(issue.description?.match(/recommended:?\s*(\d+)/i)?.[1]) || 10 : undefined;
       // Options replace the whole bullet, so the AI rewrites the whole bullet (keeping all of it),
       // not just the part the finding quotes.
       const line = lineOf?.(excerpt) ?? excerpt;
       const focus = line !== excerpt ? ` — the problem is in: “${excerpt}”` : "";
-      const options = await resumeApi.aiRewrite({ text: line, kind: "bullet", targetRole, goal: `${goal}${focus}`, minWords: floor });
+      const options = await resumeApi.aiRewrite({ text: line, kind: "bullet", targetRole, goal: `${findingGoal(issue)}${focus}`, minWords: findingMinWords(issue) });
       setAi({ loading: false, options, error: options.length ? undefined : "No better wording found." });
     } catch (e) {
       setAi({ loading: false, options: [], error: resumeRefusalFrom(e)?.message ?? "Couldn't reach AI. Try again." });
@@ -868,6 +879,7 @@ function IssueCard({
       {showPicker ? (
         <SuggestionPicker
           options={suggestions}
+          fixesFinding
           needsDetails={needsDetails}
           applyLabel={needsDetails ? "Put in after editing" : "Put this in"}
           onRewrite={canAskAi ? () => void rewrite() : undefined}
@@ -880,8 +892,8 @@ function IssueCard({
                 }
               : undefined
           }
-          onApply={(text) => {
-            const at = onApplyRewrite!(text, applied);
+          onApply={(text, fixed) => {
+            const at = onApplyRewrite!(text, applied, fixed);
             if (at) setAppliedStack((stack) => [...stack, { at, text }]);
             return !!at;
           }}
@@ -1001,8 +1013,8 @@ export function FixMistakesPanel({
   lineOf?: (quote: string) => string | null;
   /** Live placeholder findings (sample text the report may not know about yet). */
   livePlaceholders?: ATSIssue[];
-  /** Put a (possibly edited) reworded sentence in; returns where it went, or null. */
-  onApplyRewrite?: (item: FixItem, text: string, previous: { at: SuggestionAt; text: string } | null) => SuggestionAt | null;
+  /** Put a (possibly edited) reworded sentence in (`fixed`: it answers the finding); returns where it went, or null. */
+  onApplyRewrite?: (item: FixItem, text: string, previous: { at: SuggestionAt; text: string } | null, fixed: boolean) => SuggestionAt | null;
   onUndo?: () => void;
   /** Suggestion types the user switched off (their cards and page marks are hidden). */
   hiddenGroups?: Set<string>;
@@ -1103,8 +1115,8 @@ export function FixMistakesPanel({
     };
   const rewriteFor = (item: FixItem) =>
     onApplyRewrite
-      ? (text: string, previous: { at: SuggestionAt; text: string } | null) => {
-          const at = onApplyRewrite(item, text, previous);
+      ? (text: string, previous: { at: SuggestionAt; text: string } | null, fixed: boolean) => {
+          const at = onApplyRewrite(item, text, previous, fixed);
           if (at) {
             if (item.quote) setKeepQuotes((prev) => new Set(prev).add(squash(item.quote)));
             setPinned((prev) => (prev.has(item.id) ? prev : new Map(prev).set(item.id, item)));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildFixItems, fixMarks, placeholderFindingsToIssues, sampleCapText, withoutSetAside, placeholderIssues, typoWord } from "../FixMistakesPanel";
+import { buildFixItems, findingsOnText, fixMarks, placeholderFindingsToIssues, sampleCapText, withoutSetAside, placeholderIssues, typoWord } from "../FixMistakesPanel";
 import { isAdvisoryCheck, type ATSIgnoredIssue, type ATSReportV3 } from "@/types/atsReport";
 
 describe("placeholderIssues", () => {
@@ -291,5 +291,32 @@ describe("sample text set aside", () => {
         { checkId: "credibility", issueKey: "Vague|Tech Company Inc.", ignoredAt: "" },
       ]),
     ).toEqual(["Tech Company Inc."]);
+  });
+});
+
+describe("findingsOnText", () => {
+  const LINE = "Mentored 5 data engineers and led the platform guild's weekly design review.";
+  const issue = (title: string, excerpt: string, more = {}) => ({ title, description: "", excerpt, kind: "negative", ...more });
+  const report = (issues: object[], id = "interviewRisks") =>
+    ({ categories: { hrRedFlags: { checks: [{ id, status: "warn", score: 60, issues }] } } }) as unknown as ATSReportV3;
+  const titles = (r: ATSReportV3, text = LINE, resolved = new Set<string>(), active?: string) =>
+    findingsOnText(buildFixItems(r, `${LINE}\nBuilt the ingestion service in Go for 3 teams`), resolved, [text], active).map((i) => i.issue.title);
+
+  it("finds what is flagged on the line, by all or part of it", () => {
+    const r = report([issue("Unclear impact", LINE), issue("Vague scope", "led the platform guild's weekly design review"), issue("Other line", "Built the ingestion service in Go")]);
+    expect(titles(r)).toEqual(["Unclear impact", "Vague scope"]);
+    expect(titles(r, "Built the ingestion service in Go for 3 teams")).toEqual(["Other line"]);
+  });
+
+  it("puts the picked card first and leaves out what is done", () => {
+    const r = report([issue("Unclear impact", LINE), issue("Vague scope", LINE)]);
+    const items = buildFixItems(r, LINE).flatMap((g) => g.items);
+    expect(titles(r, LINE, new Set(), items[1].id)).toEqual(["Vague scope", "Unclear impact"]);
+    expect(titles(r, LINE, new Set([items[0].id]))).toEqual(["Vague scope"]);
+  });
+
+  it("leaves out what a rewrite of the line can't fix: a typo's word, dates and sections", () => {
+    expect(titles(report([issue("Typo", "Mentored", { alternatives: ["Coached"] })], "spellingGrammar"))).toEqual([]);
+    expect(titles(report([issue("Dates differ", LINE)], "datesLinksConsistency"))).toEqual([]);
   });
 });

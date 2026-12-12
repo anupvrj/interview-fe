@@ -114,7 +114,7 @@ import { AddSectionDialog, ADDABLE_SECTIONS } from "@/components/resume-canvas/A
 import { TemplatesPanel } from "@/components/resume-canvas/TemplatesPanel";
 import { ShareLinkDialog } from "@/components/resume-canvas/ShareLinkDialog";
 import { parseTags, serialiseTags } from "@/components/resume-canvas/TagListPopover";
-import { FixMistakesPanel, buildFixItems, fixMarks, placeholderFindingsToIssues, withoutSetAside, type FixItem } from "@/components/resume-canvas/FixMistakesPanel";
+import { FixMistakesPanel, buildFixItems, findingsOnText, fixMarks, placeholderFindingsToIssues, withoutSetAside, type FixItem } from "@/components/resume-canvas/FixMistakesPanel";
 import { reportPage, reportPageText, type ReportPage } from "@/components/resume-canvas/reportPage";
 import { AtsIssuePeekBar } from "@/components/resume-canvas/AtsIssuePeekBar";
 import { SampleTextNotice } from "@/components/resume-canvas/SampleTextNotice";
@@ -171,7 +171,7 @@ import {
 import { useEntitlements } from "@/hooks/useEntitlements";
 import { useDashboardInvalidation } from "@/hooks/useDashboardInvalidation";
 import { applyAtsIssueFixToResume } from "@/lib/atsIssueApply";
-import { applySuggestion, lineContaining, replaceLines, textAtLocation, type SuggestionAt } from "@/lib/suggestionApply";
+import { applySuggestion, lineContaining, looseText, replaceLines, textAtLocation, type SuggestionAt } from "@/lib/suggestionApply";
 import { moveSectionWithinColumn, organizeSectionColumns, sectionMoveBounds } from "@/lib/sectionLayout";
 import { fetchTemplateCssForPdf, serializeResumePagesHtml } from "@/lib/resume-pdf-export";
 import { waitForResumePaginationSettled } from "@/lib/wait-for-resume-pagination";
@@ -2790,16 +2790,31 @@ export default function EditResumePage() {
    * so the next full check doesn't flag it all over again (editing it later lifts that).
    */
   const recordFixedLine = useCallback(
-    (check: import("@/types/atsReport").ATSCheckResult, issue: import("@/types/atsReport").ATSIssue, text: string) => {
+    async (findings: Pick<FixItem, "check" | "issue">[], text: string) => {
       const line = text.trim();
       if (!resumeId || !line) return;
-      void resumeApi
-        .ignoreATSIssue(resumeId, { checkId: check.id, issue, reason: "fixed", line })
-        // Only the list: the report and score follow from the save's re-score.
-        .then((updated) => setResumeState((prev) => (prev ? { ...prev, atsIgnoredIssues: updated.atsIgnoredIssues } : prev)))
-        .catch((error) => console.warn("Couldn't record the fix:", error));
+      try {
+        // Saved first: a line the server doesn't have yet counted as "set aside", not as fixed.
+        await ensureResumePersisted();
+        for (const { check, issue } of findings) {
+          if (looseText(issue.excerpt ?? "") === looseText(line)) continue; // back to the old words
+          const updated = await resumeApi.ignoreATSIssue(resumeId, { checkId: check.id, issue, reason: "fixed", line });
+          // The list and the findings, not the score (only a full check moves that).
+          setResumeState((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  atsIgnoredIssues: updated.atsIgnoredIssues,
+                  ...(typedField(typingFieldRef.current) ? {} : { atsFeedback: updated.atsFeedback }),
+                }
+              : prev,
+          );
+        }
+      } catch (error) {
+        console.warn("Couldn't record the fix:", error);
+      }
     },
-    [resumeId],
+    [resumeId, ensureResumePersisted],
   );
 
   const handleIgnoreATSIssue = useCallback(
@@ -3356,6 +3371,13 @@ export default function EditResumePage() {
     }
     return [];
   }, [aiReview, canvasPanel, fixGroups, fixResolved, matchedKeywords, excludedKeywords, editorTabs.ats]);
+
+  /** What the ATS check found in the text Refine is open on: the AI works on that too. */
+  const aiFindings = useMemo(() => {
+    if (!aiAssistOpen || !editorTabs.ats) return [];
+    const lines = aiScope === "block" && aiBlock ? aiBlock.entries.flatMap((e) => e.lines) : aiTarget ? [aiTarget.selection?.text ?? aiTarget.text] : [];
+    return findingsOnText(fixGroups, fixResolved, lines, activeMarkId);
+  }, [aiAssistOpen, editorTabs.ats, aiScope, aiBlock, aiTarget, fixGroups, fixResolved, activeMarkId]);
 
   // Phones: the peek bar steps through the issues marked on the page.
   const issueMarks = useMemo(() => canvasMarks.filter((m) => m.tone !== "ai"), [canvasMarks]);
@@ -4674,7 +4696,7 @@ export default function EditResumePage() {
                 livePlaceholders={livePlaceholderIssues}
                 ignoredIssues={ignoredIssues}
                 onUndo={handleUndo}
-                onApplyRewrite={(item, text, previous) => {
+                onApplyRewrite={(item, text, previous, fixed) => {
                   // What this card put in before, or (that was undone) the line it's about.
                   const at =
                     (previous && applySuggestionInEditor({ original: previous.text, improved: text, at: previous.at })) ||
@@ -4686,7 +4708,7 @@ export default function EditResumePage() {
                       occurrence: Number(/#(\d+)(?:~next)?$/.exec(item.id)?.[1] ?? 1),
                     });
                   if (!at) showCanvasNotice("Couldn't find that line on your resume — it may have changed. Edit it on the page instead.");
-                  else recordFixedLine(item.check, item.issue, text);
+                  else if (fixed) void recordFixedLine([item], text);
                   return at;
                 }}
                 onDone={setFindingAside}
@@ -5438,6 +5460,8 @@ export default function EditResumePage() {
               setAiScope(next);
             },
             onApplyBlock: applyAiBlock,
+            findings: aiFindings,
+            onFindingsFixed: (items, line) => void recordFixedLine(items, line),
             targetRole: resume?.content.personalInfo?.portfolio,
             evidence: resume?.aiBuildMeta?.evidence,
             onTailor: editorTabs.jobMatch ? () => openCanvasPanel("tailor") : undefined,

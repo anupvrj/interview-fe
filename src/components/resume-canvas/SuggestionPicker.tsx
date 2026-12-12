@@ -4,9 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ArrowLeft, Check, Pencil, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DoneRow } from "./DoneRow";
-
-/** "{X}", "{XX%}", "{N}" or "[X%]", "[N users]" — a number the AI left for the user to fill in. */
-const BLANK_RE = /\{[^{}\n]{0,15}\}|\[(?:X%?|N|\$X|X [a-z]+|N [a-z]+)\]/;
+import { BLANK_RE, stillMissing } from "./findingRewrite";
 
 type View = "choose" | "edit" | "done";
 
@@ -26,10 +24,16 @@ export function SuggestionPicker({
   onRewrite,
   rewriting = false,
   needsDetails = false,
+  fixesFinding = false,
 }: Readonly<{
   options: string[];
-  /** Put the text in the resume; false when it couldn't (the box stays as it is). */
-  onApply: (text: string) => boolean;
+  /**
+   * Put the text in the resume; false when it couldn't (the box stays as it is). `fixed`: it has
+   * the number or details the options asked for, if they did.
+   */
+  onApply: (text: string, fixed: boolean) => boolean;
+  /** The options were written to fix an ATS finding: the last step says whether it is. */
+  fixesFinding?: boolean;
   /** Undo the last change in the editor. */
   onUndo?: () => void;
   applyLabel?: string;
@@ -47,7 +51,7 @@ export function SuggestionPicker({
   const [selected, setSelected] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   /** What this picker put in, oldest first (Undo steps back one). */
-  const [appliedStack, setAppliedStack] = useState<string[]>([]);
+  const [appliedStack, setAppliedStack] = useState<Array<{ text: string; missing: ReturnType<typeof stillMissing> }>>([]);
   const applied = appliedStack.length ? appliedStack[appliedStack.length - 1] : null;
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const boxId = useId();
@@ -101,8 +105,9 @@ export function SuggestionPicker({
   const apply = () => {
     const text = draft.trim();
     if (!text || hasBlank) return;
-    if (onApply(text)) {
-      setAppliedStack((stack) => [...stack, text]);
+    const missing = stillMissing(selected ?? text, text, needsDetails);
+    if (onApply(text, !missing)) {
+      setAppliedStack((stack) => [...stack, { text, missing }]);
       setView("done");
     }
   };
@@ -127,17 +132,24 @@ export function SuggestionPicker({
 
   if (view === "done") {
     return (
-      <DoneRow
-        testId="suggestion-done"
-        label="Done"
-        className="mt-2"
-        onUndo={onUndo ? undo : undefined}
-        extra={
-          onRewrite || unique.length > 1
-            ? { label: onRewrite ? "Rewrite" : "Other options", icon: <RefreshCw className="h-3.5 w-3.5" aria-hidden />, onClick: rewrite }
-            : undefined
-        }
-      />
+      <>
+        <DoneRow
+          testId="suggestion-done"
+          label={fixesFinding && applied && !applied.missing ? "Done · ATS point fixed" : "Done"}
+          className="mt-2"
+          onUndo={onUndo ? undo : undefined}
+          extra={
+            onRewrite || unique.length > 1
+              ? { label: onRewrite ? "Rewrite" : "Other options", icon: <RefreshCw className="h-3.5 w-3.5" aria-hidden />, onClick: rewrite }
+              : undefined
+          }
+        />
+        {fixesFinding && applied?.missing ? (
+          <p className="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+            {applied.missing === "number" ? "No number added" : "No details added"}, so the ATS check may still flag this line.
+          </p>
+        ) : null}
+      </>
     );
   }
 
