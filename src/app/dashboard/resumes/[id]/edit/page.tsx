@@ -80,6 +80,7 @@ import {
   downloadPdfFromUrl,
   fetchPdfBlobFromUrl,
   resumePdfFilenameFromResume,
+  resumeTitleFromDownload,
   sanitizeDownloadFilename,
   sanitizePdfFilename,
   triggerBlobDownload,
@@ -458,8 +459,10 @@ export default function EditResumePage() {
     leftEditor.current = false;
     return () => {
       leftEditor.current = true;
+      // The list they go back to shows this resume's new name, score and picture.
+      void invalidate(["resumes"]);
     };
-  }, []);
+  }, [invalidate]);
   const [sharing, setSharing] = useState(false);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -635,7 +638,12 @@ export default function EditResumePage() {
       const response = (error as { response?: { status?: number; data?: { code?: string } } })?.response;
       return response?.status === 409 && response.data?.code === "RESUME_CHANGED_ELSEWHERE";
     },
-    onSaved: () => setLastSaved(new Date()),
+    onSaved: () => {
+      setLastSaved(new Date());
+      // The last save lands after the list has opened. Asked twice: the first may only wait for
+      // an answer already on its way, from before this save.
+      if (leftEditor.current) void invalidate(["resumes"]).then(() => invalidate(["resumes"]));
+    },
   });
   const hasChanges = saveStatus.dirty;
   const autoSaving = saveStatus.saving;
@@ -2899,6 +2907,14 @@ export default function EditResumePage() {
     await downloadPdf();
   };
 
+  /** The resume takes the name of its file, so "My Resume" in the list becomes the one they downloaded. */
+  const nameLikeFile = (fileName: string) => {
+    const title = resumeTitleFromDownload(resumeRef.current, fileName);
+    if (!title) return;
+    setResume((prev) => (prev ? { ...prev, title } : prev));
+    setHasChanges(true);
+  };
+
   const downloadPdf = async () => {
     // Shown on every dashboard page, so it is clear the download goes on after leaving the editor.
     const notice = toast.loading("Preparing your PDF…", {
@@ -2908,6 +2924,8 @@ export default function EditResumePage() {
     try {
       setDownloading(true);
       pdfNeedsPage.current = true;
+      // Before the PDF: it belongs to the resume as saved now.
+      nameLikeFile(downloadFilenameRef.current || resumePdfFilenameFromResume(resumeRef.current));
       await ensureResumePersisted();
       debugResumePagination("download:start", { resumeId, zoomLevel });
 
@@ -4277,6 +4295,7 @@ export default function EditResumePage() {
     const look = template && layout ? docxStyleFrom(getTemplateStyle(getExtendedTemplate(template)), layout) : undefined;
     const blob = await buildResumeDocx({ ...resume, layout: layout ?? resume.layout, sectionOrder: sections, templateId: template?.id ?? resume.templateId }, look);
     triggerBlobDownload(blob, `${sanitizePdfFilename(copyNameRef.current).replace(/\.pdf$/i, "")}.docx`);
+    nameLikeFile(copyNameRef.current);
     setDownloadDialogOpen(false);
   };
   const downloadTxt = async () => {
@@ -4290,6 +4309,7 @@ export default function EditResumePage() {
       const text = atsPlainText(pages);
       const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
       triggerBlobDownload(blob, sanitizeDownloadFilename(copyNameRef.current, "txt"));
+      nameLikeFile(copyNameRef.current);
       setDownloadDialogOpen(false);
     } finally {
       setPdfCapture(false);
@@ -4601,6 +4621,7 @@ export default function EditResumePage() {
           size="sm"
           onClick={() => setDownloadDialogOpen(true)}
           disabled={downloading}
+          aria-label={downloading ? "Preparing…" : "Download"}
           className={cn(appPrimaryButton, "h-8 shrink-0 px-2.5 md:px-3.5")}
         >
           {downloading ? <Loader2 className="h-4 w-4 animate-spin md:mr-1.5" /> : <Download className="h-4 w-4 md:mr-1.5" />}

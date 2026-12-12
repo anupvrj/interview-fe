@@ -28,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { resumeApi, type Resume } from "@/lib/api";
-import { downloadPdfFromUrl, fetchPdfBlobFromUrl, resumePdfFilenameFromResume } from "@/lib/download-pdf";
+import { downloadPdfFromUrl, fetchPdfBlobFromUrl, resumePdfFilenameFromResume, resumeTitleFromDownload } from "@/lib/download-pdf";
 import {
   ensureExtensionSession,
   notifyExtensionResumeCompiled,
@@ -41,6 +41,7 @@ import { cn } from "@/lib/utils";
 import { TEMPLATES_CATALOG } from "@/configs/resume-templates/templates-catalog";
 import { arrangeResumeTemplates, useResumeTemplateAvailability, useTemplateDisplayName } from "@/lib/resume-template-availability";
 import { useResumesQuery } from "@/hooks/queries/useResumesQuery";
+import { useFreshResumePictures } from "@/hooks/useFreshResumePictures";
 import { useDashboardInvalidation } from "@/hooks/useDashboardInvalidation";
 import { useEntitlements } from "@/hooks/useEntitlements";
 import { ExtensionSyncedDialog } from "@/components/chrome-extension/ExtensionSyncedDialog";
@@ -111,6 +112,7 @@ export function ResumesHome() {
   const extensionSyncMode = searchParams.get("extensionSync") === "1";
   const extensionConnectMode = searchParams.get("extensionConnect") === "1";
   const { data: resumes = [], isLoading: loading, isLoadingError, isFetching, refetch } = useResumesQuery();
+  useFreshResumePictures(resumes, isFetching, refetch);
   const { invalidate } = useDashboardInvalidation();
   const { canUse, data: entitlements } = useEntitlements();
   // Institute workspace: the institute's rules instead of the personal plan (no upsell there).
@@ -278,7 +280,14 @@ export function ResumesHome() {
     try {
       setDownloadingId(resumeId);
       const pdfUrl = await resumeApi.downloadPDF(resumeId);
-      await downloadPdfFromUrl(pdfUrl, resumePdfFilenameFromResume(resumes.find((r) => r.resumeId === resumeId)));
+      const listed = resumes.find((r) => r.resumeId === resumeId);
+      const fileName = resumePdfFilenameFromResume(listed);
+      await downloadPdfFromUrl(pdfUrl, fileName);
+      // "My Resume" takes the name of its file, as in the editor.
+      const title = resumeTitleFromDownload(listed, fileName);
+      if (title) {
+        await resumeApi.update(resumeId, { title }).then(() => invalidate(["resumes"])).catch((error) => console.error("Renaming the resume failed:", error));
+      }
     } catch (error: any) {
       console.error("Error downloading PDF:", error);
       if (resumePolicy.handleRefusal(error)) return;
