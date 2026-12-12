@@ -704,7 +704,7 @@ function IssueCard({
   lineOf?: (quote: string) => string | null;
 }) {
   const { issue, check } = item;
-  const [ai, setAi] = useState<{ loading: boolean; options: string[]; error?: string }>({ loading: false, options: [] });
+  const [ai, setAi] = useState<{ loading: boolean; options: string[]; needsDetails?: boolean; error?: string }>({ loading: false, options: [] });
   const [copied, setCopied] = useState(false);
   /** What this card last put in the resume, and where (applying again replaces it). */
   /** What went in from this card, oldest first (Undo steps back one). */
@@ -731,7 +731,7 @@ function IssueCard({
   const canAskAi = !aiOff && !role && canRewriteFinding(item);
   const howToFix = issue.fixBody || issue.suggestion;
   /** Generic / vague lines: coach suggestions are starters — user must add real details. */
-  const needsDetails = !isWord && !isBlank && findingNeedsDetails(issue);
+  const needsDetails = !isWord && !isBlank && (findingNeedsDetails(issue) || !!ai.needsDetails);
   // Skills listed but never shown in the work: these need adding in the right place, not replacing.
   const orphanSkills =
     check.id === "skillEvidence" && skillPlacement && /orphan|not (evidenced|shown|backed|mentioned)|listed but/i.test(`${issue.title} ${issue.description}`)
@@ -764,7 +764,7 @@ function IssueCard({
     if (role) {
       try {
         const goal = findingGoal(issue);
-        const options = await resumeApi.aiRewrite({ text: role.lines.join("\n") || role.title, kind: "newBullet", role: role.title, company: role.company, targetRole, goal });
+        const { options } = await resumeApi.aiRewrite({ text: role.lines.join("\n") || role.title, kind: "newBullet", role: role.title, company: role.company, targetRole, goal });
         setAi({ loading: false, options, error: options.length ? undefined : "Couldn't write a new line from what this role already says. Add one yourself on the page." });
       } catch (e) {
         setAi({ loading: false, options: [], error: resumeRefusalFrom(e)?.message ?? "Couldn't reach AI. Try again." });
@@ -776,8 +776,8 @@ function IssueCard({
       // not just the part the finding quotes.
       const line = lineOf?.(excerpt) ?? excerpt;
       const focus = line !== excerpt ? ` — the problem is in: “${excerpt}”` : "";
-      const options = await resumeApi.aiRewrite({ text: line, kind: "bullet", targetRole, goal: `${findingGoal(issue)}${focus}`, minWords: findingMinWords(issue) });
-      setAi({ loading: false, options, error: options.length ? undefined : "No better wording found." });
+      const { options, needsDetails } = await resumeApi.aiRewrite({ text: line, kind: "bullet", targetRole, goal: `${findingGoal(issue)}${focus}`, minWords: findingMinWords(issue) });
+      setAi({ loading: false, options, needsDetails, error: options.length ? undefined : "No better wording found." });
     } catch (e) {
       setAi({ loading: false, options: [], error: resumeRefusalFrom(e)?.message ?? "Couldn't reach AI. Try again." });
     }

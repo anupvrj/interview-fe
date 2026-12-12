@@ -39,11 +39,10 @@ const wordsIn = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N
  * the person knows it: the figure the option left a blank for, or (a vague line) real details.
  */
 export function stillMissing(option: string, text: string, needsDetails = false): "number" | "details" | null {
-  if (BLANK_RE.test(option)) {
-    const had = numbersIn(option);
-    return numbersIn(text).some((n) => !had.includes(n)) ? null : "number";
-  }
-  if (!needsDetails) return null;
-  const had = wordsIn(option);
-  return wordsIn(text).filter((w) => !had.includes(w)).length >= 2 ? null : "details";
+  const hadNumbers = numbersIn(option);
+  const newNumber = numbersIn(text).some((n) => !hadNumbers.includes(n));
+  if (BLANK_RE.test(option)) return newNumber ? null : "number";
+  if (!needsDetails || newNumber) return null;
+  const hadWords = wordsIn(option);
+  return wordsIn(text).filter((w) => !hadWords.includes(w)).length >= 2 ? null : "details";
 }

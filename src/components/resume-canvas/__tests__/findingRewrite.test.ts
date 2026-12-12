@@ -17,6 +17,7 @@ describe("stillMissing", () => {
     const vague = "Authored the launch playbook now used by sales.";
     expect(stillMissing(vague, vague, true)).toBe("details");
     expect(stillMissing(vague, "Authored the launch playbook now used by sales, with pricing scripts and demo checklists.", true)).toBeNull();
+    expect(stillMissing(vague, "Authored the launch playbook now used by 40 sales reps.", true)).toBeNull();
     expect(stillMissing(vague, vague)).toBeNull();
   });
 });

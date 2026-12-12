@@ -125,6 +125,8 @@ export function AiAssistPanel({
   const [suggestions, setSuggestions] = useState<string[]>([]);
   /** The findings the options were written for (they leave `findings` once one goes in). */
   const [asked, setAsked] = useState<FixItem[]>([]);
+  /** They need facts only the person has: a rewording alone doesn't fix them. */
+  const [askForDetails, setAskForDetails] = useState(false);
   /** "Practice defending this line": interview follow-ups for the line. */
   const [defend, setDefend] = useState<{ question: string; showWith: string }[] | null>(null);
   const [defendLoading, setDefendLoading] = useState(false);
@@ -164,6 +166,7 @@ export function AiAssistPanel({
   useEffect(() => {
     setSuggestions([]);
     setAsked([]);
+    setAskForDetails(false);
     setBlockOptions([]);
     setAppliedOption(null);
     setDefend(null);
@@ -238,9 +241,10 @@ export function AiAssistPanel({
         minWords: span ? undefined : fixing.map((f) => findingMinWords(f.issue)).find(Boolean),
       });
       if (resetKeyRef.current !== resetKey) return;
-      setSuggestions(out);
+      setSuggestions(out.options);
       setAsked(fixing);
-      if (out.length === 0) setError("No better wording found — try adding a little more detail first.");
+      setAskForDetails(fixing.length > 0 && (out.needsDetails || fixing.some((f) => findingNeedsDetails(f.issue))));
+      if (out.options.length === 0) setError("No better wording found — try adding a little more detail first.");
     } catch (e) {
       setError(resumeRefusalFrom(e)?.message ?? "Couldn't get suggestions right now. Your resume is unchanged — try again in a moment.");
     } finally {
@@ -526,7 +530,7 @@ export function AiAssistPanel({
               key={targetKey}
               options={suggestions}
               fixesFinding={asked.length > 0}
-              needsDetails={asked.some((f) => findingNeedsDetails(f.issue))}
+              needsDetails={askForDetails}
               rewriting={loading}
               onRewrite={() => void run()}
               onUndo={onUndo}

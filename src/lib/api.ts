@@ -2436,11 +2436,11 @@ export const resumeApi = {
     minWords?: number;
     /** Job keywords the resume doesn't have; options that claim them are dropped. */
     avoidTerms?: string[];
-  }): Promise<string[]> => {
-    const response = await apiClient.post<{ data: { suggestions: string[] } }>("/resumes/ai-rewrite", body, {
+  }): Promise<{ options: string[]; /** The finding asks for facts only the person has. */ needsDetails: boolean }> => {
+    const response = await apiClient.post<{ data: { suggestions: string[]; needsDetails?: boolean } }>("/resumes/ai-rewrite", body, {
       timeout: 60000,
     });
-    return response.data.data.suggestions ?? [];
+    return { options: response.data.data.suggestions ?? [], needsDetails: !!response.data.data.needsDetails };
   },
 
   /** A cover letter from the resume (and the job post): facts only. */

@@ -7,15 +7,16 @@ import type { FixItem } from "../FixMistakesPanel";
 
 const REWRITE = "Closed the books for four entities in five working days.";
 const aiSection = vi.hoisted(() => vi.fn());
-const aiRewrite = vi.hoisted(() => vi.fn(async (_: Record<string, unknown>) => ["Closed the books for four entities in five working days."]));
+const aiRewrite = vi.hoisted(() => vi.fn(async (_: Record<string, unknown>) => ({ options: ["Closed the books for four entities in five working days."], needsDetails: false })));
 vi.mock("@/lib/api", () => ({ resumeApi: { aiRewrite, aiSection } }));
 vi.mock("@/lib/analytics/productEvents", () => ({ track: () => undefined }));
 vi.mock("@/components/b2b/student/ResumePolicyGuard", () => ({ resumeRefusalFrom: () => null }));
 vi.mock("../SuggestionPicker", () => ({
-  SuggestionPicker: ({ onApply }: Parameters<typeof SuggestionPicker>[0]) => (
+  SuggestionPicker: ({ onApply, needsDetails }: Parameters<typeof SuggestionPicker>[0]) => (
     <>
       <button onClick={() => onApply(REWRITE, true)}>use it</button>
       <button onClick={() => onApply(REWRITE, false)}>use it, blank not filled</button>
+      {needsDetails ? <p>add your details</p> : null}
     </>
   ),
 }));
@@ -107,6 +108,15 @@ describe("AI Refine on a line the ATS check flagged", () => {
     const { onFindingsFixed } = await refine();
     click(button("use it, blank not filled"));
     expect(onFindingsFixed).not.toHaveBeenCalled();
+  });
+
+  it("asks for the person's own details when the AI says the finding needs them", async () => {
+    aiRewrite.mockResolvedValueOnce({ options: ["Coached 5 data engineers."], needsDetails: true });
+    await refine();
+    expect(document.body.textContent).toContain("add your details");
+    cleanup();
+    await refine();
+    expect(document.body.textContent).not.toContain("add your details");
   });
 
   it("only some words selected: still told about it, and only those words are reworded", async () => {

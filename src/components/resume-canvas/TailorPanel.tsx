@@ -169,7 +169,7 @@ export function TailorPanel({
     try {
       // Job keywords not on the resume: the summary must not claim them.
       const avoidTerms = rows.filter((r) => !r.found).flatMap((r) => keywordForms(r.keyword));
-      const options = await resumeApi.aiRewrite({ text: summaryText, kind: "summary", targetRole, jobDescription, avoidTerms });
+      const { options } = await resumeApi.aiRewrite({ text: summaryText, kind: "summary", targetRole, jobDescription, avoidTerms });
       setSummaryAi({ loading: false, options, error: options.length ? undefined : "No better wording found." });
     } catch (e) {
       setSummaryAi((prev) => ({ ...prev, loading: false, error: resumeRefusalFrom(e)?.message ?? "Couldn't reach AI. Try again." }));
