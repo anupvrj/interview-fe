@@ -541,7 +541,7 @@ export function ResumeRenderer({
    * An entry's web link ("projects.2" → projects.2.link). On the canvas the label opens a small
    * link editor (and "Add link" shows while the entry is selected); printed, a plain link.
    */
-  const edLink = (entryPath: string, link: string | undefined | null, label: string, style?: React.CSSProperties) => {
+  const edLink = (entryPath: string, link: string | undefined | null, label: string, style?: React.CSSProperties, field = "link") => {
     const href = webHref(link);
     if (!canvas) {
       return href ? (
@@ -558,7 +558,7 @@ export function ResumeRenderer({
         rel="noopener noreferrer"
         className="resume-content rx-link"
         style={style}
-        data-rx-link={`${entryPath}.link`}
+        data-rx-link={`${entryPath}.${field}`}
         data-placeholder={href ? undefined : "Add link"}
         role="button"
         tabIndex={0}
@@ -567,6 +567,14 @@ export function ResumeRenderer({
       </a>
     );
   };
+  /** A project's code link, kept beside its own link ("github.com/me/app"). */
+  const edCodeLink = (index: number, project: { link?: string; github?: string }, style?: React.CSSProperties) =>
+    webHref(project.github) && project.github !== project.link ? (
+      <>
+        {" "}
+        {edLink(`projects.${index}`, project.github, /github/i.test(project.github ?? "") ? "GitHub" : "Code", style, "github")}
+      </>
+    ) : null;
   const edTitle = (sectionId: string | undefined, title: string, uppercase: boolean) =>
     sectionId ? (
       <EdText canvas={canvas} path={`@section:${sectionId}`} value={title} uppercase={uppercase} />
@@ -4290,6 +4298,12 @@ export function ResumeRenderer({
                               })}
                             </>
                           ) : null}
+                          {edCodeLink(index, project, {
+                            fontSize: "0.9em",
+                            fontWeight: "normal",
+                            color: templateStyle.colors.accent || templateStyle.colors.secondary,
+                            textDecoration: "underline",
+                          })}
                         </div>
                         {(formatProjectDates(project) || revealEntry(section.id, index)) && (
                           <div className={`${template.id}-job-details-container`}>
@@ -4359,6 +4373,12 @@ export function ResumeRenderer({
                                 })}
                               </>
                             ) : null}
+                            {edCodeLink(index, project, {
+                              fontSize: "0.85em",
+                              fontWeight: "normal",
+                              color: templateStyle.colors.accent || templateStyle.colors.secondary,
+                              textDecoration: "underline",
+                            })}
                           </div>
                         </div>
                         {(dateText || revealEntry(section.id, index)) && (
@@ -4445,6 +4465,12 @@ export function ResumeRenderer({
                     {/* A space for designs styled by their CSS (no flex gap): "routerLink" read as one word. */}
                     {webHref(project.link) ? " " : null}
                     {edLink(`projects.${index}`, project.link, "Link", {
+                      fontSize: `${templateStyle.fontSize.small}px`,
+                      fontWeight: "normal",
+                      color: templateStyle.colors.secondary,
+                      textDecoration: "underline",
+                    })}
+                    {edCodeLink(index, project, {
                       fontSize: `${templateStyle.fontSize.small}px`,
                       fontWeight: "normal",
                       color: templateStyle.colors.secondary,

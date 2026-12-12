@@ -267,7 +267,8 @@ export function whatsLeft(content: Content, meta: AiBuildMeta | undefined | null
   }
   (meta?.suggestions ?? []).forEach((s, i) => {
     const key = `suggestion:${s.roleIndex}:${i}`;
-    if (!dismissed.has(key)) items.push({ kind: "suggestion", key, roleIndex: s.roleIndex, role: s.role, text: cleanAiNote(s.text) });
+    // (Its job was deleted, or another resume was imported over this one: nowhere to add it.)
+    if (!dismissed.has(key) && entryNamed(content, "experience", s.roleIndex, s.role) !== null) items.push({ kind: "suggestion", key, roleIndex: s.roleIndex, role: s.role, text: cleanAiNote(s.text) });
   });
   for (const l of meta?.lengthSuggestions ?? []) {
     const key = `length:${l.path}`;
@@ -278,7 +279,7 @@ export function whatsLeft(content: Content, meta: AiBuildMeta | undefined | null
   const work = JSON.stringify([content.experience, content.projects, (content as Record<string, unknown>).profileSummary]).toLowerCase();
   for (const p of meta?.skillPlacements ?? []) {
     const key = `skillplace:${p.skill.toLowerCase()}`;
-    if (dismissed.has(key) || work.includes(p.skill.toLowerCase())) continue;
+    if (dismissed.has(key) || work.includes(p.skill.toLowerCase()) || entryNamed(content, p.section, p.index, p.entryTitle) === null) continue;
     items.push({ kind: "skill-place", key, skill: p.skill, section: p.section, index: p.index, entryTitle: p.entryTitle, text: cleanAiNote(p.text) });
   }
   for (const f of meta?.timelineFlags ?? []) {

@@ -27,6 +27,14 @@ it("uses the job the resume is matched with now", () => {
   expect(box("Job post")!.value).toBe("New job");
 });
 
+it("starts with that job's title and company", () => {
+  const filled = () => [...document.querySelectorAll("input")].map((i) => i.value);
+  const view = render(<CoverLetterDialog open onOpenChange={() => {}} resumeText="x" defaultRole="Store Lead" defaultCompany="Northwind" />);
+  expect(filled()).toEqual(expect.arrayContaining(["Store Lead", "Northwind"]));
+  view.rerender(<CoverLetterDialog open onOpenChange={() => {}} resumeText="x" defaultRole="Buyer" defaultCompany="Acme" />);
+  expect(filled()).toEqual(expect.arrayContaining(["Buyer", "Acme"]));
+});
+
 it("clearing the letter's text leaves its box on screen", async () => {
   render(dialog());
   click(button("Write my cover letter"));

@@ -18,11 +18,17 @@ export function CommandPalette({ actions }: { actions: PaletteAction[] }) {
   const [q, setQ] = useState("");
   const [i, setI] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  /** Where the cursor was on the page when this opened. */
+  const caretRef = useRef<Range | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        if (!inputRef.current) {
+          const selection = window.getSelection();
+          caretRef.current = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+        }
         setOpen((o) => !o);
       }
     };
@@ -52,7 +58,23 @@ export function CommandPalette({ actions }: { actions: PaletteAction[] }) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-w-lg gap-0 overflow-hidden p-0" data-testid="command-palette">
+      <DialogContent
+        className="max-w-lg gap-0 overflow-hidden p-0"
+        data-testid="command-palette"
+        onCloseAutoFocus={(e) => {
+          // Back to the same line, not to the start of the text: "Refine a line" works on that line.
+          const caret = caretRef.current;
+          const node = caret?.startContainer;
+          const field = (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>("[data-rx-path]");
+          if (!caret || !field?.isConnected) return;
+          e.preventDefault();
+          // Before the focus, so the page sees this line at once; after it, as some browsers move the cursor then.
+          const restore = () => window.getSelection()?.setBaseAndExtent(caret.startContainer, caret.startOffset, caret.endContainer, caret.endOffset);
+          restore();
+          field.focus({ preventScroll: true });
+          restore();
+        }}
+      >
         <DialogTitle className="sr-only">Quick actions</DialogTitle>
         <div className="flex items-center gap-2 border-b border-border px-3">
           <Search className="h-4 w-4 text-muted-foreground" />

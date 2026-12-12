@@ -5264,7 +5264,8 @@ export default function EditResumePage() {
           resumeText={resumeRawText}
           name={resume.content.personalInfo?.fullName}
           defaultJobDescription={lastMatchedJd ?? resume.atsScoringContext?.lastJobDescription}
-          defaultRole={resume.content.personalInfo?.portfolio}
+          defaultRole={atsReportV3?.jobMatch?.jobTitle || resume.content.personalInfo?.portfolio}
+          defaultCompany={atsReportV3?.jobMatch?.companyName}
         />
       ) : null}
       {editorTabs.aiCoach && !aiOff ? (

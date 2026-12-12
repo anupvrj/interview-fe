@@ -225,7 +225,7 @@ function entryLines(type: string, item: AnyRecord): DocLine[] {
       const tech = Array.isArray(item.technologies) ? item.technologies.join(", ") : str(item.technologies);
       if (tech) lines.push({ kind: "sub", text: tech });
       lines.push(...htmlToLines(item.description));
-      if (str(item.link)) lines.push({ kind: "sub", text: str(item.link) });
+      for (const link of new Set([str(item.link), str(item.github)].filter(Boolean))) lines.push({ kind: "sub", text: link });
       break;
     }
     case "certificates": {

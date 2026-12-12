@@ -90,7 +90,7 @@ describe("resume → Word", () => {
       languages: [{ name: "Hindi", level: 5 }, { name: "Tamil", proficiency: "Fluent" }, "French"],
       awards: [{ title: "Winner", issuer: "Ad Fest 2021", date: "2021" }],
       achievements: ["<p>Raised R&amp;D</p>"],
-      projects: [{ name: "Site", description: ["Built it", "Shipped it"] }],
+      projects: [{ name: "Site", description: ["Built it", "Shipped it"], github: "https://github.com/me/site" }],
     });
     for (const line of [
       { kind: "entry", left: "R. Shah", right: "" },
@@ -108,6 +108,7 @@ describe("resume → Word", () => {
       { kind: "entry", left: "Raised R&D", right: "" },
       { kind: "para", runs: [{ text: "Built it" }] },
       { kind: "para", runs: [{ text: "Shipped it" }] },
+      { kind: "sub", text: "https://github.com/me/site" },
     ]) expect(lines).toContainEqual(line);
   });
 

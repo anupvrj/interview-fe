@@ -94,8 +94,8 @@ export function ResumeBuilderChatPanel({
     content: string,
     action?: "skip" | "skip_and_build",
   ) => {
-    if (!sessionId || sending) return;
-    if (!content.trim() && !action) return;
+    if (!sessionId || sending) return false;
+    if (!content.trim() && !action) return false;
 
     let sent = false;
     try {
@@ -113,15 +113,24 @@ export function ResumeBuilderChatPanel({
 
       if (response.status === "ready_for_build") {
         onReady(response.collectedProfile);
+        return false;
       }
+      return true;
     } catch (error: unknown) {
       console.error("Chat message failed:", error);
       setSendError(getApiErrorMessage(error, "Your message didn't go through. Please try again."));
+      return false;
     } finally {
       setSending(false);
-      // Keep what was typed when it didn't go through, so it can be sent again.
-      if (sent) setInput("");
+      // Keep what was typed when it didn't go through, or since it was sent (the next answer).
+      if (sent) setInput((now) => (now === content ? "" : now));
     }
+  };
+
+  /** "Skip & build now": an answer typed but not sent yet goes in first. */
+  const buildNow = async () => {
+    if (input.trim() && !(await sendMessage(input))) return;
+    await sendMessage("", "skip_and_build");
   };
 
   const handleSubmit = (event: React.FormEvent) => {
@@ -242,7 +251,7 @@ export function ResumeBuilderChatPanel({
                   <QuickReply
                     variant="accent"
                     disabled={sending}
-                    onClick={() => void sendMessage("", "skip_and_build")}
+                    onClick={() => void buildNow()}
                   >
                     Skip &amp; build now
                   </QuickReply>

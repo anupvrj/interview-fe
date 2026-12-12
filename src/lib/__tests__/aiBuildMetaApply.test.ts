@@ -142,6 +142,18 @@ describe("aiBuildMetaApply", () => {
     expect(whatsLeft(content(desc), meta).some((i) => i.kind === "timeline")).toBe(false);
   });
 
+  it("drops suggestions for a job that's no longer on the resume", () => {
+    const meta = {
+      suggestions: [{ roleIndex: 0, role: "Engineer at Acme", text: "Wrote runbooks." }, { roleIndex: 1, role: "Cashier at Corner Shop", text: "Closed the till daily." }],
+      skillPlacements: [{ skill: "Tally", section: "experience" as const, index: 1, entryTitle: "Cashier at Corner Shop", text: "Kept the books in Tally." }],
+    };
+    const open = (c: Resume["content"]) => whatsLeft(c, meta).filter((i) => i.kind === "suggestion" || i.kind === "skill-place").map((i) => i.key);
+    expect(open(content(desc))).toEqual(["suggestion:0:0"]);
+    const both = content(desc);
+    (both.experience as unknown[]).unshift({ position: "Cashier", company: "Corner Shop", description: "" });
+    expect(open(both)).toHaveLength(3);
+  });
+
   it("suggests moving achievements under jobs for a functional resume", () => {
     expect(whatsLeft(content(desc), { functionalLayout: true }).some((i) => i.kind === "functional")).toBe(true);
     expect(whatsLeft(content(desc), { functionalLayout: true, dismissed: ["functional:layout"] }).some((i) => i.kind === "functional")).toBe(false);

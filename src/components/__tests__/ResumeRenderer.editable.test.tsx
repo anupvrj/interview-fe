@@ -246,6 +246,19 @@ describe.each(TEMPLATES)("editing on the page: %s", (id) => {
     expect(lockedFields(await draw(id, modern, null, design), modern).filter((path) => !known.includes(path))).toEqual([]);
   });
 
+  it("a project's code link is on the page, beside its own link or alone", async () => {
+    const links = async (project: Record<string, string>) => {
+      const page = await draw(id, { personalInfo: { fullName: "zqname" }, projects: [{ id: "p1", name: "zqproject", description: "<p>zqdesc</p>", ...project }] }, null);
+      const found = [...page.querySelectorAll<HTMLElement>("[data-rx-link^='projects.0']")].map((a) => [a.dataset.rxLink, a.getAttribute("href"), a.textContent]).filter(([, href]) => href);
+      cleanup();
+      return found;
+    };
+    const code = ["projects.0.github", "https://github.com/zq/app", "GitHub"];
+    expect(await links({ github: "https://github.com/zq/app" })).toEqual([code]);
+    expect(await links({ link: "https://zqapp.com", github: "https://github.com/zq/app" })).toEqual([["projects.0.link", "https://zqapp.com", "Link"], code]);
+    expect(await links({ link: "https://github.com/zq/app", github: "https://github.com/zq/app" })).toHaveLength(1);
+  });
+
   it("an empty field has somewhere to type it", async () => {
     expect(await missingSlots(id)).toEqual([...PERSONAL, ...(id === "royal-indigo" ? [] : IMPORT_ONLY), ...(NO_EMPTY_SLOT[id] ?? [])].sort());
   });

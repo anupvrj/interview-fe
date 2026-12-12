@@ -21,6 +21,7 @@ export function CoverLetterDialog({
   name,
   defaultJobDescription,
   defaultRole,
+  defaultCompany,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -28,12 +29,15 @@ export function CoverLetterDialog({
   name?: string;
   defaultJobDescription?: string;
   defaultRole?: string;
+  defaultCompany?: string;
 }) {
   const [jd, setJd] = useState(defaultJobDescription ?? "");
   // Matched with another job since: that one.
   useEffect(() => setJd(defaultJobDescription ?? ""), [defaultJobDescription]);
-  const [company, setCompany] = useState("");
+  const [company, setCompany] = useState(defaultCompany ?? "");
   const [role, setRole] = useState(defaultRole ?? "");
+  useEffect(() => setCompany(defaultCompany ?? ""), [defaultCompany]);
+  useEffect(() => setRole(defaultRole ?? ""), [defaultRole]);
   const [tone, setTone] = useState(TONES[0]);
   const [state, setState] = useState<{ loading: boolean; text?: string; dropped?: number; error?: string }>({ loading: false });
   const [copied, setCopied] = useState(false);
