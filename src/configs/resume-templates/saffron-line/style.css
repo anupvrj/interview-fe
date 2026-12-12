@@ -146,7 +146,7 @@
 }
 
 .saffron-line-template [data-resume-left-column] {
-  width: 36% !important;
+  width: var(--own-left-width, 36%) !important;
   flex-shrink: 0;
   border-right: none !important;
   background: transparent !important;
@@ -156,7 +156,7 @@
 }
 
 .saffron-line-template [data-resume-right-column] {
-  width: 64% !important;
+  width: var(--own-right-width, 64%) !important;
   flex-shrink: 0;
   padding: 0 0 0 0 !important;
   min-height: 0 !important;

@@ -113,6 +113,25 @@ describe("buildMeasuredUnits", () => {
     expect(units.find((u) => u.id === "r-item")!.column).toBe("right");
   });
 
+  it("gives a page the whole area between its margins", () => {
+    // A page with a 30px top margin and 1062px between its margins: the text starts at 30.
+    const c = makeContainer();
+    makeEl(c, { "data-section": "personalInfo" }, { top: 30, bottom: 130, height: 100 });
+    const sec = makeEl(c, { "data-section": "skills" }, { top: 130, bottom: 200, height: 70 });
+    makeEl(sec, { "data-item-id": "a" }, { top: 130, bottom: 200, height: 70 });
+    const { columnBudgets, laterColumnBudgets } = buildMeasuredUnits(c, 1062, 30);
+    expect(columnBudgets.single).toBe(1062);
+    expect(laterColumnBudgets.single).toBe(1062);
+  });
+
+  it("a header band that runs into the top margin gives page 1 more room, not the later pages", () => {
+    const c = makeContainer();
+    makeEl(c, { "data-section": "personalInfo" }, { top: 0, bottom: 130, height: 130 });
+    const { columnBudgets, laterColumnBudgets } = buildMeasuredUnits(c, 971, 75);
+    expect(columnBudgets.single).toBe(971 + 75);
+    expect(laterColumnBudgets.single).toBe(971);
+  });
+
   it("flags atomic-if-fits units", () => {
     const c = makeContainer();
     const sec = makeEl(c, { "data-section": "projects" }, { top: 0, bottom: 300, height: 300 });

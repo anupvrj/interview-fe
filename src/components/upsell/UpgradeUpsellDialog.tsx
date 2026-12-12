@@ -215,7 +215,7 @@ export function UpgradeUpsellDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-0 overflow-hidden border-0 p-0 shadow-2xl sm:max-w-[520px] md:max-w-[600px] lg:max-w-[640px]">
+      <DialogContent className="max-h-[92dvh] gap-0 overflow-y-auto overflow-x-hidden border-0 p-0 shadow-2xl sm:max-w-[520px] md:max-w-[600px] lg:max-w-[640px]">
         {preview ? (
           <div className="relative max-h-28 overflow-hidden border-b border-border/40">
             <div className="pointer-events-none select-none opacity-35 blur-[3px]">

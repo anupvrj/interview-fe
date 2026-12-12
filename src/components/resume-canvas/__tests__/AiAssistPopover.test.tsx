@@ -73,4 +73,17 @@ describe("AiAssistPopover", () => {
 
     page.remove();
   });
+
+  it("stays open while another line is clicked on the page; a click elsewhere closes it", async () => {
+    document.body.insertAdjacentHTML("beforeend", '<div id="area"><div class="resume-page"><p id="line">Another line</p></div></div>');
+    const onClose = vi.fn();
+    render(<AiAssistPopover open onClose={onClose} isMobile={false} panelProps={panelProps()} />);
+    await new Promise((r) => setTimeout(r, 5));
+    const press = (id: string) => document.getElementById(id)!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    press("line");
+    expect(onClose).not.toHaveBeenCalled();
+    press("area");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    document.getElementById("area")!.remove();
+  });
 });

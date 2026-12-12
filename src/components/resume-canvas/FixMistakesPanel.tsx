@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, CheckCircle2, ChevronDown, Copy, EyeOff, Info, Loader2, Lock, RefreshCw, Sparkles } from "lucide-react";
 import { resumeApi } from "@/lib/api";
 import { resumeRefusalFrom } from "@/components/b2b/student/ResumePolicyGuard";
-import type { ATSCheckId, ATSCheckResult, ATSIssue, ATSReportV3 } from "@/types/atsReport";
+import type { ATSCheckId, ATSCheckResult, ATSIgnoredIssue, ATSIssue, ATSReportV3 } from "@/types/atsReport";
 import { countSetAsideIssues } from "@/types/atsReport";
 import { SetAsideLink } from "@/components/ats-checker/SetAsideLink";
 import type { SuggestionAt } from "@/lib/suggestionApply";
@@ -20,6 +20,7 @@ import { Chip } from "@/components/ui/chip";
 import { cn } from "@/lib/utils";
 import { ScoreRing, scoreBand } from "./CanvasChrome";
 import type { CanvasMark } from "./CanvasInteractionLayer";
+import { isSampleLine } from "@/lib/sampleText";
 import { keywordOnResume } from "./jobKeywords";
 import { BetaBadge } from "@/components/ui/beta-badge";
 import type { ResumeEditorFeatureId } from "@/lib/api";
@@ -50,7 +51,7 @@ export function placeholderIssues(text: string): ATSIssue[] {
   }
   for (const raw of text.split(/\n/)) {
     const line = raw.trim().replace(/\s+/g, " ");
-    if (!SAMPLE_RE.test(line)) continue;
+    if (!isSampleLine(line)) continue;
     issues.push({
       title: "Replace the sample text",
       description: `“${line.length > 140 ? `${line.slice(0, 137)}…` : line}” is sample text from a new entry — write your own or delete the entry.`,
@@ -61,10 +62,7 @@ export function placeholderIssues(text: string): ATSIssue[] {
   return issues;
 }
 
-/** Labels and lines the editor puts in new entries ("Sample Project", "Sample — describe …"). */
-const SAMPLE_RE = /^Sample(?: [A-Z][a-z]+){0,2}$|^Sample(?: [a-z]+)? — /;
-const isSampleText = (excerpt: string) =>
-  excerpt.split(/\n/).some((line) => SAMPLE_RE.test(line.trim().replace(/\s+/g, " ")));
+const isSampleText = (excerpt: string) => excerpt.split(/\n/).some(isSampleLine);
 
 /** Words only: punctuation and line breaks differ between the quote and the page (lists, tags). */
 const squash = (text: string) =>
@@ -84,7 +82,7 @@ const GROUPS: Array<{ title: string; checks: ATSCheckId[]; tone: CanvasMark["ton
   { title: "Fit for the job", checks: ["mustHaveSkillsMatch", "hardSkillsMatch", "softSkillsMatch", "titleMatch", "experienceMatch", "preferredSkillsMatch", "educationMatch", "certificationMatch", "responsibilitiesMatch"], tone: "weak" },
   { title: "Seniority & skills", checks: ["careerProgression", "leadershipSignals", "skillEvidence", "peerBenchmarking"], tone: "weak" },
   { title: "Bias risks", checks: ["ageismDateBias", "employmentGaps"], tone: "weak" },
-  { title: "Impact (optional)", checks: ["quantifyingImpact"], tone: "weak" },
+  { title: "Impact", checks: ["quantifyingImpact"], tone: "weak" },
 ];
 
 /** "Skills not shown in your work" (ours, or the AI's wording of it). */
@@ -230,6 +228,30 @@ export function placeholderFindingsToIssues(found: Array<{ field: string; messag
   }) as ATSIssue);
 }
 
+/** Sample text the user set aside (Done / Not relevant). The key is "title|excerpt" (see the server's issueDedupe). */
+function setAsidePlaceholders(ignored: ATSIgnoredIssue[]): Set<string> {
+  return new Set(
+    ignored
+      .filter((i) => i.checkId === PLACEHOLDER_CHECK && i.issueKey.includes("|"))
+      .map((i) => i.issueKey.slice(i.issueKey.indexOf("|") + 1).trim().toLowerCase()),
+  );
+}
+
+export function withoutSetAside(issues: ATSIssue[], ignored: ATSIgnoredIssue[] = []): ATSIssue[] {
+  const setAside = setAsidePlaceholders(ignored);
+  return issues.filter((issue) => !setAside.has((issue.excerpt ?? issue.title).trim().toLowerCase()));
+}
+
+/** What a finding is about, so its card keeps its id: the check, its title and its quote. */
+function findingKey(issue: ATSIssue): string {
+  // The orphan-skills finding's list shrinks as skills get added: keyed by its title, it stays
+  // the same card (its suggestions aren't worked out again).
+  if (isOrphanSkillsFinding(issue)) return issue.title!;
+  // "5 times: used" is the same finding once it's "4 times: used".
+  const title = (issue.title ?? "").replace(/^\d+ times:\s*/i, "");
+  return `${title}|${issue.excerpt ?? ""}`;
+}
+
 export function buildFixItems(
   report: ATSReportV3 | null,
   liveText?: string,
@@ -243,6 +265,8 @@ export function buildFixItems(
    * counts in the score, so its card stays.
    */
   reportText?: string,
+  /** Findings the user set aside: sample text found live must stay off the list too. */
+  ignored: ATSIgnoredIssue[] = [],
 ): Array<{ title: string; items: FixItem[] }> {
   if (!report && !liveText) return [];
   const checks = report ? checksById(report) : new Map<ATSCheckId, ATSCheckResult>();
@@ -250,7 +274,7 @@ export function buildFixItems(
     // Live blanks/sample lines (update as you type) plus what the server also counts —
     // placeholder headings and contact details — so the list matches the score.
     const fromReport = checks.get(PLACEHOLDER_CHECK)?.issues ?? [];
-    const seenExcerpts = new Set<string>();
+    const seenExcerpts = setAsidePlaceholders(ignored);
     const issues = [...placeholderIssues(liveText), ...serverPlaceholders, ...fromReport].filter((issue) => {
       const key = (issue.excerpt ?? issue.title).trim().toLowerCase();
       if (seenExcerpts.has(key)) return false;
@@ -268,6 +292,7 @@ export function buildFixItems(
     } as unknown as ATSCheckResult);
   }
   const live = liveText ? squash(liveText) : null;
+  const wordOnPage = (word: string) => ` ${live} `.includes(` ${squash(word)} `);
   const onPageThen = reportText !== undefined ? squash(reportText) : null;
   return GROUPS.map((group) => ({
     title: group.title,
@@ -275,7 +300,7 @@ export function buildFixItems(
       const check = checks.get(id);
       if (!check || check.status === "skipped") return [];
       // Content-based ids (ignoring an issue re-sends the report, so indexes would shift);
-      // repeats of the same text get #2, #3…
+      // only identical findings get #2, #3…
       const seen = new Map<string, number>();
       const current = check.issues.filter(
         (issue) =>
@@ -284,16 +309,15 @@ export function buildFixItems(
           (id === PLACEHOLDER_CHECK || !quoteOf(id, issue) || !isSampleText(quoteOf(id, issue))) &&
           // Quoted text the user has since changed: the card no longer applies.
           (!live ||
-            isWordFix(issue) ||
             !quoteOf(id, issue) ||
-            live.includes(squash(quoteOf(id, issue))) ||
-            !!keepQuotes?.has(squash(quoteOf(id, issue))) ||
-            (onPageThen !== null && !onPageThen.includes(squash(quoteOf(id, issue))))),
+            (isWordFix(issue)
+              ? wordOnPage(quoteOf(id, issue))
+              : live.includes(squash(quoteOf(id, issue))) ||
+                !!keepQuotes?.has(squash(quoteOf(id, issue))) ||
+                (onPageThen !== null && !onPageThen.includes(squash(quoteOf(id, issue)))))),
       );
-      return current.map((issue, i) => {
-        // The orphan-skills finding's list shrinks as skills get added: keyed by its title, it stays
-        // the same card (its suggestions aren't worked out again).
-        const key = (isOrphanSkillsFinding(issue) ? issue.title! : issue.excerpt || issue.title || String(i)).slice(0, 80);
+      return current.map((issue) => {
+        const key = findingKey(issue);
         const typo = id === "spellingGrammar" && !isWordFix(issue) ? typoWord(issue) : null;
         const wordFix = isWordFix(issue) || !!typo;
         const n = (seen.get(key) ?? 0) + 1;
@@ -327,6 +351,8 @@ export function fixMarks(groups: Array<{ items: FixItem[] }>, resolved: Set<stri
         text: item.quote,
         tone: item.tone,
         wholeWord: item.wordFix,
+        // A typo's word is marked inside the phrase it was quoted in.
+        phrase: item.wordFix && item.issue.excerpt !== item.quote ? item.issue.excerpt : undefined,
         section: CHECK_SECTION[item.check.id],
         // Shown on hover so a highlight says why it's marked before you click it.
         label: item.issue.title,
@@ -334,8 +360,13 @@ export function fixMarks(groups: Array<{ items: FixItem[] }>, resolved: Set<stri
   );
 }
 
+/** Why the number is low while sample text is left (`cap`: where the last check held it, if it did). */
+export function sampleCapText(cap: number | undefined): string {
+  return typeof cap === "number" ? `Held at ${cap} until sample text is replaced.` : "Sample text holds your score down until it's replaced.";
+}
+
 /** Cards shown first: things to change in the text right now. */
-const TOP_GROUPS = new Set(["Fill in", "Typos", "Clarity", "Impact (optional)"]);
+const TOP_GROUPS = new Set(["Fill in", "Typos", "Clarity", "Impact"]);
 
 /** Every other check is a score row (expand for its findings), grouped the way a reader judges a resume. */
 const ROW_SECTIONS: Array<{ title: string; checks: ATSCheckId[]; handled?: boolean; cardsAbove?: boolean }> = [
@@ -366,7 +397,7 @@ const ROW_LABEL: Partial<Record<ATSCheckId, string>> = {
   spellingGrammar: "Spelling & grammar",
   repetition: "Repeated words",
   bulletsConsistency: "Bullet style",
-  quantifyingImpact: "Numbers & impact (optional)",
+  quantifyingImpact: "Numbers & impact",
   mustHaveSkillsMatch: "Must-have skills",
   hardSkillsMatch: "Technical skills",
   softSkillsMatch: "Soft skills",
@@ -575,7 +606,7 @@ function FilterChips({
         .filter((k) => k.n > 0 || (!all && k.on))
         .map((k) => (
           <Chip key={k.title} selected={!all && k.on} onClick={() => pick(k.title)}>
-            {k.title.replace(" (optional)", "")} {k.n}
+            {k.title} {k.n}
           </Chip>
         ))}
     </div>
@@ -754,7 +785,8 @@ function IssueCard({
           : undefined
       }
       onKeyDown={(e) => {
-        if (locatable && e.key === "Enter") onLocate({ toggle: e.metaKey || e.ctrlKey || e.shiftKey });
+        // On the card itself: Return in a text box or on a button inside it is theirs.
+        if (locatable && e.key === "Enter" && e.target === e.currentTarget) onLocate({ toggle: e.metaKey || e.ctrlKey || e.shiftKey });
       }}
       data-guide="ats-finding"
       data-active={active || undefined}
@@ -946,8 +978,11 @@ export function FixMistakesPanel({
   onAddRoleLine,
   extra,
   betaTools,
+  ignoredIssues,
   children,
 }: {
+  /** Findings the user set aside (sample text found live stays off the list too). */
+  ignoredIssues?: ATSIgnoredIssue[];
   /** Tools Super Admin marked Beta: shown with a "Beta" tag. */
   betaTools?: ReadonlySet<ResumeEditorFeatureId>;
   /** Sample-text notice and "What's left for you": shown under the score. */
@@ -1016,8 +1051,17 @@ export function FixMistakesPanel({
   const [keepQuotes, setKeepQuotes] = useState<Set<string>>(() => new Set());
   // …and survive the re-score after each save, which drops findings that are now fixed.
   const [pinned, setPinned] = useState<Map<string, FixItem>>(() => new Map());
+  // A new full check read the resume again: what was fixed or kept on show before it is history.
+  const appliedIds = useRef<Set<string>>(new Set());
+  const [checkedText, setCheckedText] = useState(report?.analyzedText);
+  if (report && report.analyzedText !== checkedText) {
+    setCheckedText(report.analyzedText);
+    setKeepQuotes(new Set());
+    setPinned(new Map());
+    appliedIds.current = new Set();
+  }
   const groups = useMemo(() => {
-    const built = buildFixItems(report, liveText, livePlaceholders, keepQuotes, reportText);
+    const built = buildFixItems(report, liveText, livePlaceholders, keepQuotes, reportText, ignoredIssues);
     if (!pinned.size) return built;
     // A fresh report can reuse a pinned card's id for another finding (the 2nd copy of a
     // repeated bullet becomes "#1" once the 1st is fixed): give that one its own id. The same
@@ -1034,7 +1078,7 @@ export function FixMistakesPanel({
       const missing = [...pinned.values()].filter((i) => !shown.has(i.id) && (checks as readonly string[]).includes(i.check.id));
       return missing.length ? { ...group, items: [...group.items, ...missing] } : group;
     });
-  }, [report, liveText, livePlaceholders, keepQuotes, pinned, reportText]);
+  }, [report, liveText, livePlaceholders, keepQuotes, pinned, reportText, ignoredIssues]);
   // Adding a skill where it belongs can resolve the whole finding: the card stays (pinned) so the
   // box doesn't vanish under the cursor.
   const placementFor = (item: FixItem): SkillPlacementApi | undefined =>
@@ -1071,13 +1115,11 @@ export function FixMistakesPanel({
   const liveWords = liveText ? squash(liveText) : null;
   const isApplied = (i: FixItem) =>
     !!i.quote && !!liveWords && keepQuotes.has(squash(i.quote)) && !liveWords.includes(squash(i.quote));
-  const open = groups.reduce(
-    (n, g) => (hiddenGroups?.has(g.title) ? n : n + g.items.filter((i) => !i.incomplete && !resolved.has(i.id) && !isApplied(i)).length),
-    0,
-  );
+  const isOpen = (i: FixItem) => !i.incomplete && !resolved.has(i.id) && !isApplied(i);
+  // Every finding counts, also the kinds filtered out of the list below.
+  const open = groups.reduce((n, g) => n + g.items.filter(isOpen).length, 0);
   // Fixed cards stay counted after the re-score drops their findings from the report, and stop
   // counting if the fix is undone (the card is open again).
-  const appliedIds = useRef<Set<string>>(new Set());
   for (const group of groups) {
     for (const i of group.items) {
       if (resolved.has(i.id)) appliedIds.current.delete(i.id);
@@ -1127,7 +1169,7 @@ export function FixMistakesPanel({
             Fill in {sampleLeft} {"{XX%}"} spot{sampleLeft === 1 ? "" : "s"} with real numbers to lift your score.
           </p>
         ) : sampleLeft > 0 ? (
-          <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">Capped below 60 until sample text is replaced.</p>
+          <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">{sampleCapText(report?.scoreCap)}</p>
         ) : null}
         {unfinished.length ? (
           <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">
@@ -1177,7 +1219,7 @@ export function FixMistakesPanel({
           </p>
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
             {fixingAll
-              ? "Rewriting now… about a minute. You can keep editing."
+              ? "Rewriting now… about a minute. You can edit again when it's done."
               : "Rewrites wording and structure, then re-checks. You can undo any line."}
           </p>
           <Button type="button" size="sm" className="mt-2.5 w-full" onClick={onFixAll} disabled={fixingAll || checking}>
@@ -1205,17 +1247,17 @@ export function FixMistakesPanel({
             <div>
               <div className="flex items-baseline justify-between">
                 <p className="font-mono text-[11px] uppercase tracking-wider text-primary">Fix these first</p>
-                <span className="text-[11px] tabular-nums text-muted-foreground">{visible.reduce((n, g) => n + g.items.length, 0)}</span>
+                <span className="text-[11px] tabular-nums text-muted-foreground">{visible.reduce((n, g) => n + g.items.filter(isOpen).length, 0)}</span>
               </div>
               {onHiddenGroupsChange ? (
-                <FilterChips groups={groups} hidden={hiddenGroups} onChange={onHiddenGroupsChange} count={(i) => !i.incomplete && !resolved.has(i.id) && !isApplied(i)} />
+                <FilterChips groups={groups} hidden={hiddenGroups} onChange={onHiddenGroupsChange} count={isOpen} />
               ) : null}
             </div>
             {visible.map((group) => (
               <section key={group.title}>
                 <div className="mb-2 flex items-center justify-between">
                   <h4 className="text-sm font-semibold text-foreground">{group.title}</h4>
-                  <span className="text-[11px] tabular-nums text-muted-foreground">{group.items.length}</span>
+                  <span className="text-[11px] tabular-nums text-muted-foreground">{group.items.filter(isOpen).length}</span>
                 </div>
                 <div className="space-y-2">
                   {group.items.map((item) => (

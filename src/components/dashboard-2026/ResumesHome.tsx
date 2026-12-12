@@ -37,6 +37,7 @@ import {
 } from "@/lib/extension-resume-sync";
 import { fetchResumePlaceholderIssues, type ResumePlaceholderIssue } from "@/lib/resume-placeholder-check";
 import { dismissReviewReminder, shouldShowReviewReminder } from "@/lib/resume-review-reminder";
+import { clearNewResumeDraft } from "@/lib/resumeBuilderFlow";
 import { cn } from "@/lib/utils";
 import { TEMPLATES_CATALOG } from "@/configs/resume-templates/templates-catalog";
 import { arrangeResumeTemplates, useResumeTemplateAvailability, useTemplateDisplayName } from "@/lib/resume-template-availability";
@@ -110,7 +111,7 @@ export function ResumesHome() {
   const searchParams = useSearchParams();
   const extensionSyncMode = searchParams.get("extensionSync") === "1";
   const extensionConnectMode = searchParams.get("extensionConnect") === "1";
-  const { data: resumes = [], isLoading: loading } = useResumesQuery();
+  const { data: resumes = [], isLoading: loading, isLoadingError, isFetching, refetch } = useResumesQuery();
   const { invalidate } = useDashboardInvalidation();
   const { canUse, data: entitlements } = useEntitlements();
   // Institute workspace: the institute's rules instead of the personal plan (no upsell there).
@@ -186,6 +187,7 @@ export function ResumesHome() {
   // ── actions (same behaviour as the legacy page)
   const createResume = async (templateId?: string) => {
     if (!user || createBlock) return;
+    clearNewResumeDraft(); // a new one, not the one they left half-way
     const target = templateId ? `/dashboard/resumes/new?template=${encodeURIComponent(templateId)}&skipTemplate=true` : "/dashboard/resumes/new";
     if (resumePolicy.institute) {
       router.push(target); // the institute's limit is already applied above; the server re-checks it
@@ -286,9 +288,8 @@ export function ResumesHome() {
         return;
       }
       if (error.message?.includes("PDF not found") || error.response?.status === 404) {
-        if (confirm("PDF not generated yet. Would you like to open the editor to download?")) {
-          window.location.href = `/dashboard/resumes/${resumeId}/edit`;
-        }
+        // No PDF of it as it is now: the editor makes one and downloads it.
+        router.push(`/dashboard/resumes/${resumeId}/edit?download=1`);
       } else {
         alert("Failed to download PDF. Please try again.");
       }
@@ -317,6 +318,15 @@ export function ResumesHome() {
           <Loader2 className="mx-auto mb-4 h-12 w-12 animate-spin text-primary" />
           <p className="text-muted-foreground">Loading your resumes...</p>
         </div>
+      </div>
+    );
+  }
+
+  if (isLoadingError) {
+    return (
+      <div role="alert" className="flex min-h-[400px] flex-col items-center justify-center gap-4 text-center">
+        <p className="text-[15px] font-semibold text-foreground">We couldn&apos;t load your resumes. They&apos;re safe.</p>
+        <Button onClick={() => void refetch()} disabled={isFetching} className="h-11 rounded-xl px-5">Try again</Button>
       </div>
     );
   }
@@ -443,7 +453,7 @@ export function ResumesHome() {
       {/* ── Start from a template */}
       <section>
         <div className="flex items-end justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <Eyebrow>START FROM A TEMPLATE</Eyebrow>
             <h2 className="mt-3 text-[22px] font-extrabold tracking-[-0.035em] text-foreground md:text-[26px]">Pick a look, we&apos;ll do the rest.</h2>
           </div>
@@ -690,9 +700,9 @@ function ResumeCard({
   return (
     <div className="group relative">
       <Link href={href} className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
-        {/* The resume's own page 1 (rendered on the server after saves); the template's sample
-            only until the first render exists. */}
-        <Paper src={r.thumbnailUrl || t?.thumbnail} alt={r.thumbnailUrl ? `${r.title} — page 1` : `${r.title} — ${t?.name ?? "resume"} template`} score={hasAts(r) ? r.atsScore : undefined} className="transition-all duration-300 group-hover:-translate-y-1 group-hover:border-primary/40 group-hover:shadow-[0_28px_50px_-30px_rgba(115,103,240,.65)]" />
+        {/* The resume's own page 1 (rendered on the server after saves); a blank page until the
+            first render exists, never the template's sample person. */}
+        <Paper src={r.thumbnailUrl ?? undefined} alt={`${r.title} — page 1`} score={hasAts(r) ? r.atsScore : undefined} className="transition-all duration-300 group-hover:-translate-y-1 group-hover:border-primary/40 group-hover:shadow-[0_28px_50px_-30px_rgba(115,103,240,.65)]" />
         <span className="pointer-events-none absolute inset-x-0 top-0 aspect-[1/1.3] rounded-xl bg-gradient-to-t from-black/50 via-black/5 to-transparent opacity-0 transition-all duration-300 group-focus-within:opacity-100 group-hover:-translate-y-1 group-hover:opacity-100" />
       </Link>
       {/* Hover (or keyboard focus): Edit and Delete as round icon buttons, centred at the foot of

@@ -91,13 +91,13 @@ function MonthYear({ label, value, onChange, disabled }: { label: string; value:
 /** Start / End editor for one entry, with a "Currently here" switch for ongoing roles. */
 export function DatePickerPopover({
   dates,
-  allowPresent,
+  presentLabel = "I still work here",
   single = false,
   onChange,
   onClose,
 }: {
   dates: EntryDates;
-  allowPresent: boolean;
+  presentLabel?: string;
   /** One date (a certificate's issue date, an award…): stored in `startDate`. */
   single?: boolean;
   onChange: (dates: EntryDates) => void;
@@ -120,9 +120,9 @@ export function DatePickerPopover({
           <MonthYear label="End" value={dates.endDate} disabled={dates.current} onChange={(endDate) => onChange({ ...dates, endDate })} />
         </>
       )}
-      {allowPresent && !single ? (
+      {!single ? (
         <label className="flex cursor-pointer items-center justify-between rounded-lg bg-muted/50 px-2.5 py-2 text-xs font-medium">
-          I still work here
+          {presentLabel}
           <input
             type="checkbox"
             role="switch"

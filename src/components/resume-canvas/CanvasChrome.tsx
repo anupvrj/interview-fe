@@ -6,7 +6,7 @@ import { Brush, Gauge, LayoutPanelLeft, ListTree, MoveVertical, Plus, Target } f
 import { cn } from "@/lib/utils";
 
 /** `"ai"` remains for feature flags / guide history; it is not a studio rail tab. */
-export type CanvasPanel = "outline" | "fix" | "tailor" | "templates" | "design" | "details" | "ai";
+export type CanvasPanel = "outline" | "fix" | "tailor" | "templates" | "design" | "ai";
 
 /** ATS score → band shown next to the number (we show a 0–100 score, not a letter grade). */
 export function scoreBand(score: number | null | undefined): { label: string; ring: string; text: string } {

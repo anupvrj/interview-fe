@@ -17,21 +17,19 @@ test.describe("editor actions", () => {
   });
 
   test("switching the design saves it and keeps the content", async ({ page }) => {
-    await page.getByRole("button", { name: /^designs$/i }).click();
-    const apply = page.getByRole("button", { name: /^apply /i }).filter({ visible: true }).first();
-    await expect(apply).toBeVisible({ timeout: 30_000 });
-    const label = (await apply.getAttribute("aria-label")) ?? "";
-    await apply.click();
+    await page.getByRole("button", { name: /^templates$/i }).click();
+    // The tile's buttons show on hover.
+    await page.getByRole("button", { name: "Preview your resume in Classic" }).hover();
+    await page.getByRole("button", { name: "Use the Classic design" }).click();
     await expect.poll(async () => (await api.get(created!.resumeId)).templateId, { timeout: 30_000 }).not.toBe("condensed-rule");
     await page.reload();
     await expect(page.getByText("Riya Test").filter({ visible: true }).first()).toBeVisible({ timeout: 45_000 });
     await expect(page.getByText("Northwind Labs").filter({ visible: true }).first()).toBeVisible();
-    expect(label).toMatch(/^Apply /);
   });
 
   test("Download PDF gives a real PDF (free plan)", async ({ page }) => {
     test.setTimeout(180_000);
-    await page.getByRole("button", { name: /^export$/i }).click();
+    await page.getByRole("button", { name: /^download$/i }).first().click();
     let downloaded: import("@playwright/test").Download | null = null;
     page.once("download", (d) => {
       downloaded = d;

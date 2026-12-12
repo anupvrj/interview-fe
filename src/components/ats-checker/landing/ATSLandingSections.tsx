@@ -513,7 +513,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "What file size is allowed?",
-    a: "PDF files up to 2MB — matching industry ATS upload limits.",
+    a: "PDF files up to 5MB. Some job sites only accept 2MB, so a smaller file is safer when you apply.",
   },
 ];
 

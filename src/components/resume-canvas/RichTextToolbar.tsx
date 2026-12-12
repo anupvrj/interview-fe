@@ -120,9 +120,9 @@ export function normaliseUrl(raw: string): string | null {
   return null;
 }
 
-const insideLink = () => {
+const linkAtCaret = () => {
   const node = window.getSelection()?.anchorNode ?? null;
-  return !!(node instanceof Element ? node : node?.parentElement)?.closest("a");
+  return (node instanceof Element ? node : node?.parentElement)?.closest("a") ?? null;
 };
 
 type Box = { top: number; left: number; width: number; height: number };
@@ -181,7 +181,7 @@ export function RichTextToolbar({
       }
     }
     setState(next);
-    setOnLink(insideLink());
+    setOnLink(!!linkAtCaret());
   }, [rootRef, linkDraft]);
 
   useEffect(() => {
@@ -208,7 +208,11 @@ export function RichTextToolbar({
   const startLink = () => {
     const field = fieldRef.current;
     if (!field) return;
-    if (insideLink()) {
+    const link = linkAtCaret();
+    if (link) {
+      // "unlink" does nothing for a bare caret: select the link's words for it.
+      const sel = window.getSelection();
+      if (sel?.isCollapsed) sel.selectAllChildren(link);
       document.execCommand("unlink");
       refresh();
       return;

@@ -28,26 +28,18 @@ import type { ListDesignId } from "@/lib/resume-section-designs";
 import { RichFieldAiChip, RichTextToolbar, RICH_ACTIONS, type RichCommand } from "./RichTextToolbar";
 
 /** Labels used by templates that merge several sections into one block. */
-const LABEL_TO_SECTION: Record<string, string> = {
-  languages: "languages",
-  language: "languages",
-  certifications: "certificates",
-  certificates: "certificates",
-  "awards/activities": "achievements",
-  awards: "awards",
-  achievements: "achievements",
-  interests: "interests",
-  skills: "skills",
-  courses: "courses",
-  publications: "publications",
-};
-
-/** Sections edited as a tag list (their items are derived text, not one field each). */
 /** Sections that are a plain list of short items, edited as tags (add / remove / reorder). */
 const TAG_SECTIONS = new Set(["skills", "interests"]);
+/** Where AI can write a whole section or item (page: buildAiBlock). */
+const AI_SECTIONS = new Set(["profileSummary", "experience", "projects", "education", "skills", "custom"]);
 const TAG_WORDS: Record<string, { add: string; edit: string; placeholder: string }> = {
   skills: { add: "Add skills", edit: "Edit skills", placeholder: "Add a skill and press Enter" },
   interests: { add: "Add interests", edit: "Add or edit interests", placeholder: "Add an interest and press Enter" },
+  // Listed on one line in some designs ("Certifications: …", data-rx-tags).
+  languages: { add: "Add languages", edit: "Edit languages", placeholder: "Add a language and press Enter" },
+  certificates: { add: "Add certificates", edit: "Edit certificates", placeholder: "Add a certificate and press Enter" },
+  awards: { add: "Add awards", edit: "Edit awards", placeholder: "Add an award and press Enter" },
+  achievements: { add: "Add achievements", edit: "Edit achievements", placeholder: "Add an achievement and press Enter" },
 };
 const tagWords = (type: string) => TAG_WORDS[type] ?? TAG_WORDS.skills;
 
@@ -64,6 +56,8 @@ export interface CanvasMark {
   text: string;
   tone: "error" | "weak" | "keyword" | "ai";
   wholeWord?: boolean;
+  /** The words around a one-word finding, when known: that copy of the word is the one. */
+  phrase?: string;
   /** Section type the finding is about — outlined when it's picked and its text can't be pointed at. */
   section?: string;
   /** Why it's marked (the finding's title), shown on hover. */
@@ -114,11 +108,32 @@ export function markColorForSection(sectionType?: string | null) {
 const TYPO_WAVE: React.CSSProperties = { backgroundImage: WAVY, backgroundRepeat: "repeat-x", backgroundPosition: "left bottom", backgroundSize: "6px 3px" };
 
 /**
+ * The copy of a word its finding is about: the one in the quoted phrase, else the first in a
+ * bullet or the summary (where its fix goes too), not the same word in a job title.
+ */
+function findingWord(hits: TextHit[], phrase?: string): TextHit | undefined {
+  const loose = (text: string) => ` ${text.replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase()} `;
+  const within = (selector: string) => hits.find((h) => h.element?.closest(selector));
+  return (
+    (phrase ? hits.find((h) => loose((h.element?.closest("li, p") ?? h.element)?.textContent ?? "").includes(loose(phrase))) : undefined) ??
+    within('[data-rx-path$=".description"], [data-rx-path^="achievements."]') ??
+    within('[data-rx-path="@profileSummary"]') ??
+    // The report page (not editable) has no paths.
+    (hits.some((h) => h.field) ? undefined : within("li")) ??
+    hits[0]
+  );
+}
+
+/**
  * Find a mark's text on the page. AI quotes don't always match the page word for word
  * (trailing words cut, punctuation), so fall back to the first words of the quote.
  */
 export function locateMark(root: HTMLElement, mark: CanvasMark, max: number): TextHit[] {
   if (!mark.text.trim()) return [];
+  if (mark.wholeWord && mark.tone !== "keyword") {
+    const hit = findingWord(locateText(root, mark.text, { wholeWord: true, max: 30 }), mark.phrase);
+    return hit ? [hit] : [];
+  }
   const exact = locateText(root, mark.text, { wholeWord: mark.wholeWord, max });
   if (exact.length || mark.wholeWord) return exact;
   const words = mark.text.trim().split(/\s+/);
@@ -166,7 +181,8 @@ export interface CanvasInteractionHandlers {
   canMoveSection?: (sectionId: string) => { up: boolean; down: boolean };
   onHideSection: (sectionId: string) => void;
   onDeleteSection: (sectionId: string) => void;
-  onOpenDetails: (sectionId: string) => void;
+  /** Every contact and personal field (the header's "All fields…"). */
+  onOpenDetails: () => void;
   onAddSectionAfter: (sectionId: string) => void;
   onNotice?: (message: string) => void;
   /** Current dates of an entry ("experience.2"). */
@@ -324,6 +340,7 @@ export function CanvasInteractionLayer({
   activeMarkId = null,
   activeMarkIds,
   onMarkClick,
+  onMarkOpen,
 }: {
   /** Element wrapping the rendered pages; overlay coordinates are relative to it. */
   rootRef: React.RefObject<HTMLElement | null>;
@@ -341,8 +358,10 @@ export function CanvasInteractionLayer({
   activeMarkId?: string | null;
   /** All selected marks — each gets a strong outline. */
   activeMarkIds?: string[];
-  /** A click landed on a marked finding on the page: show its explanation (the panel card). */
+  /** A click landed on a marked finding on the page (the caret goes there too: nothing may move). */
   onMarkClick?: (id: string, tone: CanvasMark["tone"], event?: MouseEvent) => void;
+  /** "See the fix" on a finding's tip: show its explanation (the panel card). */
+  onMarkOpen?: (id: string) => void;
 }) {
   const selectedMarkIds = activeMarkIds?.length
     ? activeMarkIds
@@ -367,11 +386,29 @@ export function CanvasInteractionLayer({
   const markBoxesRef = useRef(markBoxes);
   markBoxesRef.current = markBoxes;
   /** The highlight under the pointer, for its "why" tooltip. */
-  const [markTip, setMarkTip] = useState<{ label: string; top: number; left: number; kind: string; below: boolean } | null>(null);
+  const [markTip, setMarkTip] = useState<{ id: string; label: string; top: number; left: number; kind: string; below: boolean } | null>(null);
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
+    let hiding: ReturnType<typeof setTimeout> | undefined;
+    const stay = () => {
+      clearTimeout(hiding);
+      hiding = undefined;
+    };
+    const hide = () => {
+      stay();
+      setMarkTip(null);
+    };
+    // Not at once: the pointer may be on its way to the tip's button.
+    const hideSoon = () => {
+      hiding ??= setTimeout(hide, 250);
+    };
     const onMove = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("[data-rx-mark-tip]")) return stay();
+      // The line is being edited: the tip would cover it.
+      const field = target?.closest("[data-rx-path]");
+      if (field && field === document.activeElement) return hide();
       const origin = root.getBoundingClientRect();
       const x = e.clientX - origin.left;
       const y = e.clientY - origin.top;
@@ -391,11 +428,14 @@ export function CanvasInteractionLayer({
             barTop < tipBottom && barTop + bar.height > tipTop && barLeft < hit.left + MARK_TIP_WIDTH && barLeft + bar.width > hit.left;
         }
       }
+      if (!hit?.label) return hideSoon();
+      stay();
+      const label = hit.label;
       setMarkTip((prev) => {
-        if (!hit?.label) return prev ? null : prev;
-        if (prev && prev.label === hit.label && prev.top === hit.top && prev.left === hit.left && prev.below === below) return prev;
+        if (prev && prev.id === hit.id && prev.label === label && prev.top === hit.top && prev.left === hit.left && prev.below === below) return prev;
         return {
-          label: hit.label,
+          id: hit.id,
+          label,
           top: below ? hit.top + hit.height : hit.top,
           left: hit.left,
           kind: MARK_KIND[hit.typo && hit.tone === "error" ? "typo" : hit.tone],
@@ -403,17 +443,22 @@ export function CanvasInteractionLayer({
         };
       });
     };
-    const onLeave = () => setMarkTip(null);
+    const onFocusIn = (e: FocusEvent) => {
+      if ((e.target as HTMLElement | null)?.closest("[data-rx-path]")) hide();
+    };
     root.addEventListener("pointermove", onMove, { passive: true });
-    root.addEventListener("pointerleave", onLeave);
+    root.addEventListener("pointerleave", hide);
+    root.addEventListener("focusin", onFocusIn);
     return () => {
+      stay();
       root.removeEventListener("pointermove", onMove);
-      root.removeEventListener("pointerleave", onLeave);
+      root.removeEventListener("pointerleave", hide);
+      root.removeEventListener("focusin", onFocusIn);
     };
   }, [rootRef]);
   const onMarkClickRef = useRef(onMarkClick);
   onMarkClickRef.current = onMarkClick;
-  // Clicking marked text on the page opens its finding (the caret still goes where you clicked,
+  // Clicking marked text on the page picks its finding (the caret still goes where you clicked,
   // so editing works as usual). Boxes are relative to the root, like the overlay.
   useEffect(() => {
     const root = rootRef.current;
@@ -542,8 +587,8 @@ export function CanvasInteractionLayer({
     const origin = root.getBoundingClientRect();
     setMarkBoxes(
       marks.flatMap((mark) => {
-        // Keywords: every mention; typos: up to 2; a quoted sentence: where it is, once.
-        const hits = locateMark(root, mark, mark.tone === "keyword" ? 6 : mark.wholeWord ? 2 : 1);
+        // Keywords: every mention; a typo or a quoted sentence: where it is, once.
+        const hits = locateMark(root, mark, mark.tone === "keyword" ? 6 : 1);
         if (hits.length) {
           return hits.flatMap((hit) => {
             const sectionId = hit.field?.closest("[data-section]")?.getAttribute("data-section") ?? "";
@@ -574,10 +619,12 @@ export function CanvasInteractionLayer({
     );
   }, [rootRef, focus, hover, marks, keepFocusInPlace, selectedMarkSet]);
 
-  // Bring the latest picked issue into view.
+  // Bring the latest picked issue into view, once (`marks` changes after every edit).
+  const shownMarkRef = useRef<string | null>(null);
   useEffect(() => {
     const root = rootRef.current;
-    if (!root || !primaryMarkId) return;
+    if (!primaryMarkId) shownMarkRef.current = null;
+    if (!root || !primaryMarkId || shownMarkRef.current === primaryMarkId) return;
     const mark = marks.find((m) => m.id === primaryMarkId);
     if (!mark) return;
     const hit = locateMark(root, mark, 1)[0];
@@ -585,14 +632,23 @@ export function CanvasInteractionLayer({
       hit?.rects[0] ??
       (mark.section ? sectionElementsOfType(root, sectionsRef.current, mark.section)[0]?.getBoundingClientRect() : undefined);
     if (!rect) return;
+    shownMarkRef.current = primaryMarkId;
     const scroller = root.closest(".rx-canvas-scroll") as HTMLElement | null;
     if (scroller) {
       const box = scroller.getBoundingClientRect();
+      // In view already (a tall section: its top is enough), or being typed in: the page stays put.
+      const offY = rect.top < box.top || Math.min(rect.bottom, rect.top + 60) > box.bottom;
+      if (
+        hit?.field?.contains(document.activeElement) &&
+        hit.rects.some((r) => r.bottom > box.top && r.top < box.bottom)
+      )
+        return;
       // Sideways only when it's off screen (a zoomed-in page on a phone): centre it.
       const left = rect.left - box.left;
       const offX = left < 0 || left + rect.width > box.width;
+      if (!offX && !offY) return;
       scroller.scrollBy({
-        top: rect.top - box.top - box.height / 3,
+        top: offY ? rect.top - box.top - box.height / 3 : 0,
         left: offX ? left - (box.width - Math.min(rect.width, box.width)) / 2 : 0,
         behavior: "smooth",
       });
@@ -683,33 +739,30 @@ export function CanvasInteractionLayer({
       } else {
         setDateEdit(null);
       }
-      // Skills / interests: anywhere but the editable text opens the tag editor.
+      // Skills / interests: anywhere but the editable text opens the tag editor (of the section
+      // whose items that line lists, in designs that put several on one line).
       const target = e.target as HTMLElement | null;
       const sectionEl = target?.closest<HTMLElement>(".resume-page [data-section]");
       const section = sectionEl ? sectionsRef.current.find((s) => s.id === sectionEl.getAttribute("data-section")) : undefined;
-      if (section && TAG_SECTIONS.has(section.type) && !target?.closest("[data-rx-path], [data-section-header], h2")) {
+      const inField = target?.closest("[data-rx-path], [data-rx-level], [data-section-header], h2");
+      const tagType = target?.closest<HTMLElement>("[data-rx-tags]")?.dataset.rxTags ?? section?.type ?? "";
+      if (section && TAG_SECTIONS.has(section.type) && !inField) {
         const origin = root.getBoundingClientRect();
         const r = sectionEl!.getBoundingClientRect();
-        setTagEdit({ sectionType: section.type, title: section.title, top: r.bottom - origin.top + 6, left: r.left - origin.left });
+        const title = sectionsRef.current.find((s) => s.type === tagType)?.title ?? section.title;
+        setTagEdit({ sectionType: tagType, title, top: r.bottom - origin.top + 6, left: r.left - origin.left });
       } else {
         setTagEdit(null);
-        // Text with no inline editor (combined lines like "Spanish (Native)", labels):
-        // open that section's full editor so nothing on the page is a dead end.
+        // A label beside a field ("CGPA: …"): type in the field.
         const hasOwnText =
           !!target && Array.from(target.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim().length > 1);
         if (
           section &&
           hasOwnText &&
           !target!.closest("[data-rx-path], [data-rx-date], [data-rx-level], [data-section-header], a") &&
-          section.type !== "personalInfo" &&
-          !focusFieldBesideLabel(target!)
+          section.type !== "personalInfo"
         ) {
-          // Combined lines ("Languages: …", "Certifications: …") belong to another section.
-          const line = target!.closest("li, p, div");
-          const label = (line?.textContent ?? "").split(":")[0].trim().toLowerCase();
-          const labelType = LABEL_TO_SECTION[label];
-          const owner = labelType ? sectionsRef.current.find((s) => s.type === labelType) : undefined;
-          handlersRef.current.onOpenDetails((owner ?? section).id);
+          focusFieldBesideLabel(target!);
         }
       }
       // Links on the page (email, LinkedIn…) must not navigate away while editing.
@@ -750,6 +803,8 @@ export function CanvasInteractionLayer({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!focus || focus.index === null) return;
+      // Typing somewhere else (the AI box, a search, a dialog): not for the page.
+      if ((e.target as Element | null)?.closest?.('input, textarea, select, [role="dialog"], [contenteditable]:not([data-rx-path])')) return;
       const section = sectionsRef.current.find((s) => s.id === focus.sectionId);
       if (!section || !isEntrySection(section.type)) return;
       if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
@@ -855,7 +910,7 @@ export function CanvasInteractionLayer({
               ...(SINGLE_DATE_FIELD[handleSection.type] ? [{ label: "Edit date", icon: CalendarDays, run: openDates }] : []),
             ]
           : []),
-        ...(handlers.onSectionAi && handleSection.type !== "personalInfo"
+        ...(handlers.onSectionAi && AI_SECTIONS.has(handleSection.type)
           ? [
               {
                 label: handleIsEntry && handleIndex !== null ? "Rewrite this item with AI…" : "Write or rewrite with AI…",
@@ -904,7 +959,7 @@ export function CanvasInteractionLayer({
               },
             ]
           : []),
-        { label: "All fields…", icon: SlidersHorizontal, run: () => handlers.onOpenDetails(handleSection.id) },
+        ...(handleSection.type === "personalInfo" ? [{ label: "All fields…", icon: SlidersHorizontal, run: handlers.onOpenDetails }] : []),
       ]
     : [];
   const deleteGroup: MenuItem[] = handleSection
@@ -923,9 +978,13 @@ export function CanvasInteractionLayer({
     { items: deleteGroup },
   ].filter((g) => g.items.length);
 
+  // Phones: these sit at the bottom, and the setup chip stays above whatever does.
+  const phoneBar = isMobile ? { "data-editor-bottom-bar": "" } : {};
+
   const menu = menuOpen && handleSection ? (
     <KeepInView
       data-rx-overlay
+      {...phoneBar}
       role="menu"
       className={cn(
         "pointer-events-auto z-40 w-60 rounded-xl border border-border bg-popover p-1 text-sm text-popover-foreground shadow-xl",
@@ -994,6 +1053,7 @@ export function CanvasInteractionLayer({
     isMobile && focus && focusSection ? (
       <div
         data-rx-overlay
+        {...phoneBar}
         role="toolbar"
         aria-label="Item actions"
         className="pointer-events-auto fixed inset-x-2 bottom-[4.5rem] z-30 flex items-center gap-1 overflow-x-auto rounded-2xl bg-slate-900 p-1.5 text-white shadow-2xl [&::-webkit-scrollbar]:hidden"
@@ -1104,8 +1164,19 @@ export function CanvasInteractionLayer({
         >
           <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{markTip.kind}</span>
           <span className="block font-medium">{markTip.label}</span>
-          {markTip.kind === MARK_KIND.keyword || markTip.kind === MARK_KIND.ai ? null : (
-            <span className="mt-0.5 block text-[10.5px] text-muted-foreground">Click it to see the fix</span>
+          {markTip.kind === MARK_KIND.keyword || markTip.kind === MARK_KIND.ai || !onMarkOpen ? null : (
+            <button
+              type="button"
+              data-rx-mark-tip
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setMarkTip(null);
+                onMarkOpen(markTip.id);
+              }}
+              className="pointer-events-auto mt-0.5 block text-[10.5px] font-semibold text-primary hover:underline"
+            >
+              See the fix
+            </button>
           )}
         </div>
       ) : null}
@@ -1201,6 +1272,7 @@ export function CanvasInteractionLayer({
       {tagEdit ? (
         <KeepInView
           data-rx-overlay
+          {...phoneBar}
           className={cn("pointer-events-auto z-40", isMobile ? "fixed inset-x-0 bottom-[8.5rem] flex justify-center" : "absolute")}
           style={isMobile ? undefined : { top: tagEdit.top, left: Math.max(0, tagEdit.left) }}
         >
@@ -1216,6 +1288,7 @@ export function CanvasInteractionLayer({
       {designEdit && handlers.onSetSectionDesign ? (
         <KeepInView
           data-rx-overlay
+          {...phoneBar}
           className={cn("pointer-events-auto z-40", isMobile ? "fixed inset-x-0 bottom-[8.5rem] flex justify-center" : "absolute")}
           style={isMobile ? undefined : { top: designEdit.top, left: Math.max(0, designEdit.left) }}
         >
@@ -1231,6 +1304,7 @@ export function CanvasInteractionLayer({
       {levelEdit && handlers.onSetLevel ? (
         <KeepInView
           data-rx-overlay
+          {...phoneBar}
           className={cn("pointer-events-auto z-40", isMobile ? "fixed inset-x-0 bottom-[8.5rem] flex justify-center" : "absolute")}
           style={isMobile ? undefined : { top: levelEdit.top, left: Math.max(0, levelEdit.left) }}
         >
@@ -1247,13 +1321,14 @@ export function CanvasInteractionLayer({
       {dateEdit ? (
         <KeepInView
           data-rx-overlay
+          {...phoneBar}
           className={cn("pointer-events-auto z-40", isMobile ? "fixed inset-x-0 bottom-[8.5rem] flex justify-center" : "absolute")}
           style={isMobile ? undefined : { top: dateEdit.top, left: Math.max(0, dateEdit.left) }}
         >
           <DatePickerPopover
             key={dateEdit.path}
             dates={handlers.getDates(dateEdit.path)}
-            allowPresent={!dateEdit.path.startsWith("education")}
+            presentLabel={dateEdit.path.startsWith("education") ? "I still study here" : undefined}
             single={isSingleDatePath(dateEdit.path)}
             onChange={(dates) => handlers.onSetDates(dateEdit.path, dates)}
             onClose={() => setDateEdit(null)}
@@ -1263,6 +1338,7 @@ export function CanvasInteractionLayer({
       {linkEdit && handlers.getField && handlers.onSetField ? (
         <KeepInView
           data-rx-overlay
+          {...phoneBar}
           className={cn("pointer-events-auto z-40", isMobile ? "fixed inset-x-0 bottom-[8.5rem] flex justify-center" : "absolute")}
           style={isMobile ? undefined : { top: linkEdit.top, left: Math.max(0, linkEdit.left) }}
         >
@@ -1297,7 +1373,7 @@ const CONTACT_LINK_TEXT: Record<string, string> = { linkedin: "e.g. LinkedIn", g
 /** The eyebrow on a mark's hover tip. */
 /**
  * A click on a label wrapped around one field ("(CGPA: 8.5)", "in Cloud Computing") types
- * into that field, instead of opening the section's side form.
+ * into that field.
  */
 function focusFieldBesideLabel(target: HTMLElement): boolean {
   const fields = target.querySelectorAll<HTMLElement>("[data-rx-path][contenteditable]");

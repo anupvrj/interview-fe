@@ -17,8 +17,11 @@ export function SampleTextNotice({
   onShow,
   onRemove,
   onTellUs,
+  cap,
   inPanel = false,
 }: Readonly<{
+  /** Where the last check held the score, if it did (the score beside this says the same number). */
+  cap?: number;
   /** Inside the ATS score panel: a card with the actions on their own row. */
   inPanel?: boolean;
   /** "Tell us about your work": replace the samples with the person's real story (questions/voice/paste). */
@@ -32,6 +35,7 @@ export function SampleTextNotice({
   onShow: () => void;
   onRemove: () => void;
 }>) {
+  const held = typeof cap === "number" ? `is held at ${cap}` : "stays below 60";
   if (inPanel) {
     return (
       <div role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
@@ -39,7 +43,7 @@ export function SampleTextNotice({
           <Pencil className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
           {count === 1 ? "1 sample item" : `${count} sample items`} still on your resume
         </p>
-        <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">Until you replace {count === 1 ? "it" : "them"}, your ATS score stays below 60.</p>
+        <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">Until you replace {count === 1 ? "it" : "them"}, your ATS score {held}.</p>
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           {onTellUs ? (
             <Button type="button" size="sm" onClick={onTellUs} className="h-8 px-2.5 text-xs">
@@ -64,7 +68,7 @@ export function SampleTextNotice({
       role="status"
       className={cn(
         "flex items-center gap-3 border-b border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100",
-        compact ? "gap-2 px-3 py-1.5" : "px-4 py-2",
+        compact ? "flex-wrap gap-x-1.5 gap-y-1 px-3 py-1.5" : "px-4 py-2",
       )}
     >
       {compact ? null : (
@@ -72,7 +76,7 @@ export function SampleTextNotice({
           <Pencil className="h-4 w-4" />
         </span>
       )}
-      <div className={cn("min-w-0 flex-1 leading-snug", compact ? "text-xs" : "text-sm")}>
+      <div className={cn("min-w-0 flex-1 leading-snug", compact ? "basis-full text-xs" : "text-sm")}>
         <p className="font-semibold">
           {count === 1 ? "1 sample item" : `${count} sample items`} still on your resume
           {compact || !shown ? null : (
@@ -82,7 +86,7 @@ export function SampleTextNotice({
         {compact ? null : (
           <p className="text-xs text-amber-800 dark:text-amber-200">
             {onTellUs ? "Tell us about your work and AI writes it in your words. " : ""}
-            Until then, your ATS score stays below 60.
+            Until then, your ATS score {held}.
           </p>
         )}
       </div>

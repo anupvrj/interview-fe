@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { cssRegistry } from "@/lib/templateLoader";
+import { versionIsEmpty } from "@/lib/versionIsEmpty";
 import { CanvasEditProvider } from "./CanvasEditContext";
 
 type VersionRow = { versionId: string; title: string; templateId: string; createdAt: string };
@@ -19,6 +20,17 @@ function dayLabel(date: Date): string {
   if (date.toDateString() === today.toDateString()) return "Today";
   if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
   return date.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** A new resume's first saves have nothing in them yet: not worth listing. (Rows: newest first.) */
+async function withoutEmptyStart(resumeId: string, rows: VersionRow[]): Promise<VersionRow[]> {
+  const kept = [...rows];
+  for (let i = 0; i < 5 && kept.length; i++) {
+    const oldest = await resumeApi.getVersion(resumeId, kept[kept.length - 1].versionId).catch(() => null);
+    if (!oldest || !versionIsEmpty(oldest)) break;
+    kept.pop();
+  }
+  return kept;
 }
 
 /** Full-screen version history: pick a saved version, preview it, restore it or copy it. */
@@ -40,30 +52,50 @@ export function VersionHistoryDialog({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Awaited<ReturnType<typeof resumeApi.getVersion>> | null>(null);
   const [busy, setBusy] = useState<"restore" | "copy" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; retry?: "list" | "version" } | null>(null);
+  const [listTry, setListTry] = useState(0);
+  const [versionTry, setVersionTry] = useState(0);
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
     setVersions(null);
+    setSelectedId(null);
     setSelected(null);
     setError(null);
     resumeApi
       .listVersions(resume.resumeId)
+      .then((rows) => withoutEmptyStart(resume.resumeId, rows))
       .then((rows) => {
+        if (cancelled) return;
         setVersions(rows);
         setSelectedId(rows[0]?.versionId ?? null);
       })
-      .catch(() => setError("Couldn't load the history."));
-  }, [open, resume.resumeId]);
+      .catch(() => {
+        if (!cancelled) setError({ text: "Couldn't load the history.", retry: "list" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, resume.resumeId, listTry]);
 
   useEffect(() => {
     if (!open || !selectedId) return;
+    let cancelled = false;
     setSelected(null);
+    setError(null);
     resumeApi
       .getVersion(resume.resumeId, selectedId)
-      .then(setSelected)
-      .catch(() => setError("Couldn't load that version."));
-  }, [open, selectedId, resume.resumeId]);
+      .then((version) => {
+        if (!cancelled) setSelected(version);
+      })
+      .catch(() => {
+        if (!cancelled) setError({ text: "Couldn't load that version.", retry: "version" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, selectedId, resume.resumeId, versionTry]);
 
   // A version saved on another design previews in THAT design (its CSS and renderer).
   const [versionTemplate, setVersionTemplate] = useState<ResumeTemplate | null>(null);
@@ -79,10 +111,13 @@ export function VersionHistoryDialog({
     void (async () => {
       const list = await resumeApi.getTemplates();
       const match = list.find((t) => t.id === versionTemplateId);
-      if (!match || cancelled) return;
+      if (cancelled) return;
+      if (!match) throw new Error("No such design");
       await cssRegistry.loadTemplateCSS(match.id);
       if (!cancelled) setVersionTemplate(match);
-    })().catch(() => undefined);
+    })().catch(() => {
+      if (!cancelled) setError({ text: "Couldn't show that version's design.", retry: "version" });
+    });
     return () => {
       cancelled = true;
     };
@@ -125,7 +160,7 @@ export function VersionHistoryDialog({
       onRestored(restored, asCopy);
       onOpenChange(false);
     } catch {
-      setError("Restore failed. Your resume was not changed.");
+      setError({ text: "Restore failed. Your resume was not changed." });
     } finally {
       setBusy(null);
     }
@@ -157,7 +192,22 @@ export function VersionHistoryDialog({
         </div>
         <div className="flex min-h-0 flex-1 flex-col-reverse md:flex-row-reverse">
           <aside className="max-h-48 shrink-0 overflow-y-auto border-t border-border bg-background md:max-h-none md:w-60 md:border-l md:border-t-0">
-            {error ? <p className="p-4 text-sm text-red-600">{error}</p> : null}
+            {error ? (
+              <div role="alert" className="p-4">
+                <p className="text-sm text-red-600">{error.text}</p>
+                {error.retry ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="mt-2"
+                    onClick={() => (error.retry === "list" ? setListTry((n) => n + 1) : setVersionTry((n) => n + 1))}
+                  >
+                    Try again
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
             {versions === null && !error ? (
               <div className="flex justify-center p-6">
                 <Loader2 className="h-5 w-5 animate-spin text-primary" />
@@ -213,7 +263,7 @@ export function VersionHistoryDialog({
                   />
                 </CanvasEditProvider>
               </div>
-            ) : selectedId ? (
+            ) : selectedId && !error ? (
               <div className="flex h-full items-center justify-center">
                 <Loader2 className="h-6 w-6 animate-spin text-white" />
               </div>

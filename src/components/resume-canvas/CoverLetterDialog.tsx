@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Copy, Download, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,8 @@ export function CoverLetterDialog({
   defaultRole?: string;
 }) {
   const [jd, setJd] = useState(defaultJobDescription ?? "");
+  // Matched with another job since: that one.
+  useEffect(() => setJd(defaultJobDescription ?? ""), [defaultJobDescription]);
   const [company, setCompany] = useState("");
   const [role, setRole] = useState(defaultRole ?? "");
   const [tone, setTone] = useState(TONES[0]);
@@ -78,7 +80,7 @@ export function CoverLetterDialog({
         </DialogHeader>
         {featureOff.coverLetter ? (
           <ResumeFeatureOffNotice feature="coverLetter" />
-        ) : !state.text ? (
+        ) : state.text === undefined ? (
           <div className="space-y-3">
             <div className="grid gap-2 sm:grid-cols-2">
               <input aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Role (optional)" className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground" />

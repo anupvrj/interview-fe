@@ -205,7 +205,7 @@ function SectionBox({
       <span className="min-w-0 flex-1 truncate leading-tight">{label}</span>
       {locked ? null : (
         // Drag is the main way; the arrows show on hover and for keyboard users.
-        <span className="flex shrink-0 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+        <span className="flex shrink-0 items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
           <IconButton label={`Move ${label} up`} disabled={!canUp} onClick={() => onMove(section.id, -1)}>
             <ArrowUp className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden />
           </IconButton>

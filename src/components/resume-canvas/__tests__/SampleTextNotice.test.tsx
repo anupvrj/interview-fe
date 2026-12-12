@@ -18,6 +18,15 @@ describe("SampleTextNotice", () => {
     expect(h.onRemove).toHaveBeenCalled();
   });
 
+  it("uses the number the score is held at, when the last check held it", () => {
+    for (const inPanel of [true, false]) {
+      render(<SampleTextNotice inPanel={inPanel} cap={25} count={3} examples={[]} removing={false} onShow={vi.fn()} onRemove={vi.fn()} />);
+      expect(text()).toContain("your ATS score is held at 25.");
+      expect(text()).not.toContain("60");
+      cleanup();
+    }
+  });
+
   it("phones get one short line; Remove is disabled while it works", () => {
     render(<SampleTextNotice count={1} examples={["Tech Company Inc."]} removing compact onShow={vi.fn()} onRemove={vi.fn()} />);
     expect(text()).toContain("1 sample item still on your resume");

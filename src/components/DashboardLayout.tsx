@@ -704,10 +704,13 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   if (immersive) {
     // Full-screen tools (resume editor): no app sidebar or top bar, the page brings its own.
     return (
-      <div className="h-dvh overflow-hidden bg-background text-foreground">
+      <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
         <SubscriptionPendingBanner />
         <SubscriptionExpiredBanner />
-        <FeatureRouteGuard>{children}</FeatureRouteGuard>
+        {/* The height left under a banner, so the editor's bottom stays on screen. */}
+        <div className="min-h-0 flex-1">
+          <FeatureRouteGuard>{children}</FeatureRouteGuard>
+        </div>
         <TrialUpsellDialog
           open={trialPromoOpen}
           onOpenChange={setTrialPromoOpen}

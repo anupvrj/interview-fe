@@ -41,6 +41,8 @@ interface UseGeminiVoiceSessionResult {
   muted: boolean;
   aiSpeaking: boolean;
   building: boolean;
+  /** The last build failed and can be asked for again. */
+  buildFailed: boolean;
   messages: VoiceTranscriptMessage[];
   start: () => void;
   sendText: (text: string) => void;
@@ -65,6 +67,7 @@ export function useGeminiVoiceSession({
   const [muted, setMuted] = useState(false);
   const [aiSpeaking, setAiSpeaking] = useState(false);
   const [building, setBuilding] = useState(false);
+  const [buildFailed, setBuildFailed] = useState(false);
   const [messages, setMessages] = useState<VoiceTranscriptMessage[]>([]);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -441,15 +444,16 @@ export function useGeminiVoiceSession({
   const beginMicAndStart = useCallback(async () => {
     if (startedRef.current) return;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaStreamRef.current = stream;
-      startedRef.current = true;
+      mediaStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
       setupAudioCapture();
-      wsRef.current?.send(JSON.stringify({ type: "start" }));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Microphone permission denied.");
-      setStatus("error");
+    } catch {
+      // No microphone, or not allowed: the interview goes on in writing.
+      mutedRef.current = true;
+      setMuted(true);
+      setError("We can't use your microphone. Type your answers below.");
     }
+    startedRef.current = true;
+    wsRef.current?.send(JSON.stringify({ type: "start" }));
   }, [setupAudioCapture]);
 
   const handleMessage = useCallback(
@@ -501,6 +505,7 @@ export function useGeminiVoiceSession({
         stopAiPlayback();
         streamingAssistantIdRef.current = null;
       } else if (type === "building") {
+        buildingRef.current = true;
         setBuilding(true);
         setStatus("building");
       } else if (type === "session_ready") {
@@ -514,6 +519,7 @@ export function useGeminiVoiceSession({
       } else if (type === "error") {
         setError(typeof data.message === "string" ? data.message : "Voice error");
         setStatus("error");
+        setBuildFailed(buildingRef.current);
         buildingRef.current = false;
         pendingAutoBuildRef.current = false;
         setBuilding(false);
@@ -567,6 +573,7 @@ export function useGeminiVoiceSession({
         stopHeartbeat();
         connectionInitiated.current = false;
         wsRef.current = null;
+        setBuildFailed(false);
       };
     } catch (e) {
       connectionInitiated.current = false;
@@ -581,6 +588,8 @@ export function useGeminiVoiceSession({
     buildingRef.current = true;
     pendingAutoBuildRef.current = false;
     setBuilding(true);
+    setBuildFailed(false);
+    setError(null);
     setStatus("building");
     ws.send(JSON.stringify({ type: kind }));
   }, []);
@@ -633,6 +642,7 @@ export function useGeminiVoiceSession({
     muted,
     aiSpeaking,
     building,
+    buildFailed,
     messages,
     start,
     sendText,

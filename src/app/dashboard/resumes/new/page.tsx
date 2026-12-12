@@ -3,10 +3,15 @@
 import { track } from "@/lib/analytics/productEvents";
 import {
   PROFILE_UPDATED_EVENT,
+  RESUME_BUILDER_FLOW_PATH,
   builderFlowSkipsOnboarding,
+  claimBuildJob,
+  clearNewResumeDraft,
   clearPendingBuildJob,
   markResumeBuilderFlowBuilt,
+  readNewResumeDraft,
   readPendingBuildJob,
+  saveNewResumeDraft,
   savePendingBuildJob,
 } from "@/lib/resumeBuilderFlow";
 import { useEffect, useRef, useState } from "react";
@@ -96,6 +101,8 @@ import { cn } from "@/lib/utils";
 import { extractTextFromPDF } from "@/lib/pdf-utils";
 import {
   PDF_RESUME_MAX_BYTES,
+  PDF_RESUME_MAX_LABEL,
+  pdfRejectionMessage,
   pdfResumeDropzoneAccept,
   pdfResumeFileValidator,
 } from "@/lib/pdf-dropzone";
@@ -196,7 +203,7 @@ export default function NewResumePage() {
   /** CV already uploaded on the profile (onboarding / hackathon), offered as a one-click import. */
   const [uploadedCv, setUploadedCv] = useState<{ url: string; filename: string } | null>(null);
   const [loadingUploadedCv, setLoadingUploadedCv] = useState(false);
-  /** Shown inline on the job-description step when building/creating the resume fails. */
+  /** Shown inline when an upload, or building/creating the resume, fails. */
   const [createError, setCreateError] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<FilterCategory>("all");
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
@@ -288,6 +295,51 @@ export default function NewResumePage() {
     }, 150);
     return () => window.clearInterval(timer);
   }, []);
+
+  // What they've put in so far is still there after a refresh or the browser's Back (this tab only).
+  const draftOwner = user ? `${user.id} ${newResumeReturnUrl()}` : null;
+  const draft = {
+    step: step === "processing" ? "jobDescription" : step,
+    importSource,
+    linkedinHandle,
+    resumeText,
+    fileName: resumeText ? uploadedFile?.name : undefined,
+    pendingImport,
+    chatProfile,
+    chatSessionId,
+    chatSubMode,
+    chatTemplate,
+    selectedTemplate,
+    templatePickedByUser,
+    jobDescription,
+  };
+  const [draftRead, setDraftRead] = useState(false);
+  useEffect(() => {
+    if (!draftOwner || draftRead) return;
+    setDraftRead(true);
+    const saved = readNewResumeDraft<typeof draft>(draftOwner);
+    if (!saved) return;
+    // Hackathon and sample content: the last step builds by itself, so not straight to it.
+    if (saved.step && !quickHackathon && saved.pendingImport?.source !== "dummy") setStep(saved.step);
+    if (saved.importSource) setImportSource(saved.importSource);
+    if (saved.linkedinHandle) setLinkedinHandle(saved.linkedinHandle);
+    if (saved.resumeText && saved.fileName) {
+      setResumeText(saved.resumeText);
+      setUploadedFile(new File([], saved.fileName, { type: "application/pdf" }));
+    }
+    if (saved.pendingImport) setPendingImport(saved.pendingImport);
+    if (saved.chatProfile) setChatProfile(saved.chatProfile);
+    if (saved.chatSessionId) setChatSessionId(saved.chatSessionId);
+    if (saved.chatSubMode) setChatSubMode(saved.chatSubMode);
+    if (saved.chatTemplate) setChatTemplate(saved.chatTemplate);
+    if (saved.selectedTemplate) setSelectedTemplate(saved.selectedTemplate);
+    if (saved.templatePickedByUser) setTemplatePickedByUser(true);
+    if (saved.jobDescription) setJobDescription((now) => now || saved.jobDescription!);
+  }, [draftOwner, draftRead, quickHackathon]);
+  const draftJson = JSON.stringify(draft);
+  useEffect(() => {
+    if (draftOwner && draftRead) saveNewResumeDraft(draftOwner, JSON.parse(draftJson) as object);
+  }, [draftOwner, draftRead, draftJson]);
 
   const processingMessages = getResumeProcessingMessages(
     pendingImport,
@@ -424,7 +476,7 @@ export default function NewResumePage() {
       await onDrop([file], []);
     } catch (error) {
       console.error("Could not load uploaded CV:", error);
-      alert("We couldn't open your uploaded CV. Upload the PDF here instead.");
+      setCreateError("We couldn't open your uploaded CV. Upload the PDF here instead.");
     } finally {
       setLoadingUploadedCv(false);
     }
@@ -434,13 +486,9 @@ export default function NewResumePage() {
     acceptedFiles: File[],
     fileRejections: FileRejection[],
   ) => {
+    setCreateError(null);
     if (fileRejections.length > 0) {
-      const err = fileRejections[0].errors[0];
-      alert(
-        err.code === "file-too-large"
-          ? "File size must be less than 5 MB"
-          : err.message || "Only PDF files are allowed",
-      );
+      setCreateError(pdfRejectionMessage(fileRejections[0].errors[0].code));
       return;
     }
 
@@ -457,7 +505,7 @@ export default function NewResumePage() {
       setResumeText(text);
     } catch (error) {
       console.error("Error extracting PDF:", error);
-      alert(
+      setCreateError(
         error instanceof Error && error.message
           ? error.message
           : "We couldn't read this PDF. You can still continue without uploading.",
@@ -479,7 +527,8 @@ export default function NewResumePage() {
   // Old resume uploaded: work out which of our designs looks most like it (free in the browser;
   // one small AI call only when unsure). Runs while they read the next step; never blocks.
   useEffect(() => {
-    if (!uploadedFile || templates.length === 0 || templateLocked) {
+    // (A file kept over a refresh is only its name.)
+    if (!uploadedFile?.size || templates.length === 0 || templateLocked) {
       if (!uploadedFile) setClosestDesigns(null);
       return;
     }
@@ -529,6 +578,7 @@ export default function NewResumePage() {
 
   /** Their details are in: next the design (skipped when the link fixed it). */
   const proceedToJobDescription = (payload: BuildResumeImportPayload) => {
+    setCreateError(null);
     setPendingImport(payload);
     setStep(templateLocked ? "jobDescription" : "template");
   };
@@ -580,8 +630,7 @@ export default function NewResumePage() {
       return result.requirements;
     } catch (error) {
       console.error("JD analysis failed:", error);
-      alert("Could not analyze the job description. You can still continue.");
-      return null;
+      return null; // the build reads the job text itself
     } finally {
       setAnalyzingJd(false);
     }
@@ -591,13 +640,16 @@ export default function NewResumePage() {
     setJobDescription("");
     setJdRequirements(null);
     setJdSummary(null);
-    void handleBuildResume(undefined, undefined);
+    void handleBuildResume("", null);
   };
 
-  // Hackathon (and an institute plan without the AI writer): no job-description step — build as soon as the import is ready.
+  // Hackathon, an institute plan without the AI writer, or sample content (nothing of theirs to write
+  // for a job yet): no job-description step — build as soon as the import is ready.
   useEffect(() => {
-    if (!(quickHackathon || aiOff) || step !== "jobDescription" || !pendingImport || creating || createError) return;
-    handleSkipJobDescription();
+    const sample = pendingImport?.source === "dummy";
+    if (!(quickHackathon || aiOff || sample) || step !== "jobDescription" || !pendingImport || creating || createError) return;
+    if (sample) void handleBuildResume();
+    else handleSkipJobDescription();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quickHackathon, aiOff, step, pendingImport, creating, createError]);
 
@@ -658,6 +710,8 @@ export default function NewResumePage() {
         (writerMeta as { recommendedOrder?: string[] } | null)?.recommendedOrder,
       ) as unknown as ReturnType<typeof buildSectionOrderForExtractedContent>;
 
+      // From here on it's being saved: a refresh must not build it again.
+      clearPendingBuildJob();
       const resume = await resumeApi.create(user.id, {
         templateId: templateId,
         title: "My Resume",
@@ -674,9 +728,11 @@ export default function NewResumePage() {
           : {}),
       });
 
+      clearNewResumeDraft();
       markResumeBuilderFlowBuilt();
       await invalidate(["resumes"]);
-      router.push(resumeEditorPath(resume.resumeId));
+      // They went elsewhere while it was built: it's in their list, don't pull them away.
+      if (window.location.pathname.startsWith(RESUME_BUILDER_FLOW_PATH)) router.push(resumeEditorPath(resume.resumeId));
   };
 
   // A build that was running when the page closed or reloaded: pick it up and finish it.
@@ -690,16 +746,22 @@ export default function NewResumePage() {
     setCreateError(null);
     setStep("processing");
     void (async () => {
+      // Another tab (or this one, before they left and came back) may be making it: wait, don't make a second.
+      const release = await claimBuildJob(pending.jobId);
       try {
+        if (readPendingBuildJob()?.jobId !== pending.jobId) {
+          setStep("import");
+          return;
+        }
         const { pollResumeBuildJob } = await import("@/lib/api");
         const { sections, writerMeta } = await pollResumeBuildJob(pending.jobId, (s) => setLiveStep(s));
         await finishBuiltResume({ sections: sections as never, writerMeta: writerMeta ?? null, templateId: pending.templateId, jdText: pending.jdText, source: pending.source });
-        clearPendingBuildJob();
       } catch (error) {
         clearPendingBuildJob();
         setStep("import");
         setCreateError(`Couldn't finish your resume: ${error instanceof Error ? error.message : "Please try again."}`);
       } finally {
+        release();
         setCreating(false);
       }
     })();
@@ -707,14 +769,18 @@ export default function NewResumePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, creating]);
 
+  /** One build at a time: a second call would make a second resume. */
+  const buildingRef = useRef(false);
   const handleBuildResume = async (
     jdOverride?: string,
     jdReqOverride?: JDRequirements | null,
   ) => {
-    if (!selectedTemplate || !user || !pendingImport) return;
+    if (!selectedTemplate || !user || !pendingImport || buildingRef.current) return;
+    buildingRef.current = true;
 
     const jdText = jdOverride ?? jobDescription;
     const jdReq = jdReqOverride === undefined ? jdRequirements : jdReqOverride;
+    let claim = null as ReturnType<typeof claimBuildJob> | null;
 
     try {
       setCreating(true);
@@ -735,10 +801,12 @@ export default function NewResumePage() {
           jdRequirements: jdReq ?? undefined,
         },
         (s) => setLiveStep(s),
-        (jobId) => savePendingBuildJob({ jobId, ...jobContext, at: Date.now() }),
+        (jobId) => {
+          claim = claimBuildJob(jobId);
+          savePendingBuildJob({ jobId, ...jobContext, at: Date.now() });
+        },
       );
       await finishBuiltResume({ sections, writerMeta, ...jobContext });
-      clearPendingBuildJob();
     } catch (error: any) {
       console.error("Error building resume:", error);
       clearPendingBuildJob();
@@ -764,6 +832,8 @@ export default function NewResumePage() {
         );
       }
     } finally {
+      buildingRef.current = false;
+      void claim?.then((release) => release());
       setCreating(false);
     }
   };
@@ -904,6 +974,7 @@ export default function NewResumePage() {
       });
 
       console.log("✅ Resume created with dummy content:", resume.resumeId);
+      clearNewResumeDraft();
       markResumeBuilderFlowBuilt();
       await invalidate(["resumes"]);
       router.push(resumeEditorPath(resume.resumeId));
@@ -1015,6 +1086,7 @@ export default function NewResumePage() {
       setUploadedFile(null);
       setResumeText("");
       setChatProfile(null);
+      setChatSessionId(null);
       setChatSubMode(null);
       return;
     }
@@ -1040,7 +1112,7 @@ export default function NewResumePage() {
       layout={uploadLayout}
       closestName={closestDesignName}
       isDragActive={isDragActive}
-      maxSizeLabel={`${(PDF_RESUME_MAX_BYTES / 1024 / 1024).toFixed(0)} MB`}
+      maxSizeLabel={PDF_RESUME_MAX_LABEL}
       getRootProps={getRootProps}
       getInputProps={getInputProps}
       onRemoveFile={() => {
@@ -1329,7 +1401,12 @@ export default function NewResumePage() {
             </div>
           ) : (
             <div className={cn(resumeBuilderHeroCard, "py-12 text-center")}>
-              <p className="text-muted-foreground">No templates found in this category.</p>
+              <p className="text-muted-foreground">{templates.length ? "No templates found in this category." : "We couldn't load the designs."}</p>
+              {templates.length ? null : (
+                <Button variant="outline" className={cn(resumeBuilderOutlineButton, "mt-4")} onClick={() => void loadTemplates()}>
+                  Try again
+                </Button>
+              )}
             </div>
           )}
 
@@ -1357,6 +1434,24 @@ export default function NewResumePage() {
           ) : null}
         </>
       )}
+
+      {(step === "jobDescription" || step === "import") && createError ? (
+        <div
+          role="alert"
+          className="mb-4 flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <p className="min-w-0 flex-1">{createError}</p>
+          <button
+            type="button"
+            onClick={() => setCreateError(null)}
+            className="shrink-0 rounded-md p-0.5 opacity-70 transition-opacity hover:opacity-100"
+            aria-label="Dismiss error"
+          >
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+      ) : null}
 
       {step === "import" && (
         <div className="space-y-5">
@@ -1422,6 +1517,7 @@ export default function NewResumePage() {
                   onReady={handleChatReady}
                   onBack={handleImportBack}
                   onSessionCreated={setChatSessionId}
+                  resumeSessionId={chatSessionId}
                 />
               )
             ) : (
@@ -1467,23 +1563,6 @@ export default function NewResumePage() {
         </div>
       )}
 
-      {step === "jobDescription" && createError ? (
-        <div
-          role="alert"
-          className="mb-4 flex items-start gap-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          <p className="min-w-0 flex-1">{createError}</p>
-          <button
-            type="button"
-            onClick={() => setCreateError(null)}
-            className="shrink-0 rounded-md p-0.5 opacity-70 transition-opacity hover:opacity-100"
-            aria-label="Dismiss error"
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </button>
-        </div>
-      ) : null}
       {step === "jobDescription" && (
         <ResumeBuilderJobDescriptionStep
           value={jobDescription}

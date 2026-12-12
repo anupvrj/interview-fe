@@ -56,6 +56,22 @@ export function setAtPath<T>(root: T, path: string, value: unknown): T {
   return write(root, 0) as T;
 }
 
+/** An entry's dates as the date editor shows them. */
+export function entryDates(entry: unknown): { startDate: string; endDate: string; current: boolean } {
+  const { startDate, endDate, current } = (entry ?? {}) as AnyRecord;
+  const end = typeof endDate === "string" ? endDate : "";
+  const present = current === true || /^(present|current)$/i.test(end.trim());
+  return { startDate: typeof startDate === "string" ? startDate : "", endDate: present ? "" : end, current: present };
+}
+
+/** …and saved back. Education has no "current" field: "Present" is its end date. */
+export function withEntryDates<C>(content: C, entryPath: string, dates: { startDate: string; endDate: string; current: boolean }): C {
+  const isEducation = entryPath.startsWith("education");
+  let next = setAtPath(content, `${entryPath}.startDate`, dates.startDate);
+  next = setAtPath(next, `${entryPath}.endDate`, dates.current ? (isEducation ? "Present" : "") : dates.endDate);
+  return isEducation ? next : setAtPath(next, `${entryPath}.current`, dates.current);
+}
+
 export function newEntryId(): string {
   const random =
     typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -150,6 +166,29 @@ export function duplicateEntry<C extends AnyRecord>(content: C, section: EntrySe
   if ("id" in copy) copy.id = newEntryId();
   list.splice(index + 1, 0, copy);
   return { ...content, [section]: list };
+}
+
+const entryName = (entry: unknown): string => {
+  if (typeof entry === "string") return entry.trim();
+  const { title, name } = (entry ?? {}) as { title?: unknown; name?: unknown };
+  return String(title || name || "").trim();
+};
+
+/** The name of each entry in a list ("Hindi", "AWS Certified"), to edit as tags. */
+export function entryNames(content: AnyRecord, section: EntrySection): string[] {
+  return listOf(content, section).map(entryName).filter(Boolean);
+}
+
+/** The list with exactly these entries, in this order: the ones it has stay whole, new names are added. */
+export function withEntryNames<C extends AnyRecord>(content: C, section: EntrySection, names: string[]): C {
+  const left = [...listOf(content, section)];
+  const key = "name" in blankEntry(section) ? "name" : "title";
+  const next = names.map((name) => {
+    const at = left.findIndex((entry) => entryName(entry) === name);
+    return at >= 0 ? left.splice(at, 1)[0] : { id: newEntryId(), [key]: name };
+  });
+  // One without a name can't be shown as a tag: it stays.
+  return { ...content, [section]: [...next, ...left.filter((entry) => !entryName(entry))] };
 }
 
 /** Allow-list sanitiser for rich text typed on the canvas (bullets, summary). */

@@ -312,11 +312,12 @@ export async function attachPendingPDF(resumeId: string): Promise<void> {
 
 export async function rerunATSAnalysis(
   resumeId: string,
-  jobDescription: string,
+  /** Left out: the saved job stays. Empty: the saved job is removed. */
+  jobDescription?: string,
 ): Promise<ATSReportV3> {
   const resume = await resumeApi.get(resumeId);
   const updatedResume = await resumeApi.recalculateATS(resumeId, {
-    jobDescription: jobDescription.trim() || undefined,
+    jobDescription: jobDescription?.trim(),
     rawPdfText: resume.atsScoringContext?.rawPdfText,
   });
 

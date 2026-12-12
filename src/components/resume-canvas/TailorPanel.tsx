@@ -12,7 +12,7 @@ import { BetaBadge } from "@/components/ui/beta-badge";
 import { cn } from "@/lib/utils";
 import { ScoreRing } from "./CanvasChrome";
 import { SuggestionPicker } from "./SuggestionPicker";
-import { keywordCount, keywordOnResume, partialJobKeywords } from "./jobKeywords";
+import { keywordCount, keywordForms, keywordOnResume, partialJobKeywords } from "./jobKeywords";
 
 type JobMatch = NonNullable<Resume["jobMatchFeedback"]>;
 
@@ -64,6 +64,7 @@ export function TailorPanel({
   jobDescription,
   match,
   score,
+  stale = false,
   running,
   tailoring,
   excluded,
@@ -85,6 +86,8 @@ export function TailorPanel({
   jobDescription: string;
   match: JobMatch | null;
   score: number | null;
+  /** The resume has changed since it was compared. */
+  stale?: boolean;
   running: boolean;
   tailoring: boolean;
   excluded: Set<string>;
@@ -125,6 +128,8 @@ export function TailorPanel({
     if (!match) return [];
     // Requirements the ATS check found only partly (e.g. "Kafka") belong in the list too.
     const partial = partialJobKeywords(report);
+    // The check knows more names for a skill ("NodeJS" for Node.js): what it found is found.
+    const matched = new Set(match.matchedSkills.map((k) => k.trim().toLowerCase()));
     const seen = new Set<string>();
     const all = [...match.missingSkills, ...partial, ...match.matchedSkills].filter((k) => {
       const key = k.trim().toLowerCase();
@@ -138,7 +143,7 @@ export function TailorPanel({
         keyword,
         inResume,
         inJob: Math.max(1, keywordCount(keyword, jobText)),
-        found: inResume > 0 || keywordOnResume(keyword, resumeText),
+        found: inResume > 0 || matched.has(keyword.trim().toLowerCase()) || keywordOnResume(keyword, resumeText),
       };
     });
   }, [match, report, resumeText, jobText]);
@@ -163,7 +168,7 @@ export function TailorPanel({
     setSummaryAi((prev) => ({ ...prev, loading: true, error: undefined }));
     try {
       // Job keywords not on the resume: the summary must not claim them.
-      const avoidTerms = rows.filter((r) => !r.found).flatMap((r) => r.keyword.split(/\s+or\s+|\s*\/\s*/i));
+      const avoidTerms = rows.filter((r) => !r.found).flatMap((r) => keywordForms(r.keyword));
       const options = await resumeApi.aiRewrite({ text: summaryText, kind: "summary", targetRole, jobDescription, avoidTerms });
       setSummaryAi({ loading: false, options, error: options.length ? undefined : "No better wording found." });
     } catch (e) {
@@ -173,6 +178,8 @@ export function TailorPanel({
 
   if (editing || !match) {
     const tooShort = draft.trim().length > 0 && draft.trim().length < MIN_JD_CHARS;
+    // Emptied on purpose: stop comparing with that job.
+    const removing = !!jobDescription && !draft.trim();
     return (
       <div className="p-4">
         <section className="rounded-xl border border-border bg-card p-3.5">
@@ -201,9 +208,9 @@ export function TailorPanel({
             </p>
           ) : null}
           <div className="mt-3 flex gap-2">
-            <Button type="button" className="flex-1" disabled={running || draft.trim().length < MIN_JD_CHARS} onClick={() => void compare()}>
+            <Button type="button" className="flex-1" disabled={running || (draft.trim().length < MIN_JD_CHARS && !removing)} onClick={() => void compare()}>
               {running ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : error ? <RotateCcw className="mr-1.5 h-4 w-4" /> : null}
-              {running ? "Comparing…" : error ? "Try again" : match ? "Compare again" : "Compare with my resume"}
+              {running ? (removing ? "Removing…" : "Comparing…") : error ? "Try again" : removing ? "Remove this job" : match ? "Compare again" : "Compare with my resume"}
             </Button>
             {match && !running ? (
               <Button
@@ -230,6 +237,8 @@ export function TailorPanel({
 
   const keywordRow = (row: (typeof rows)[number]) => {
     const off = excluded.has(row.keyword);
+    // "REST or gRPC": which one?
+    const choices = row.keyword.split(/\s+or\s+/i);
     return (
       <li key={row.keyword} className="flex items-center gap-2 px-2.5 py-1.5 text-xs">
         {row.found && !off ? (
@@ -241,11 +250,13 @@ export function TailorPanel({
         <span className="shrink-0 tabular-nums text-muted-foreground" title="Times on your resume / in the job ad">
           {off ? "Not counted" : `${row.found ? Math.max(1, row.inResume) : 0} / ${row.inJob}`}
         </span>
-        {!row.found && !off ? (
-          <Chip add title="I have this — add it to Skills" aria-label={`I have ${row.keyword}: add it to Skills`} onClick={() => onAddSkill(row.keyword)}>
-            I have it
-          </Chip>
-        ) : null}
+        {!row.found && !off
+          ? choices.map((skill) => (
+              <Chip key={skill} add title="I have this — add it to Skills" aria-label={`I have ${skill}: add it to Skills`} onClick={() => onAddSkill(skill)}>
+                {choices.length > 1 ? skill : "I have it"}
+              </Chip>
+            ))
+          : null}
         <OverflowMenu
           label={`More for ${row.keyword}`}
           groups={[[{ label: off ? "Count it again" : "Not relevant for me", icon: off ? <RotateCcw /> : <EyeOff />, onSelect: () => onToggleExclude(row.keyword) }]]}
@@ -279,6 +290,16 @@ export function TailorPanel({
           </div>
         </div>
         {match.summary ? <p className="mt-2 text-xs text-muted-foreground">{match.summary}</p> : null}
+        {(stale || running) && jobDescription.trim() ? (
+          <p className="mt-2 flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
+            {running ? null : "Your resume changed."}
+            <Button type="button" size="sm" variant="ghost" className="h-7 px-1.5 text-xs text-primary" onClick={() => void compare()} disabled={running || tailoring}>
+              {running ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="mr-1 h-3.5 w-3.5" />}
+              {running ? "Comparing…" : "Compare again"}
+            </Button>
+          </p>
+        ) : null}
+        {error ? <p role="alert" className="mt-1 text-xs text-amber-800 dark:text-amber-200">{error}</p> : null}
         {onTailor ? (
           <>
             <Button type="button" size="sm" className="mt-3 w-full" onClick={() => onTailor(jobDescription)} disabled={tailoring}>

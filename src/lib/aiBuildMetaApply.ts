@@ -3,6 +3,7 @@
  * suggested bullet, move a line out. Pure functions on content.
  */
 import type { AiBuildMeta, Resume } from "@/lib/api";
+import { marksOf, withMarks } from "./aiFormat";
 
 type Content = Resume["content"];
 
@@ -25,7 +26,7 @@ function asHtml(description: unknown): string {
   if (!Array.isArray(description)) return "";
   const items = description.map((d) => String(d).trim()).filter(Boolean);
   if (items.length === 1 && /<(ul|ol)[\s>]/i.test(items[0])) return items[0];
-  return toList(items.map(decode));
+  return `<ul>${items.map((i) => `<li>${/<[a-z]/i.test(i) ? i.replace(/<\/?(?:p|div|ul|ol|li)\b[^>]*>/gi, "") : esc(decode(i))}</li>`).join("")}</ul>`;
 }
 
 /** Bullet lines of a description (HTML list or plain lines). */
@@ -57,23 +58,32 @@ function withLines(content: Content, section: "experience" | "projects", entry: 
   return { ...content, [section]: list } as Content;
 }
 
-/** Find the line a slot lives on: by path, or (if lines moved) by its original text. */
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The same line, or the same one with some of its blanks filled in since. */
+function isLine(now: string, text: string): boolean {
+  if (now === text) return true;
+  const parts = text.split(SLOT_RE);
+  return parts.length > 1 && new RegExp(`^${parts.map(escRe).join(".+?")}$`).test(now);
+}
+
+/** Where a line is now in its job, by its own words: another one may sit in its old place. */
 function locate(content: Content, path: string, text: string): { section: "experience" | "projects"; entry: number; line: number } | null {
   const p = parseLinePath(path);
   if (!p) return null;
   const list = ((content as Record<string, unknown>)[p.section] as Array<Record<string, unknown>>) ?? [];
   const lines = bulletsOf(list[p.entry]?.description);
-  if (lines[p.line] === text || (lines[p.line] && SLOT_RE.test(lines[p.line]))) return p;
-  const at = lines.findIndex((l) => l === text);
-  return at >= 0 ? { ...p, line: at } : null;
+  const line = isLine(lines[p.line] ?? "", text) ? p.line : lines.findIndex((l) => isLine(l, text));
+  return line >= 0 ? { ...p, line } : null;
 }
 
-/** Still on the resume, unchanged since the build? (otherwise the item is stale). */
-export function slotStillOpen(content: Content, path: string, text: string): boolean {
+/** The line as it is now, if it's still on the resume with a blank to fill. */
+function openSlot(content: Content, path: string, text: string): string | null {
   const p = locate(content, path, text);
-  if (!p) return false;
+  if (!p) return null;
   const list = ((content as Record<string, unknown>)[p.section] as Array<Record<string, unknown>>) ?? [];
-  return SLOT_RE.test(bulletsOf(list[p.entry]?.description)[p.line] ?? "");
+  const line = bulletsOf(list[p.entry]?.description)[p.line];
+  return line && SLOT_RE.test(line) ? line : null;
 }
 
 /** Edit one line in place in the raw description (keeps its markup); rebuild the list only if needed. */
@@ -85,28 +95,52 @@ function editLine(content: Content, p: { section: "experience" | "projects"; ent
   const lines = bulletsOf(raw);
   const old = lines[p.line];
   if (old !== undefined) {
-    const li = raw.match(/<li[^>]*>[\s\S]*?<\/li>/gi)?.find((l) => decode(l) === old);
-    if (li) {
-      const replaced = next === null ? raw.replace(li, "") : raw.replace(li, li.replace(/(<li[^>]*>)[\s\S]*(<\/li>)/i, `$1${esc(next)}$2`));
-      list[p.entry] = { ...item, description: replaced };
+    const block = (raw.match(/<li[^>]*>[\s\S]*?<\/li>/gi) ?? raw.match(/<p[^>]*>[\s\S]*?<\/p>/gi))?.find((l) => decode(l) === old);
+    if (block) {
+      // (Functions, not strings: a "$1" in the new words isn't an instruction.)
+      const replaced =
+        next === null ? "" : block.replace(/^(<[^>]+>)[\s\S]*(<\/[^>]+>)$/, (_, open: string, close: string) => open + withMarks(next, marksOf(block)) + close);
+      list[p.entry] = { ...item, description: raw.replace(block, () => replaced) };
       return { ...content, [p.section]: list } as Content;
     }
   }
   return withLines(content, p.section, p.entry, (ls) => (next === null ? ls.filter((_, i) => i !== p.line) : ls.map((l, i) => (i === p.line ? next : l))));
 }
 
-export function fillSlot(content: Content, path: string, text: string, value: string): Content | null {
-  const p = locate(content, path, text);
+/** Puts a number in: into the line's blank, or (`line`: the line as it is, with no blank) as `text` with its blank filled. */
+export function fillSlot(content: Content, path: string, text: string, value: string, line?: string): Content | null {
+  const p = locate(content, path, text) ?? (line ? locate(content, path, line) : null);
   const v = value.trim();
   if (!p || !v) return null;
   const list = ((content as Record<string, unknown>)[p.section] as Array<Record<string, unknown>>) ?? [];
-  const line = bulletsOf(list[p.entry]?.description)[p.line];
-  if (!line || !SLOT_RE.test(line)) return null;
-  return editLine(content, p, line.replace(SLOT_RE, v));
+  const now = bulletsOf(list[p.entry]?.description)[p.line];
+  const blank = !now ? "" : SLOT_RE.test(now) ? now : now === line ? text : "";
+  return blank ? editLine(content, p, blank.replace(SLOT_RE, (slot) => withUnit(v, slot))) : null;
 }
 
-export function addBullet(content: Content, roleIndex: number, text: string): Content {
-  return addLine(content, "experience", roleIndex, text);
+/** "30" for "[X%]" is "30%", "12" for "[X hrs]" is "12 hrs", "500" for "[$X]" is "$500". */
+function withUnit(value: string, slot: string): string {
+  if (!/^\d+(?:[.,]\d+)*\+?$/.test(value)) return value;
+  return slot.slice(1, -1).replace(/^(\$?)[XN]/, (_, currency: string) => currency + value);
+}
+
+/** Where the job / project called `label` ("Engineer at Acme (2020 – 2022)") is now; null if it's gone. */
+export function entryNamed(content: Content, section: "experience" | "projects", index: number, label: string): number | null {
+  const list = ((content as Record<string, unknown>)[section] as Array<Record<string, unknown>>) ?? [];
+  const said = ` ${words(label).join(" ")} `;
+  const isIt = (e: Record<string, unknown> | undefined) => {
+    const names = [e?.position, e?.name, e?.company].map((v) => words(String(v ?? "")).join(" ")).filter(Boolean);
+    return names.length > 0 && names.every((n) => said.includes(` ${n} `));
+  };
+  if (isIt(list[index])) return index;
+  const hits = list.map((e, i) => (isIt(e) ? i : -1)).filter((i) => i >= 0);
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/** `addLine` to the job / project called `label`, wherever it is now; null if it's gone. */
+export function addLineTo(content: Content, section: "experience" | "projects", index: number, label: string, text: string): Content | null {
+  const at = entryNamed(content, section, index, label);
+  return at === null ? null : addLine(content, section, at, text);
 }
 
 /** Append one line to a job's or project's description (keeps its markup). */
@@ -115,8 +149,14 @@ export function addLine(content: Content, section: "experience" | "projects", in
   const item = list[index];
   if (!item) return content;
   const raw = asHtml(item.description);
-  if (/<\/ul>/i.test(raw)) {
-    list[index] = { ...item, description: raw.replace(/<\/ul>(?![\s\S]*<\/ul>)/i, `<li>${esc(text)}</li></ul>`) };
+  // At the end of the last list, else as one more paragraph like the others.
+  const added = /<\/[uo]l>/i.test(raw)
+    ? raw.replace(/<\/([uo]l)>(?![\s\S]*<\/[uo]l>)/i, (end) => `<li>${esc(text)}</li>${end}`)
+    : /<p[\s>]/i.test(raw)
+      ? `${raw}<p>${esc(text)}</p>`
+      : null;
+  if (added) {
+    list[index] = { ...item, description: added };
     return { ...content, [section]: list } as Content;
   }
   return withLines(content, section, index, (lines) => [...lines, text]);
@@ -177,7 +217,7 @@ export function cleanAiNote(text: string): string {
 
 export type WhatsLeftItem =
   | { kind: "contact"; key: string; field: "email" | "phone" | "linkedin"; label: string }
-  | { kind: "slot"; key: string; path: string; text: string }
+  | { kind: "slot"; key: string; path: string; text: string; line?: string }
   | { kind: "skill"; key: string; skill: string }
   | { kind: "suggestion"; key: string; roleIndex: number; role: string; text: string }
   | { kind: "length"; key: string; path: string; text: string }
@@ -204,8 +244,8 @@ export function personalFieldsToClear(fields: string[]): string[] {
   return fields.flatMap((f) => (f === "passportNo" ? PASSPORT_FIELDS : [f]));
 }
 
-/** Everything still open, minus what the user dealt with. */
-export function whatsLeft(content: Content, meta: AiBuildMeta | undefined | null): WhatsLeftItem[] {
+/** Everything still open, minus what the user dealt with. `hasJob`: the resume has a target job. */
+export function whatsLeft(content: Content, meta: AiBuildMeta | undefined | null, { hasJob = true }: { hasJob?: boolean } = {}): WhatsLeftItem[] {
   const dismissed = new Set(meta?.dismissed ?? []);
   const items: WhatsLeftItem[] = [];
   const pi = (content.personalInfo ?? {}) as Record<string, string | undefined>;
@@ -216,9 +256,12 @@ export function whatsLeft(content: Content, meta: AiBuildMeta | undefined | null
   if (meta) items.push(...contact.map(([c]) => c));
   for (const s of meta?.slots ?? []) {
     const key = `slot:${s.path}`;
-    if (!dismissed.has(key) && slotStillOpen(content, s.path, s.text)) items.push({ kind: "slot", key, path: s.path, text: s.text });
+    if (dismissed.has(key)) continue;
+    const text = openSlot(content, s.path, s.text) ?? (s.line && locate(content, s.path, s.line) ? s.text : null);
+    if (text) items.push({ kind: "slot", key, path: s.path, text, line: s.line });
   }
-  for (const skill of meta?.skillsToConfirm ?? []) {
+  // ("The job asks for …": nothing to ask with no job.)
+  for (const skill of hasJob ? (meta?.skillsToConfirm ?? []) : []) {
     const key = `skill:${skill.toLowerCase()}`;
     if (!dismissed.has(key)) items.push({ kind: "skill", key, skill });
   }

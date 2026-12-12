@@ -127,12 +127,16 @@
 
 .confident-grid-template [data-resume-left-column],
 .confident-grid-template [data-resume-right-column] {
-  width: 50% !important;
+  width: var(--own-left-width, 50%) !important;
   flex-shrink: 0;
   background: transparent !important;
   padding: 0 !important;
   min-height: 0 !important;
   box-sizing: border-box;
+}
+
+.confident-grid-template [data-resume-right-column] {
+  width: var(--own-right-width, 50%) !important;
 }
 
 /* ── Section headers ── */
@@ -238,11 +242,8 @@
 /* Dashes are for bulleted lists; a numbered list keeps its numbers. */
 .confident-grid-description ul > li,
 .confident-grid-template .resume-content.confident-grid-description ul > li {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.35em;
   margin-bottom: 3px;
-  padding-left: 0;
+  padding-left: 0.68em;
   list-style: none !important;
   font-weight: 400;
   color: #000000;
@@ -254,15 +255,14 @@
 
 .confident-grid-description ul > li::before {
   content: "-";
-  flex-shrink: 0;
+  float: left;
+  margin-left: -0.68em;
   line-height: inherit;
   font-weight: 400;
 }
 
 .confident-grid-description li > p {
   margin: 0;
-  flex: 1;
-  min-width: 0;
   font-weight: 400;
 }
 
@@ -300,10 +300,8 @@
 }
 
 .confident-grid-project-description li {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.35em;
   margin-bottom: 3px;
+  padding-left: 0.68em;
   list-style: none !important;
   font-weight: 400;
   color: #000000;
@@ -311,15 +309,14 @@
 
 .confident-grid-project-description li::before {
   content: "-";
-  flex-shrink: 0;
+  float: left;
+  margin-left: -0.68em;
   line-height: inherit;
 }
 
 .confident-grid-project-description li > p {
   display: block;
   margin: 0;
-  flex: 1;
-  min-width: 0;
   font-weight: 400;
 }
 

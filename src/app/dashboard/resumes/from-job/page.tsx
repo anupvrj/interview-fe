@@ -246,12 +246,13 @@ export default function FromJobResumePage() {
       const jobDescription = trimJobDescriptionForSend(capture.jobDescription);
       const copyTitle = tailoredResumeTitle(capture.title, capture.company);
 
+      // The rewrite first (it saves nothing): if it fails, no copy was made and no resume slot is used.
+      const result = await resumeApi.tailorToJobDescription(sourceId, {
+        jobDescription,
+        matchInsights: capture.matchInsights,
+      });
       const created = await resumeApi.duplicate(sourceId, copyTitle);
       try {
-        const result = await resumeApi.tailorToJobDescription(created.resumeId, {
-          jobDescription,
-          matchInsights: capture.matchInsights,
-        });
         await resumeApi.update(created.resumeId, {
           title: copyTitle,
           content: result.content,
@@ -261,6 +262,7 @@ export default function FromJobResumePage() {
             lastJobDescription: jobDescription,
           },
           pdfS3Key: "",
+          ...(result.aiBuildMeta ? { aiBuildMeta: result.aiBuildMeta } : {}),
         });
         try {
           await resumeApi.recalculateATS(created.resumeId, { jobDescription });

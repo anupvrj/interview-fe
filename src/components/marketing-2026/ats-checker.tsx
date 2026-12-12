@@ -28,7 +28,7 @@ const CATEGORIES = [
 
 /** Real product capture, upload to download, cut into chapters like the Ava section on the resume builder page. */
 const FLOW = [
-  { k: "Upload", v: "ats-upload", ms: 2500, url: "app.interviewtrix.com/dashboard/resumes/new", cap: "Drop in the PDF you already have.", tag: "PDF · UP TO 2MB" },
+  { k: "Upload", v: "ats-upload", ms: 2500, url: "app.interviewtrix.com/dashboard/resumes/new", cap: "Drop in the PDF you already have.", tag: "PDF · UP TO 5MB" },
   { k: "Scan", v: "ats-scan", ms: 3300, url: "app.interviewtrix.com/dashboard/resumes/aarav-rao/ats", cap: "Every check runs live. The first score is low.", tag: "LIVE ATS CHECK", score: [25, 60], at: 2200 },
   { k: "AI rewrite", v: "ats-rewrite", ms: 5800, url: "app.interviewtrix.com/dashboard/resumes/aarav-rao/edit", cap: "One click turns a vague line into one with numbers.", tag: "AI CONTENT ASSISTANT" },
   { k: "Fix", v: "ats-fix", ms: 3000, url: "app.interviewtrix.com/dashboard/resumes/aarav-rao/ats", cap: "Fix the flagged issues. Watch the score climb.", tag: "RED FLAGS CLEARED", score: [74, 92], at: 300 },
@@ -185,7 +185,7 @@ export function AtsHero({ upload }: { upload: React.ReactNode }) {
 
 /* ═══════════════ TICKER ═══════════════ */
 
-const FACTS = ["7 categories", "ATS parse rate", "HR red flags", "Seniority fit", "Bias signals", "Job description match", "Copy-ready rewrites", "PDF up to 2MB"];
+const FACTS = ["7 categories", "ATS parse rate", "HR red flags", "Seniority fit", "Bias signals", "Job description match", "Copy-ready rewrites", "PDF up to 5MB"];
 export function AtsTicker() {
   return (
     <div className="relative overflow-hidden border-y border-[#E7E6F2] bg-white/60 py-4">
@@ -566,7 +566,7 @@ export function AtsStickyCta() {
       {show && (
         <motion.div initial={{ y: 90 }} animate={{ y: 0 }} exit={{ y: 90 }} transition={{ type: "spring", stiffness: 300, damping: 30 }}
           className="fixed inset-x-3 bottom-3 z-40 flex items-center gap-3 rounded-2xl border border-white/70 bg-white/90 p-2 pl-4 shadow-[0_20px_50px_-20px_rgba(30,20,90,.6)] backdrop-blur-xl md:hidden">
-          <div className="min-w-0 flex-1"><p className={cn("truncate text-[14px] font-bold", INK)}>ATS Resume Checker</p><Mono className="text-[10.5px] text-muted-foreground">PDF · UP TO 2MB</Mono></div>
+          <div className="min-w-0 flex-1"><p className={cn("truncate text-[14px] font-bold", INK)}>ATS Resume Checker</p><Mono className="text-[10.5px] text-muted-foreground">PDF · UP TO 5MB</Mono></div>
           <a href="#ats-upload" className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-primary px-4 text-[14.5px] font-medium text-primary-foreground">Check free <ArrowRight className="size-4" /></a>
         </motion.div>
       )}

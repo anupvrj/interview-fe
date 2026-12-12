@@ -78,24 +78,39 @@ export function shapeOf(html: string): FieldShape {
 
 /**
  * New lines in the original's structure. `fallback` is used when the original was empty
- * (bullets for a job, a paragraph for a summary). Alignment set on the original list/paragraphs is kept.
+ * (bullets for a job, a paragraph for a summary). Alignment set on the original list/paragraphs is kept,
+ * and so is text around a list: only its bullets were rewritten.
  */
 export function rebuildLike(originalHtml: string, lines: string[], fallback: FieldShape = "ul"): string {
   const clean = lines.map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
   if (!clean.length) return "";
   const shape = originalHtml.trim() ? shapeOf(originalHtml) : fallback;
-  const marks = marksOf(originalHtml);
+  const root = parse(originalHtml);
+  const lists = Array.from(root?.querySelectorAll("ul, ol") ?? []).filter((l) => !l.parentElement?.closest("ul, ol"));
+  const marks = lists.length ? lists.flatMap((l) => marksOf(l)) : marksOf(originalHtml);
   const align = /text-align:\s*(center|right|justify)/i.exec(originalHtml)?.[1];
   const style = align ? ` style="text-align: ${align}"` : "";
   const items = clean.map((l) => withMarks(l, marks));
+  if (root && lists.length) {
+    let rest = items;
+    lists.forEach((list, i) => {
+      // Each list keeps its number of bullets; the last one takes what's left.
+      const count = i === lists.length - 1 ? rest.length : list.children.length;
+      list.innerHTML = rest.slice(0, count).map((item) => `<li>${item}</li>`).join("");
+      if (align) (list as HTMLElement).style.textAlign = align;
+      rest = rest.slice(count);
+      if (!list.children.length) list.remove();
+    });
+    return root.innerHTML;
+  }
   if (shape === "ol" || shape === "ul") return `<${shape}${style}>${items.map((i) => `<li>${i}</li>`).join("")}</${shape}>`;
   if (shape === "paragraphs") return items.map((i) => `<p${style}>${i}</p>`).join("");
-  return items.join("\n");
+  return items.join("<br>");
 }
 
 // ───────────────────────── paste ─────────────────────────
 
-const BULLET_LINE = /^\s*(?:[•●▪◦‣∙·○■□➢➤►\-–—*]|o(?=\s))\s+/;
+const BULLET_LINE = /^\s*(?:[•●▪◦‣∙·○■□➢➤►\uf0b7\uf0a7\-–—*]|o(?=\s))\s+/;
 const NUMBER_LINE = /^\s*(?:\d{1,2}|[a-z])[.)]\s+/i;
 
 /** Plain pasted text (PDF, email, notes) → paragraphs and lists. */
@@ -128,8 +143,10 @@ export function plainTextToHtml(text: string): string {
       last.lines[last.lines.length - 1] += ` ${row}`;
       continue;
     }
-    // …and wraps paragraphs too: join a line onto the one before unless that one ended a sentence.
-    if (para.length && /[.!?:]$/.test(para[para.length - 1]) && /^[A-Z]/.test(row)) flush();
+    // …and wraps paragraphs too: join a line onto the one before unless that one ended a
+    // sentence, or was too short to have been wrapped.
+    const above = para[para.length - 1];
+    if (above && /^[\p{Lu}\d]/u.test(row) && (/[.!?:]$/.test(above) || above.length < 60)) flush();
     para.push(row);
   }
   flush();
@@ -145,7 +162,8 @@ export function plainTextToHtml(text: string): string {
  * own allow-list sanitiser on the result.
  */
 export function normalizePastedHtml(html: string): string {
-  const body = parse(html.replace(/<!--[\s\S]*?-->/g, ""));
+  // (Word wraps its bullet characters in "<![if …]>" comments.)
+  const body = parse(html.replace(/<!--[\s\S]*?-->|<!\[[^>]*>/g, ""));
   if (!body) return html;
   const doc = body.ownerDocument;
   body.querySelectorAll("script, style, meta, link, title, xml, img, svg, iframe, object").forEach((el) => el.remove());
@@ -181,7 +199,7 @@ export function normalizePastedHtml(html: string): string {
     const text = p.textContent ?? "";
     const ordered = NUMBER_LINE.test(text);
     const li = doc.createElement("li");
-    li.innerHTML = p.innerHTML.replace(/^\s*(?:[•·o§▪\-–]|\d{1,2}[.)])(?:\s|&nbsp;)+/, "");
+    li.innerHTML = p.innerHTML.replace(/^\s*(?:[•·o§▪\uf0b7\uf0a7\-–]|\d{1,2}[.)])(?:\s|&nbsp;)+/, "");
     const prev = p.previousElementSibling;
     if (!list || prev !== list) {
       list = doc.createElement(ordered ? "ol" : "ul");

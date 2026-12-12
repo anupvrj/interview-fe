@@ -5,10 +5,16 @@
  * @see https://github.com/react-dropzone/react-dropzone/issues/1199
  */
 
-export const PDF_RESUME_MAX_BYTES = 2 * 1024 * 1024; // 2 MB (ATS standard)
+/** Same as the server's limit for a resume file (UserController in interview-core). */
+export const PDF_RESUME_MAX_BYTES = 5 * 1024 * 1024;
+export const PDF_RESUME_MAX_LABEL = `${PDF_RESUME_MAX_BYTES / 1024 / 1024} MB`;
 
-/** Editor import — allows larger uploads when replacing content in an existing resume. */
-export const RESUME_IMPORT_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
+/** What to say about a file the upload box turned away. */
+export function pdfRejectionMessage(code: string): string {
+  if (code === "file-too-large") return `That file is over ${PDF_RESUME_MAX_LABEL}. Try a smaller PDF.`;
+  if (code === "too-many-files") return "Please add one PDF at a time.";
+  return "That isn't a PDF. Please choose a PDF file.";
+}
 
 export const pdfResumeDropzoneAccept = {
   "application/pdf": [".pdf"],

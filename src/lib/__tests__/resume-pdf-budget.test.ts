@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   ATS_RESUME_PDF_MAX_BYTES,
-  PDF_RASTER_ATTEMPTS,
   isPdfOverAtsLimit,
 } from "@/lib/resume-pdf-budget";
+import { PDF_RESUME_MAX_BYTES, pdfRejectionMessage } from "@/lib/pdf-dropzone";
 
 describe("resume-pdf-budget", () => {
   it("uses the 2MB Easy Apply / ATS cap", () => {
@@ -12,11 +12,8 @@ describe("resume-pdf-budget", () => {
     expect(isPdfOverAtsLimit(ATS_RESUME_PDF_MAX_BYTES + 1)).toBe(true);
   });
 
-  it("falls back from PNG to smaller JPEG rasters", () => {
-    expect(PDF_RASTER_ATTEMPTS[0]?.format).toBe("PNG");
-    expect(PDF_RASTER_ATTEMPTS.at(-1)?.format).toBe("JPEG");
-    expect(PDF_RASTER_ATTEMPTS.at(-1)?.scale).toBeLessThan(
-      PDF_RASTER_ATTEMPTS[0]!.scale,
-    );
+  it("accepts uploads up to 5 MB, and says so when a file is bigger", () => {
+    expect(PDF_RESUME_MAX_BYTES).toBe(5 * 1024 * 1024);
+    expect(pdfRejectionMessage("file-too-large")).toContain("5 MB");
   });
 });

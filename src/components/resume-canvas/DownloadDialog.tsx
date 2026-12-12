@@ -76,7 +76,7 @@ export function DownloadDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100vw-1.5rem)] max-w-md">
+      <DialogContent className="max-h-[92dvh] w-[calc(100vw-1.5rem)] max-w-md overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Download your resume</DialogTitle>
           <DialogDescription>Pick a file name recruiters will recognise, like “Priya Raghavan - Backend Engineer - Razorpay”.</DialogDescription>

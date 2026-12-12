@@ -4,6 +4,7 @@ import React, { useCallback } from "react";
 import type { CanvasEditApi } from "./CanvasEditContext";
 import { plainFieldText, sanitizeRichHtml } from "./canvasOps";
 import { pastedToHtml } from "@/lib/aiFormat";
+import { plainText } from "@/lib/plainText";
 
 /**
  * Paste into a rich field, keeping lists, paragraphs, bold, italic and links (Word, Google Docs,
@@ -18,11 +19,18 @@ function pasteRich(field: HTMLElement, html: string, text: string): void {
     return;
   }
   const sel = window.getSelection();
+  // What's selected is replaced.
+  if (sel && !sel.isCollapsed) document.execCommand("delete");
   const anchor = sel?.anchorNode ?? null;
   const inItem = !!anchor && field.contains(anchor) && !!(anchor instanceof Element ? anchor : anchor.parentElement)?.closest("li");
   const tpl = document.createElement("template");
   tpl.innerHTML = clean;
-  const blocks = Array.from(tpl.content.querySelectorAll("li, p")).filter((b) => !b.querySelector("li, p"));
+  // Each item's own line: a bullet with bullets under it is a line too.
+  const blocks = Array.from(tpl.content.querySelectorAll("li, p"), (b) => {
+    const line = b.cloneNode(true) as HTMLElement;
+    line.querySelectorAll("ul, ol, p").forEach((inner) => inner.remove());
+    return line;
+  }).filter((line) => line.textContent?.trim());
   if (inItem && blocks.length) {
     // A list inside a bullet would nest: each pasted item becomes a sibling bullet instead.
     const li = (anchor instanceof Element ? anchor : anchor!.parentElement)!.closest("li")!;
@@ -94,6 +102,9 @@ const FIELD_HINTS: Record<string, string> = {
   issuer: "Issued by",
   date: "Date",
   issueDate: "Date",
+  certificateId: "Certificate ID",
+  email: "Email",
+  phone: "Phone",
   technologies: "Tools & technologies",
   link: "Link",
   publisher: "Publisher",
@@ -207,7 +218,7 @@ export function EdText({
   /** Display in capitals (CSS only) while keeping the stored text as typed. */
   uppercase?: boolean;
 }) {
-  const text = value ?? "";
+  const text = plainText(value ?? "");
   const onFocus = useCallback(
     (e: React.FocusEvent<HTMLSpanElement>) => {
       const el = e.currentTarget;
@@ -240,6 +251,9 @@ export function EdText({
       } else if (e.key === "Enter" && !(multiline && e.shiftKey)) {
         e.preventDefault();
         el.blur();
+      } else if ((e.ctrlKey || e.metaKey) && /^[biu]$/i.test(e.key)) {
+        // The field is saved as plain words.
+        e.preventDefault();
       }
     },
     [text, multiline],

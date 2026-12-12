@@ -23,6 +23,8 @@ interface ResumeBuilderChatPanelProps {
   onReady: (profile: ChatCollectedProfile) => void;
   onBack: () => void;
   onSessionCreated?: (sessionId: string) => void;
+  /** The chat that was open before a refresh: carry on with it. */
+  resumeSessionId?: string | null;
 }
 
 export function ResumeBuilderChatPanel({
@@ -30,6 +32,7 @@ export function ResumeBuilderChatPanel({
   onReady,
   onBack,
   onSessionCreated,
+  resumeSessionId,
 }: Readonly<ResumeBuilderChatPanelProps>) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ResumeBuilderChatMessage[]>([]);
@@ -61,7 +64,8 @@ export function ResumeBuilderChatPanel({
       try {
         setLoading(true);
         setStartError(null);
-        const session = await resumeBuilderChatApi.createSession(templateId);
+        const earlier = resumeSessionId ? await resumeBuilderChatApi.getSession(resumeSessionId).catch(() => null) : null;
+        const session = earlier?.status === "active" ? earlier : await resumeBuilderChatApi.createSession(templateId);
         if (cancelled) return;
         setSessionId(session.sessionId);
         setMessages(session.messages);

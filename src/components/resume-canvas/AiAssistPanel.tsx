@@ -7,12 +7,13 @@ import { resumeApi, type SectionAiResult } from "@/lib/api";
 import { sectionChips, type ChipContext } from "@/lib/sectionChips";
 import { DoneRow } from "./DoneRow";
 import { resumeRefusalFrom } from "@/components/b2b/student/ResumePolicyGuard";
-import type { SuggestionAt } from "@/lib/suggestionApply";
+import { looseText, type SuggestionAt } from "@/lib/suggestionApply";
 import { spliceSelection, type AiSelection } from "@/lib/aiSelection";
 import { SuggestionPicker } from "./SuggestionPicker";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { saveMockFocusLines } from "@/lib/mockFocusLines";
+import { isSampleLine } from "@/lib/sampleText";
 
 /** The bullet (or summary) the user last put their caret in. */
 export interface AiTarget {
@@ -31,7 +32,7 @@ export interface AiTarget {
 
 /** Placeholder text has nothing true to reword; rewriting it would only invent claims. */
 function isSampleText(text: string): boolean {
-  return /^(sample|your)\b/i.test(text.trim());
+  return isSampleLine(text) || /^your\b/i.test(text.trim());
 }
 
 function canRewrite(text: string): boolean {
@@ -119,6 +120,8 @@ export function AiAssistPanel({
   const [current, setCurrent] = useState<{ text: string; at: SuggestionAt } | null>(target ? { text: target.text, at: target.at } : null);
   /** The selected span being reworded (moves as options are put in), else the whole line. */
   const [selection, setSelection] = useState<AiSelection | null>(target?.selection ?? null);
+  /** What this bullet has said (as picked, as edited, as put in): other words in its place are another bullet. */
+  const wordings = useRef<string[]>(target ? [target.text] : []);
   /** How the person wants it ("more concise"), sent with every request. */
   const [instruction, setInstruction] = useState("");
   /** The text being rewritten, editable before asking (null: follow the page). */
@@ -143,6 +146,9 @@ export function AiAssistPanel({
   const targetKey = target ? `${target.at.path}#${target.at.index ?? ""}#${target.requestId ?? ""}` : "";
   const blockKey = block ? `${block.sectionId}#${block.entries.map((e) => e.index).join(",")}#${block.requestId ?? ""}` : "";
   const resetKey = useBlock ? `b:${blockKey}` : `l:${targetKey}`;
+  /** What's being worked on now: an answer about another line is dropped. */
+  const resetKeyRef = useRef(resetKey);
+  resetKeyRef.current = resetKey;
   useEffect(() => {
     setSuggestions([]);
     setBlockOptions([]);
@@ -154,6 +160,7 @@ export function AiAssistPanel({
     setLastPrompt(null);
     setEditOpen(false);
     setCurrent(target ? { text: target.text, at: target.at } : null);
+    wordings.current = target ? [target.text] : [];
     setSelection(target?.selection ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
@@ -165,16 +172,19 @@ export function AiAssistPanel({
     setEditOpen(Boolean(target?.selection));
   }, [target?.requestId, block?.requestId, target?.selection]);
   useEffect(() => {
-    if (target) setCurrent((prev) => (prev && prev.text !== target.text ? { ...prev, text: target.text } : prev));
+    if (!target) return;
+    wordings.current.push(target.text);
+    setCurrent((prev) => (prev && prev.text !== target.text ? { ...prev, text: target.text } : prev));
   }, [target?.text]);
   useEffect(() => {
-    const el = threadRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
+    // Start at the first option.
+    if (threadRef.current) threadRef.current.scrollTop = 0;
   }, [loading, suggestions, blockOptions, lastPrompt, error, defend]);
 
   // The bullet as it is now on the page (after undo/redo or typing), else what we last knew.
-  const currentText = (current && textAt?.(current.at)) || current?.text || target?.text || "";
+  const onPage = current && textAt?.(current.at);
+  const isThisBullet = !!onPage && wordings.current.some((w) => looseText(w) === looseText(onPage));
+  const currentText = (isThisBullet && onPage) || current?.text || target?.text || "";
   const lineSource = lineDraft ?? (selection ? selection.text : currentText);
 
   const blockEmpty = !!block && block.entries.every((e) => !e.lines.length);
@@ -206,6 +216,7 @@ export function AiAssistPanel({
           ? `Reword only this phrase, taken from the line "${currentText.slice(0, 300)}". Reply with a phrase that fits back in its place in that sentence, not a whole new bullet.`
           : undefined,
       });
+      if (resetKeyRef.current !== resetKey) return;
       setSuggestions(out);
       if (out.length === 0) setError("No better wording found — try adding a little more detail first.");
     } catch (e) {
@@ -243,6 +254,7 @@ export function AiAssistPanel({
         resumeText: block.resumeText,
         variants: 3,
       });
+      if (resetKeyRef.current !== resetKey) return;
       const useful = r.options.filter((o) => o.entries.some((e) => e.lines.length));
       setBlockOptions(useful);
       if (!useful.length) setError("Nothing came back for this — add a little more detail and try again.");
@@ -260,6 +272,7 @@ export function AiAssistPanel({
     track("resume_ai_defend_requested", { kind: String(target.kind) });
     try {
       const out = await resumeApi.aiDefend({ text: currentText, role: target.role, company: target.company, targetRole });
+      if (resetKeyRef.current !== resetKey) return;
       setDefend(out);
       if (!out.length) setError("No questions for this line — add a little more detail first.");
     } catch (e) {
@@ -486,6 +499,7 @@ export function AiAssistPanel({
                 const at = onApply(line, current.at, currentText);
                 if (at) {
                   setCurrent({ text: line, at });
+                  wordings.current.push(line);
                   setLineDraft(null);
                   if (spliced) setSelection(spliced.selection);
                 }

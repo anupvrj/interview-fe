@@ -89,7 +89,8 @@ export function AiAssistPopover({
       const t = e.target as Node | null;
       if (!t) return;
       if (cardRef.current?.contains(t)) return;
-      if ((t as HTMLElement).closest?.("[data-rx-overlay],[data-rx-ai-button],[data-ai-more-menu]")) return;
+      // Clicks on the page stay too: that's picking another line to refine.
+      if ((t as HTMLElement).closest?.(".resume-page,[data-rx-overlay],[data-rx-ai-button],[data-ai-more-menu]")) return;
       onClose();
     };
     document.addEventListener("keydown", onKey);

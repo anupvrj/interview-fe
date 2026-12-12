@@ -7,6 +7,8 @@ export interface TextHit {
   rects: DOMRect[];
   /** Nearest editable field, so a click can focus it. */
   field: HTMLElement | null;
+  /** The element the text starts in. */
+  element?: HTMLElement | null;
 }
 
 function normalise(text: string): string {
@@ -85,7 +87,7 @@ export function locateText(root: HTMLElement, needle: string, options: { wholeWo
     const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
     if (!rects.length) continue;
     const field = (start.node.parentElement?.closest("[data-rx-path]") as HTMLElement | null) ?? null;
-    hits.push({ rects, field });
+    hits.push({ rects, field, element: start.node.parentElement });
   }
   return hits;
 }

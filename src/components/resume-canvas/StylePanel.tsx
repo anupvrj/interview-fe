@@ -19,6 +19,7 @@ export interface StylePatch {
   fontFamily?: string;
   padding?: LayoutPaddingMm;
   columnWidths?: { left: number; right: number };
+  columnWidthsSet?: boolean;
   dateFormat?: string;
 }
 
@@ -205,7 +206,7 @@ export function StylePanel({
               max={90}
               step={5}
               value={[columnWidths.left]}
-              onValueChange={([left]) => onChange({ columnWidths: { left, right: 100 - left } })}
+              onValueChange={([left]) => onChange({ columnWidths: { left, right: 100 - left }, columnWidthsSet: true })}
             />
           </div>
         ) : null}

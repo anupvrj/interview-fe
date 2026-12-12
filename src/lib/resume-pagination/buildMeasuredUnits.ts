@@ -30,6 +30,8 @@ export interface MeasuredUnit {
   height: number;
   /** Glue this unit to the next unit (section/item headers). */
   keepWithNext: boolean;
+  /** How much of `bottom` is blank space after the section, which may run off a page. */
+  spaceAfter?: number;
   /** Keep on one page when height <= page budget; else move to a fresh page. */
   atomicIfFits?: boolean;
   /** The resume header (personalInfo) rendered once on page 1; excluded from packing. */
@@ -42,7 +44,7 @@ export interface BuildMeasuredUnitsResult {
   headerHeight: number;
   /** Per-column packing budget (px, unscaled). The packer must keep each column's
    *  unit Y-span within this so the page doesn't overflow. Computed from the measure
-   *  DOM as `pageHeightLimit - firstUnitTop - columnPadBottom`, which automatically
+   *  DOM as `pageHeightLimit + top margin - firstUnitTop - columnPadBottom`, which automatically
    *  accounts for the page padding, any full-width header above the columns (e.g.
    *  Saffron Line personalInfo), the header→column gap, and the column's own padding. */
   columnBudgets: Record<UnitColumn, number>;
@@ -111,6 +113,8 @@ function rectToContainerY(
 export function buildMeasuredUnits(
   measureRoot: HTMLElement,
   pageHeightLimit: number,
+  /** The page's top margin (px). Units are measured from the page's top edge, above it. */
+  pageTopPx = 0,
 ): BuildMeasuredUnitsResult {
   const containerRect = measureRoot.getBoundingClientRect();
   const containerTop = containerRect.top;
@@ -285,11 +289,12 @@ export function buildMeasuredUnits(
     if (mb > 0) {
       u.bottom += mb;
       u.height = Math.max(0, u.bottom - u.top);
+      u.spaceAfter = mb;
     }
   }
 
   // Per-column packing budget. For each column present, the available content height =
-  // pageHeightLimit - firstUnitTop - columnPadBottom, where firstUnitTop is the first
+  // pageHeightLimit + pageTopPx - firstUnitTop - columnPadBottom, where firstUnitTop is the first
   // unit's top in measure coords (it already includes any full-width header + gap +
   // column padding-top above it) and columnPadBottom is the column wrapper's bottom
   // padding. This keeps each column's unit Y-span within the page so nothing clips.
@@ -309,15 +314,15 @@ export function buildMeasuredUnits(
     const firstUnitTop = colUnits.reduce((m, u) => Math.min(m, u.top), Infinity);
     const colNode = colNodes[col];
     const colPadBottom = colNode ? parseFloat(getComputedStyle(colNode).paddingBottom || "0") || 0 : 0;
-    columnBudgets[col] = Math.max(120, pageHeightLimit - firstUnitTop - colPadBottom);
+    columnBudgets[col] = Math.max(120, pageHeightLimit + pageTopPx - firstUnitTop - colPadBottom);
   }
 
   // Later pages: measure where each column's content starts with the header hidden (it
   // is display:none on those pages), so a full-width header above the columns doesn't
   // shrink every page after the first. Read synchronously and restored at once.
-  const laterColumnBudgets: Record<UnitColumn, number> = { ...columnBudgets };
-  // Only a header ABOVE the columns frees room on later pages; in a single column the
-  // header is part of the flow and page 1's budget already measures from the page top.
+  // In a single column the text of later pages starts at the top margin.
+  const laterColumnBudgets: Record<UnitColumn, number> = { ...columnBudgets, single: pageHeightLimit };
+  // Only a header ABOVE the columns frees room on later pages.
   const headerAboveColumns = !!headerNode && resolveColumn(headerNode) === "single" && (!!colNodes.left || !!colNodes.right);
   if (headerNode && headerHeight > 0 && headerAboveColumns) {
     const prev = headerNode.style.getPropertyValue("display");
@@ -338,7 +343,7 @@ export function buildMeasuredUnits(
         const colNode = colNodes[col];
         const colPadBottom = colNode ? parseFloat(getComputedStyle(colNode).paddingBottom || "0") || 0 : 0;
         // Never less room than page 1 had (the header can't make later pages smaller).
-        laterColumnBudgets[col] = Math.max(columnBudgets[col], Math.floor(pageHeightLimit - firstTop - colPadBottom));
+        laterColumnBudgets[col] = Math.max(columnBudgets[col], Math.floor(pageHeightLimit + pageTopPx - firstTop - colPadBottom));
       }
     } finally {
       if (prev) headerNode.style.setProperty("display", prev, prevPriority);

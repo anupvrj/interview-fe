@@ -15,6 +15,21 @@ export function normaliseSpaces(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
 
+/** The text under `root`, split where the page breaks a line (Shift+Enter, a new paragraph or bullet). */
+export function linesOf(root: Element | DocumentFragment): string[] {
+  const copy = root.cloneNode(true) as Element | DocumentFragment;
+  copy.querySelectorAll("br, p, div, li").forEach((el) => el.before("\u2028"));
+  return (copy.textContent ?? "").split("\u2028");
+}
+
+/** The raw text of `scope` before a point in it, split the same way: the last one is the caret's line so far. */
+export function linesBefore(scope: Element, node: Node, offset: number): string[] {
+  const range = document.createRange();
+  range.selectNodeContents(scope);
+  range.setEnd(node, offset);
+  return linesOf(range.cloneContents());
+}
+
 /**
  * The selected span of `line`, given the raw text before the selection and the raw selected
  * text. Null when nothing (or the whole line) is selected: then the whole line is the target.

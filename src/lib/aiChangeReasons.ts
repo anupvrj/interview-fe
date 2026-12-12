@@ -5,6 +5,7 @@
  */
 import { bulletsOf } from "@/lib/aiBuildMetaApply";
 
+/** `after` is "" for a line that was taken out. */
 export type AiChange = { path: string; before?: string; after: string; reason: string };
 
 type Line = { path: string; text: string };
@@ -24,10 +25,21 @@ function linesOf(content: Record<string, unknown> | undefined, summary?: string)
   return out;
 }
 
+/** The skills by name, however they are stored (a list, or text with commas and labels). */
+function skillsOf(content: Record<string, unknown> | undefined): string[] {
+  const list = Array.isArray(content?.skills) ? content.skills : [content?.skills ?? ""];
+  return list
+    .map((s) => (s && typeof s === "object" ? String((s as { name?: unknown }).name ?? "") : String(s)))
+    .flatMap((s) => s.replace(/<[^>]+>/g, ",").replace(/&amp;/g, "&").split(/[,|•\n]+/))
+    .map((s) => s.replace(/^[^:]*:/, "").trim())
+    .filter(Boolean);
+}
+
 const words = (t: string) => t.toLowerCase().match(/[a-z0-9+#.]{2,}/g) ?? [];
 const STOP = new Set("the and for with from into that this our your their was were are has have had will its using use used across over".split(" "));
 
-function overlap(a: string, b: string): number {
+/** How much of the shorter text's words the other one shares (0 to 1). */
+export function overlap(a: string, b: string): number {
   const wa = new Set(words(a)), wb = new Set(words(b));
   const shared = [...wa].filter((w) => wb.has(w)).length;
   return shared / Math.max(1, Math.min(wa.size, wb.size));
@@ -60,10 +72,12 @@ export function explainChanges(
   limit = 60,
 ): AiChange[] {
   const old = linesOf(before.content, before.profileSummary);
+  const now = linesOf(after.content, after.profileSummary);
   const oldTexts = new Set(old.map((l) => l.text.toLowerCase()));
+  const nowTexts = new Set(now.map((l) => l.text.toLowerCase()));
   const used = new Set<number>();
   const out: AiChange[] = [];
-  for (const line of linesOf(after.content, after.profileSummary)) {
+  for (const line of now) {
     if (oldTexts.has(line.text.toLowerCase())) continue;
     const entry = line.path.replace(/\.description\.\d+$/, "");
     // Same spot first, else the most similar unused line in the same entry.
@@ -82,7 +96,20 @@ export function explainChanges(
     if (idx >= 0) used.add(idx);
     const prev = idx >= 0 ? old[idx].text : undefined;
     out.push({ path: line.path, before: prev, after: line.text, reason: reasonFor(prev, line.text, jobDescription) });
-    if (out.length >= limit) break;
   }
-  return out;
+  old.forEach((line, i) => {
+    if (!used.has(i) && !nowTexts.has(line.text.toLowerCase())) out.push({ path: line.path, before: line.text, after: "", reason: "Taken out." });
+  });
+  const skillsNow = new Set(skillsOf(after.content).map((s) => s.toLowerCase()));
+  for (const skill of skillsOf(before.content)) {
+    if (!skillsNow.has(skill.toLowerCase())) out.push({ path: "skills", before: skill, after: "", reason: "Taken out of Skills." });
+  }
+  return out.slice(0, limit);
+}
+
+/** The review banner's headline ("for this job" only when it was rewritten for one). */
+export function reviewTitle(review: { lines: string[]; changes?: AiChange[]; forJob?: boolean }): string {
+  const n = review.lines.length;
+  const out = review.changes?.filter((c) => !c.after).length ?? 0;
+  return `AI rewrote ${n} ${n === 1 ? "line" : "lines"}${review.forJob ? " for this job" : ""}${out ? ` and took out ${out}` : ""}`;
 }

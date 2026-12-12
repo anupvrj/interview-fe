@@ -6,5 +6,5 @@
 export default function ResumeEditLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  return <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden">{children}</div>;
+  return <div className="relative flex h-full min-h-0 flex-col overflow-hidden">{children}</div>;
 }

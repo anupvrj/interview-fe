@@ -56,9 +56,23 @@ describe("applySuggestion", () => {
     expect(second.at).toEqual({ path: "experience.1.description", index: 1 });
   });
 
-  it("even with stale 'original' text, the known spot is replaced as one bullet (no wipe)", () => {
-    const out = applySuggestion(resume(3), { original: "text that is no longer there at all", improved: "Drove teamwork to deliver advanced solutions at pace.", at: { path: "experience.1.description", index: 1 } })!;
-    expect(bullets(out.resume, 1)).toEqual([ELEARN, "Drove teamwork to deliver advanced solutions at pace.", AWS]);
+  it("the line it was made for is gone: nothing changes, whatever sits in its place now", () => {
+    const r = resume(3) as any;
+    // Its bullet was deleted: another one moved up into its place.
+    r.content.experience[1].description = ul(ELEARN, AWS);
+    const improved = "Drove teamwork to deliver advanced solutions at pace.";
+    expect(applySuggestion(r, { original: TEAM, improved, at: { path: "experience.1.description", index: 1 } })).toBeNull();
+    // (The same words in another job are that job's own line.)
+    expect(applySuggestion(r, { original: "", improved, at: { path: "experience.1.description", index: 1 } })).toBeNull();
+  });
+
+  it("its line has moved inside the job: found by its words", () => {
+    const r = resume(3) as any;
+    r.content.experience[1].description = ul(TEAM, ELEARN, AWS);
+    const improved = "Drove teamwork to deliver advanced solutions at pace.";
+    const out = applySuggestion(r, { original: TEAM, improved, at: { path: "experience.1.description", index: 1 } })!;
+    expect(bullets(out.resume, 1)).toEqual([improved, ELEARN, AWS]);
+    expect(out.at).toEqual({ path: "experience.1.description", index: 0 });
   });
 
   it("a short phrase swaps just the phrase", () => {
@@ -141,6 +155,17 @@ const SUMMARY =
 function withSummary(profileSummary = SUMMARY) {
   return { resumeId: "r1", profileSummary, content: { personalInfo: { fullName: "A" }, experience: [] } } as never;
 }
+
+describe("a single word", () => {
+  it("is never found inside a longer one", () => {
+    const base = resume(1) as any;
+    base.content.experience[0].description = ul("Handled 40 calls a day", "Led the Pune team");
+    const out = applySuggestion(base, { original: "led", improved: "Ran" })!;
+    expect(bullets(out.resume, 0)).toEqual(["Handled 40 calls a day", "Ran the Pune team"]);
+    base.content.experience[0].description = ul("Handled 40 calls a day");
+    expect(applySuggestion(base, { original: "led", improved: "ran" })).toBeNull();
+  });
+});
 
 describe("applySuggestion in a one-block field (the summary)", () => {
   it("a rewrite of one sentence replaces that sentence only — the rest, its bold and its link stay", () => {
@@ -225,6 +250,49 @@ describe("a quote that runs across two lines", () => {
 
   it("still finds nothing when the quote isn't on the resume", () => {
     expect(applySuggestion(withProject(`<p>${A}</p><p>${B}</p>`), { original: "Shipped a mobile app used by 2 million people every day", improved: FIXED })).toBeNull();
+  });
+});
+
+describe("lines of one field", () => {
+  const L1 = "Senior accountant with twelve years in manufacturing and retail groups";
+  const L2 = "Closes the books for four entities every month without an adjustment";
+  const L3 = "Open to relocating";
+  const NEW = "Senior accountant who closes four entities monthly and is open to relocating.";
+  const summaryOf = (out: any) => out.resume.profileSummary;
+
+  it("a three-line summary rewritten as one: no line is left behind", () => {
+    const out = applySuggestion(withSummary(`<p>${L1}</p><p>${L2}</p><p>${L3}</p>`), {
+      original: `${L1} ${L2} ${L3}`,
+      improved: NEW,
+      at: { path: "@profileSummary", index: null },
+    })!;
+    expect(summaryOf(out)).toBe(`<p>${NEW}</p>`);
+  });
+
+  it("only looks inside the field it was made for", () => {
+    const r = { resumeId: "r1", profileSummary: `<p>${L1}</p><p>${L2}</p>`, content: { personalInfo: {}, experience: [{ description: "<p>Other</p>" }] } } as never;
+    expect(applySuggestion(r, { original: `${L1} ${L2}`, improved: NEW, at: { path: "experience.0.description", index: null } })).toBeNull();
+  });
+
+  it("lines broken with Shift+Enter: rewriting one leaves the others", () => {
+    const improved = "Closes the books for four entities in five working days.";
+    const bare = applySuggestion(withSummary(`${L1}<br>${L2}<br>${L3}`), { original: L2, improved })!;
+    expect(summaryOf(bare)).toBe(`${L1}<br>${improved}<br>${L3}`);
+    const para = applySuggestion(withSummary(`<p>${L1}<br><b>${L2}</b></p><p>${L3}</p>`), { original: L2, improved })!;
+    expect(summaryOf(para)).toBe(`<p>${L1}<br><b>${improved}</b></p><p>${L3}</p>`);
+    const bullet = applySuggestion(withSummary(`<ul><li>${L1}<br>${L2}</li><li>${L3}</li></ul>`), { original: L1, improved: NEW })!;
+    expect(summaryOf(bullet)).toBe(`<ul><li>${NEW}<br>${L2}</li><li>${L3}</li></ul>`);
+    // All of it quoted: all of it replaced.
+    const whole = applySuggestion(withSummary(`<p>${L1}<br>${L2}</p>`), { original: `${L1} ${L2}`, improved: NEW })!;
+    expect(summaryOf(whole)).toBe(`<p>${NEW}</p>`);
+  });
+
+  it("lineContaining gives just that line", () => {
+    expect(lineContaining(withSummary(`${L1}<br>${L2}`), "four entities every month")).toBe(L2);
+  });
+
+  it("textAtLocation keeps lines apart", () => {
+    expect(textAtLocation(withSummary(`${L1}<br>${L2}`), { path: "@profileSummary", index: null })).toBe(`${L1} ${L2}`);
   });
 });
 

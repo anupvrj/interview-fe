@@ -1,5 +1,5 @@
 /**
- * Date of birth as stored (YYYY-MM-DD, what the classic editor's date input reads) from what was
+ * Date of birth as stored (YYYY-MM-DD, what a date box reads) from what was
  * typed on the page, which shows it as DD-MM-YYYY. "12-04-1999", "12/04/1999" and "12.04.1999"
  * become "1999-04-12"; anything else (a partial or free-text date) is kept as typed.
  */

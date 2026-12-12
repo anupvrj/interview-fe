@@ -27,10 +27,11 @@ test.describe("resume editor", () => {
   test("Word download is offered free and gives a .docx", async ({ page }) => {
     await page.goto(`/dashboard/resumes/${created!.resumeId}/edit`);
     await expect(page.getByText("Riya Test").filter({ visible: true }).first()).toBeVisible({ timeout: 45_000 });
-    await page.getByRole("button", { name: /^export$/i }).click();
+    await page.getByRole("button", { name: /^download$/i }).first().click();
     await expect(page.getByRole("dialog", { name: /download your resume/i })).toBeVisible();
+    await page.getByRole("radio", { name: /word \(\.docx\), free/i }).click();
     const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: /download word \(\.docx\), free/i }).click();
+    await page.getByRole("button", { name: "Download Word" }).click();
     const file = await download;
     expect(file.suggestedFilename()).toMatch(/\.docx$/);
     const stream = await file.createReadStream();

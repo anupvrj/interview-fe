@@ -1,4 +1,5 @@
 "use client";
+import { clearNewResumeDraft } from "@/lib/resumeBuilderFlow";
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -229,7 +230,7 @@ export function CandidateHome() {
               </Button>
               {resumeVisible ? (
                 <Button asChild variant="outline" className="h-11 rounded-xl px-5 text-[14.5px]">
-                  <Link href="/dashboard/resumes/new">Design Resume <ArrowUpRight className="h-4 w-4" /></Link>
+                  <Link href="/dashboard/resumes/new" onClick={clearNewResumeDraft}>Design Resume <ArrowUpRight className="h-4 w-4" /></Link>
                 </Button>
               ) : null}
             </motion.div>

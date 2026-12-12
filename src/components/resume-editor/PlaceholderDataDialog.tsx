@@ -70,7 +70,7 @@ export function PlaceholderDataDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl [&>*]:min-w-0">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl [&>*]:min-w-0">
         <DialogHeader>
           {review ? (
             <div className="mb-1 flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ATSCheckId, ATSCheckResult, ATSReportV3 } from "@/types/atsReport";
+import { isScoredCheck, type ATSCheckId, type ATSCheckResult, type ATSReportV3 } from "@/types/atsReport";
 import { cn } from "@/lib/utils";
 
 /**
@@ -39,11 +39,10 @@ export function scoreParts(report: ATSReportV3) {
   for (const category of Object.values(report.categories ?? {})) for (const check of category?.checks ?? []) all.set(check.id, check);
   return PARTS.map((part) => {
     // Without a job there is nothing to match against: the keyword checks don't count.
-    if (part.id === "keywords" && report.mode !== "tailored" && !report.jobMatch) return { ...part, score: null, issues: 0 };
-    const checks = part.checks.map((id) => all.get(id)).filter((c): c is ATSCheckResult => !!c);
+    if (part.id === "keywords" && report.mode !== "tailored" && !report.jobMatch) return { ...part, score: null };
+    const checks = part.checks.map((id) => all.get(id)).filter((c): c is ATSCheckResult => !!c && isScoredCheck(c));
     const score = checks.length ? Math.round(checks.reduce((sum, c) => sum + c.score, 0) / checks.length) : null;
-    const issues = checks.reduce((sum, c) => sum + (c.issueCount ?? 0), 0);
-    return { ...part, score, issues };
+    return { ...part, score };
   });
 }
 
@@ -59,7 +58,6 @@ export function ScoreBreakdown({ report }: { report: ATSReportV3 }) {
               <span className="font-medium text-foreground">{p.label}</span>
               <span className="tabular-nums text-muted-foreground">
                 {p.score === null ? (p.id === "keywords" ? "Add a job to see" : "—") : `${p.score}/100`}
-                {p.issues ? ` · ${p.issues} to fix` : ""}
               </span>
             </div>
             <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">

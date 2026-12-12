@@ -208,10 +208,8 @@
 /* Dashes are for bulleted lists; a numbered list keeps its numbers. */
 .condensed-rule-description ul > li,
 .condensed-rule-template .resume-content.condensed-rule-description ul > li {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.35em;
   margin-bottom: 2px;
+  padding-left: 0.66em;
   list-style: none !important;
   font-weight: 400;
   color: #1a1a1a;
@@ -219,14 +217,13 @@
 
 .condensed-rule-description ul > li::before {
   content: "-";
-  flex-shrink: 0;
+  float: left;
+  margin-left: -0.66em;
   line-height: inherit;
 }
 
 .condensed-rule-description li > p {
   margin: 0;
-  flex: 1;
-  min-width: 0;
 }
 
 /* ── Education ── */

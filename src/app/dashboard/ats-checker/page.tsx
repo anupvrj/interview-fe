@@ -29,7 +29,7 @@ import { ATSDashboardUploadView } from "@/components/ats-checker/ATSDashboardUpl
 import { ATSImproveTemplatePicker } from "@/components/ats-checker/ATSImproveTemplatePicker";
 import { renderPdfPages, snapshotPdfFirstPage, type PdfPage, type PdfSnapshot } from "@/lib/pdf-snapshot";
 import type { ScanFacts } from "@/lib/atsScanFacts";
-import type { ATSCheckResult, ATSIssue, ATSReportV3 } from "@/types/atsReport";
+import { UNFINISHED_CHECK_MESSAGE, type ATSCheckResult, type ATSIssue, type ATSReportV3 } from "@/types/atsReport";
 import { isAxiosError } from "axios";
 import { forgetGuestCheck, rememberGuestCheck } from "@/lib/atsGuestState";
 import { scoreBucket, track } from "@/lib/analytics/productEvents";
@@ -102,7 +102,8 @@ function DashboardATSCheckerContent() {
   const [upgradeUpsellOpen, setUpgradeUpsellOpen] = useState(false);
   const { canUse } = useEntitlements();
   const { needsTrial, getUpgradeTarget, data: entitlements } = useUpsellState();
-  const globalOptimizerEnabled = canUse("oneClickResumeOptimizer");
+  // Until the plan has loaded, no lock: the server decides.
+  const globalOptimizerEnabled = !entitlements || canUse("oneClickResumeOptimizer");
   const upgradeTarget = getUpgradeTarget("oneClickResumeOptimizer");
   // Institute workspace: the institute decides; no trial or upgrade offers.
   const resumePolicy = useResumePolicyGuard();
@@ -232,13 +233,15 @@ function DashboardATSCheckerContent() {
               track("ats_claim_failed", { reason: "expired" });
               break;
             }
-            if (attempt >= CLAIM_ATTEMPTS) {
+            // Still being put together from before a refresh: keep waiting, it isn't a failure.
+            const busy = isAxiosError(err) && err.response?.status === 409 && Date.now() - startedAt < 180_000;
+            if (attempt >= CLAIM_ATTEMPTS && !busy) {
               track("ats_claim_failed", { reason: "error" });
               // Keep the token and the PDF: "Try again" (or a refresh) picks up from here.
               setClaimFailed(true);
               return;
             }
-            await new Promise((r) => setTimeout(r, 1500 * attempt));
+            await new Promise((r) => setTimeout(r, 1500 * Math.min(attempt, 3)));
           }
         }
         // Expired: the PDF, when we still have it, is simply checked again. No re-upload.
@@ -327,7 +330,7 @@ function DashboardATSCheckerContent() {
     }, 900);
 
     try {
-      const updated = await rerunATSAnalysis(resumeId, jobDescription);
+      const updated = await rerunATSAnalysis(resumeId, jobDescription.trim() || undefined);
       track("ats_score_recalculated", { surface: "dashboard", score_bucket: scoreBucket(updated.score), delta: report ? updated.score - report.score : 0 });
       setReport(updated);
       setProcessingStep(3);
@@ -346,12 +349,15 @@ function DashboardATSCheckerContent() {
   const handleImproveScore = async () => {
     if (!resumeId || improving) return;
 
-    if (!globalOptimizerEnabled) {
+    const showUpsell = () => {
       if (needsTrial) {
         setTrialUpsellOpen(true);
       } else {
         setUpgradeUpsellOpen(true);
       }
+    };
+    if (!globalOptimizerEnabled) {
+      showUpsell();
       return;
     }
 
@@ -386,10 +392,15 @@ function DashboardATSCheckerContent() {
       setImproveStep(ATS_IMPROVE_STEPS.length - 1);
       setStep("template");
     } catch (err: unknown) {
+      setStep("results");
+      const res = (err as { response?: { status?: number; data?: { upgradePlan?: string } } }).response;
+      if (res?.status === 403 && res.data?.upgradePlan && !resumePolicy.institute) {
+        showUpsell();
+        return;
+      }
       const message =
         resumeRefusalFrom(err)?.message ?? (err instanceof Error ? err.message : "Failed to improve resume.");
       setError(message);
-      setStep("results");
     } finally {
       window.clearInterval(stepTimer);
       setImproving(false);
@@ -557,7 +568,7 @@ function DashboardATSCheckerContent() {
           resumeId={resumeId}
           resumeTitle={resumeTitle}
           templateName={TEMPLATES_CATALOG.find((t) => t.id === currentTemplateId)?.name}
-          error={error}
+          error={error ?? (report.analysisIncomplete ? UNFINISHED_CHECK_MESSAGE : null)}
           improveUnlocked={globalOptimizerEnabled}
           improving={improving}
           rerunning={rerunning}

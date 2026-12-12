@@ -5,14 +5,16 @@ import { useDropzone, type FileRejection } from "react-dropzone";
 import type { Resume } from "@/lib/api";
 import { extractTextFromPDF } from "@/lib/pdf-utils";
 import {
-  RESUME_IMPORT_MAX_BYTES,
+  PDF_RESUME_MAX_BYTES,
+  PDF_RESUME_MAX_LABEL,
+  pdfRejectionMessage,
   pdfResumeDropzoneAccept,
   pdfResumeFileValidator,
 } from "@/lib/pdf-dropzone";
 import {
   importResumeFromExtractedText,
   importResumeFromLinkedIn,
-  RESUME_IMPORT_PROCESSING_MESSAGES,
+  RESUME_FAITHFUL_IMPORT_MESSAGES,
 } from "@/lib/resume-data-import";
 import { Button } from "@/components/ui/button";
 import {
@@ -89,7 +91,7 @@ export function ImportResumeDialog({
       return;
     }
 
-    const lastIndex = RESUME_IMPORT_PROCESSING_MESSAGES.length - 1;
+    const lastIndex = RESUME_FAITHFUL_IMPORT_MESSAGES.length - 1;
     const interval = setInterval(() => {
       setProcessingMessageIndex((prev) =>
         prev >= lastIndex ? prev : prev + 1,
@@ -198,12 +200,7 @@ export function ImportResumeDialog({
   const onDrop = useCallback(
     async (acceptedFiles: File[], fileRejections: FileRejection[]) => {
       if (fileRejections.length > 0) {
-        const err = fileRejections[0].errors[0];
-        setErrorMessage(
-          err.code === "file-too-large"
-            ? "File size must be less than 5 MB"
-            : err.message || "Only PDF files are allowed",
-        );
+        setErrorMessage(pdfRejectionMessage(fileRejections[0].errors[0].code));
         setPhase("error");
         return;
       }
@@ -245,7 +242,7 @@ export function ImportResumeDialog({
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
     accept: pdfResumeDropzoneAccept,
-    maxSize: RESUME_IMPORT_MAX_BYTES,
+    maxSize: PDF_RESUME_MAX_BYTES,
     maxFiles: 1,
     validator: pdfResumeFileValidator,
     disabled: phase === "processing" || extractingText,
@@ -266,8 +263,6 @@ export function ImportResumeDialog({
     setPhase("upload");
   };
 
-  const maxSizeLabel = `${(RESUME_IMPORT_MAX_BYTES / 1024 / 1024).toFixed(0)} MB`;
-
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
@@ -285,8 +280,7 @@ export function ImportResumeDialog({
             Import resume data
           </DialogTitle>
           <DialogDescription className="text-left text-sm leading-relaxed text-muted-foreground">
-            Replace your current editor content with AI-mapped sections from a
-            PDF resume or your LinkedIn profile.
+            This replaces what&apos;s on this resume. You can undo it.
           </DialogDescription>
         </DialogHeader>
         ) : null}
@@ -296,7 +290,7 @@ export function ImportResumeDialog({
             <ResumeBuilderProcessingView
               label={processingLabel}
               messageIndex={processingMessageIndex}
-              messages={RESUME_IMPORT_PROCESSING_MESSAGES}
+              messages={RESUME_FAITHFUL_IMPORT_MESSAGES}
             />
           ) : (
             <div className="space-y-5">
@@ -315,7 +309,7 @@ export function ImportResumeDialog({
                   uploadedFile={uploadedFile}
                   extracting={extractingText}
                   isDragActive={isDragActive}
-                  maxSizeLabel={maxSizeLabel}
+                  maxSizeLabel={PDF_RESUME_MAX_LABEL}
                   getRootProps={getRootProps}
                   getInputProps={getInputProps}
                   onRemoveFile={() => {

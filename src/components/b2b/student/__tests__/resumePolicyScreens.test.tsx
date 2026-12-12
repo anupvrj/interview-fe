@@ -16,6 +16,8 @@ const checkResumeLimit = vi.fn(async () => ({ allowed: true }));
 const aiCoverLetter = vi.fn();
 let entitlements: ResolvedEntitlements;
 let resumes: Resume[] = [];
+let listFailed = false;
+const refetch = vi.fn();
 
 vi.mock("@clerk/nextjs", () => ({ useUser: () => ({ user: { id: "user_1" }, isLoaded: true }) }));
 vi.mock("sonner", () => ({ toast: vi.fn() }));
@@ -34,7 +36,7 @@ vi.mock("@/lib/resume-template-availability", () => ({
   arrangeResumeTemplates: <T,>(t: T[]) => t,
   useTemplateDisplayName: () => (_id: string, fallback: string) => fallback,
 }));
-vi.mock("@/hooks/queries/useResumesQuery", () => ({ useResumesQuery: () => ({ data: resumes, isLoading: false }) }));
+vi.mock("@/hooks/queries/useResumesQuery", () => ({ useResumesQuery: () => ({ data: listFailed ? undefined : resumes, isLoading: false, isLoadingError: listFailed, refetch }) }));
 vi.mock("@/hooks/useDashboardInvalidation", () => ({ useDashboardInvalidation: () => ({ invalidate: vi.fn() }) }));
 vi.mock("@/lib/extension-resume-sync", () => ({ ensureExtensionSession: vi.fn(), notifyExtensionResumeCompiled: vi.fn(), pingInterviewTrixExtension: vi.fn(), resolveExtensionJobLink: vi.fn() }));
 vi.mock("@/components/chrome-extension/AddToChromeButton", () => ({ AddToChromeButton: () => null }));
@@ -89,6 +91,7 @@ async function mount(ui: ReactNode) {
 const newResume = () => button("New resume") as HTMLButtonElement;
 
 beforeEach(() => {
+  listFailed = false;
   resumes = [resume("r1", "Backend resume"), resume("r2", "Data resume")];
 });
 afterEach(() => {
@@ -111,6 +114,22 @@ describe("Resume home — personal context (unchanged)", () => {
     expect(button("Check an ATS score").getAttribute("href")).toBe("/dashboard/ats-checker");
     // The dashed "New resume" tile in the grid is still there.
     expect(text()).toContain("From a template, LinkedIn or an old CV");
+  });
+
+  it("a resume with no picture yet shows a blank page, not the design's sample person", async () => {
+    resumes = [{ ...resume("r1", "Backend resume"), templateId: "classic" }, { ...resume("r2", "Data resume"), thumbnailUrl: "https://s3/x.png" } as Resume];
+    await mount(<ResumesHome />);
+    const alts = Array.from(document.querySelectorAll("img"), (i) => i.getAttribute("alt") ?? "");
+    expect(alts.some((a) => a.includes("Backend resume"))).toBe(false);
+    expect(alts).toContain("Data resume — page 1");
+  });
+
+  it("the list can't load: says so, with a way to try again", async () => {
+    listFailed = true;
+    await mount(<ResumesHome />);
+    expect(text()).not.toContain("Nothing here yet");
+    click(button("Try again"));
+    expect(refetch).toHaveBeenCalled();
   });
 
   it("New resume still checks the personal plan limit first", async () => {

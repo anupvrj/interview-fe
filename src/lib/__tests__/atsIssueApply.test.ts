@@ -42,4 +42,21 @@ describe("applying an ATS fix", () => {
   it("returns null when the text is gone", () => {
     expect(applyAtsIssueFixToResume(resume({ skills: ["Python"] }), "Rust", "Go")).toBeNull();
   });
+
+  it("a typo found inside a phrase: that copy of the word, not an earlier one", () => {
+    const html = "<ul><li>Their teh notes</li><li>Bathed teh cat</li></ul>";
+    const next = applyAtsIssueFixToResume(resume({ experience: [{ description: html }] }), "teh", "the", "Bathed teh cat");
+    expect((next as any).content.experience[0].description).toBe("<ul><li>Their teh notes</li><li>Bathed the cat</li></ul>");
+  });
+
+  it("a repeated word: changed in a bullet, not in the headline or a job title", () => {
+    const next = applyAtsIssueFixToResume(
+      resume({ personalInfo: { portfolio: "Sales lead" }, experience: [{ position: "Team lead", description: "<ul><li>Handled calls</li><li>Lead the Pune team</li></ul>" }] }),
+      "lead",
+      "run",
+    );
+    const content = (next as any).content;
+    expect(content.personalInfo.portfolio).toBe("Sales lead");
+    expect(content.experience[0]).toEqual({ position: "Team lead", description: "<ul><li>Handled calls</li><li>Run the Pune team</li></ul>" });
+  });
 });

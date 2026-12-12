@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   getResumeProcessingMessages,
+  liveBuildStepIndex,
   RESUME_CHAT_PROCESSING_MESSAGES,
   RESUME_IMPORT_PROCESSING_MESSAGES,
   RESUME_JD_TAILORING_SUFFIX,
@@ -53,5 +54,12 @@ describe("mapExtractedSectionsToContent: education", () => {
       },
     }) as unknown as { education: Array<{ degree?: string; field?: string }> };
     expect(content.education[0]).toMatchObject({ degree: "B.E.", field: "Computer Science Engineering" });
+  });
+});
+
+describe("liveBuildStepIndex", () => {
+  it("never goes back while a resume is built", () => {
+    const steps = ["reading", "understanding", "writing", "checking", "fitting", "placing skills", "done"].map(liveBuildStepIndex);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
   });
 });

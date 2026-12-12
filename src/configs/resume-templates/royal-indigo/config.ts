@@ -89,9 +89,9 @@ export const royalindigoExtendedConfig: Partial<ExtendedResumeTemplate> = {
     { id: "education", type: "education", title: "Education", visible: true },
     { id: "projects", type: "projects", title: "Projects", visible: false },
     { id: "skills", type: "skills", title: "Skills & Additional Information", visible: true }, // a heading ATS parsers file as skills
-    { id: "languages", type: "languages", title: "Languages", visible: false },
-    { id: "certificates", type: "certificates", title: "Certificates", visible: false },
-    { id: "awards", type: "awards", title: "Awards", visible: false },
+    { id: "languages", type: "languages", title: "Languages", visible: true },
+    { id: "certificates", type: "certificates", title: "Certificates", visible: true },
+    { id: "awards", type: "awards", title: "Awards", visible: true },
     { id: "interests", type: "interests", title: "Interests", visible: false },
   ],
 };

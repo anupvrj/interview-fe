@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { ArrowLeft, ArrowRight, Briefcase, Check, Loader2, SkipForward } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -43,10 +44,19 @@ export function ResumeBuilderJobDescriptionStep({
   const overflow = getJobDescriptionOverflow(value);
   const overLimit = overflow > 0;
 
+  // Skip or Back while the job is being read: this step is gone, and must not build anything later.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+
   const handleAnalyzeAndContinue = async () => {
     if (!canAnalyze) return;
     const requirements = await onAnalyze(trimJobDescriptionForSend(value));
-    onContinueWithJd(requirements);
+    if (open.current) onContinueWithJd(requirements);
   };
 
   return (

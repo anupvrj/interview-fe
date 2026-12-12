@@ -21,6 +21,19 @@ describe("rebuildLike: AI lines keep the field's shape", () => {
     );
   });
 
+  it("a list's new lines leave the words around it alone", () => {
+    expect(rebuildLike("<p>Team of <strong>six</strong>.</p><ol><li>a</li><li>b</li></ol><p>Left in 2022.</p>", ["One", "Two", "Three"])).toBe(
+      "<p>Team of <strong>six</strong>.</p><ol><li>One</li><li>Two</li><li>Three</li></ol><p>Left in 2022.</p>",
+    );
+    expect(rebuildLike("<p>App</p><ul><li>a</li><li>b</li></ul><p>Site</p><ul><li>c</li></ul>", ["A", "B", "C", "D"])).toBe(
+      "<p>App</p><ul><li>A</li><li>B</li></ul><p>Site</p><ul><li>C</li><li>D</li></ul>",
+    );
+  });
+
+  it("lines outside any paragraph stay on their own lines", () => {
+    expect(rebuildLike("a<br>b", ["One", "Two"])).toBe("One<br>Two");
+  });
+
   it("keeps alignment and escapes text", () => {
     expect(rebuildLike('<p style="text-align: center">a</p>', ["R&D <team>"])).toBe('<p style="text-align: center">R&amp;D &lt;team&gt;</p>');
   });
@@ -61,5 +74,24 @@ describe("paste", () => {
   it("a short single line pastes as plain text", () => {
     expect(pastedToHtml("", "just words")).toBeNull();
     expect(pastedToHtml("", "a\nb")).toBe("<p>a b</p>");
+  });
+
+  it("separate short lines stay separate; a wrapped one is joined", () => {
+    expect(plainTextToHtml("Built the order API\nLed a team of 4\n2 launches in a year")).toBe(
+      "<p>Built the order API</p><p>Led a team of 4</p><p>2 launches in a year</p>",
+    );
+    expect(plainTextToHtml("Ran paid search and social campaigns for three retail brands in India and the\nUAE, and kept the cost per lead flat")).toBe(
+      "<p>Ran paid search and social campaigns for three retail brands in India and the UAE, and kept the cost per lead flat</p>",
+    );
+  });
+
+  it("Word bullets and numbers lose their marker", () => {
+    const item = (marker: string, text: string) =>
+      `<p class=MsoListParagraphCxSpMiddle style='text-indent:-.25in;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>${marker}<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>${text}<o:p></o:p></p>`;
+    expect(normalizePastedHtml(item("·", "Built the API") + item("·", "Led a <b>team</b>")).replace(/<\/?o:p>/g, "")).toBe(
+      "<ul><li>Built the API</li><li>Led a <b>team</b></li></ul>",
+    );
+    expect(normalizePastedHtml(item("\uf0b7", "Built the API")).replace(/<\/?o:p>/g, "")).toBe("<ul><li>Built the API</li></ul>");
+    expect(normalizePastedHtml(item("1.", "Built the API") + item("2.", "Led")).replace(/<\/?o:p>/g, "")).toBe("<ol><li>Built the API</li><li>Led</li></ol>");
   });
 });

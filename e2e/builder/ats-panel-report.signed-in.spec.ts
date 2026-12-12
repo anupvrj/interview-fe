@@ -27,7 +27,8 @@ test.describe("ATS panel report", () => {
       await b.click();
     });
     await page.getByRole("button", { name: "ATS score" }).first().click();
-    await expect(page.getByTestId("score-breakdown")).toBeVisible({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Score details" }).click({ timeout: 60_000 });
+    await expect(page.getByTestId("score-breakdown")).toBeVisible();
     await expect(page.getByText("Your full report")).toBeVisible();
     await expect(page.getByText(/\d+ of \d+ checks passed/)).toBeVisible();
     // The old report and its second score are gone.

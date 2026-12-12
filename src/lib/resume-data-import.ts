@@ -660,6 +660,53 @@ export function buildSectionOrderForExtractedContent(
   });
 }
 
+/** Every section an import fills: what the new file doesn't have is emptied, never left from before. */
+const EMPTY_SECTIONS: Record<string, unknown> = {
+  profileSummary: "",
+  experience: [],
+  education: [],
+  skills: "",
+  projects: [],
+  languages: "",
+  certificates: [],
+  awards: [],
+  achievements: [],
+  interests: "",
+  courses: [],
+  organisations: [],
+  publications: [],
+  references: [],
+  declaration: "",
+  customSections: [],
+};
+
+async function replaceResumeContent(
+  resumeId: string,
+  templateId: string,
+  sections: Record<string, ExtractedSectionPayload>,
+  layout?: Resume["layout"],
+): Promise<Resume> {
+  const extracted = mapExtractedSectionsToContent(sections);
+  if (!Object.keys(EMPTY_SECTIONS).some((key) => hasResumeSectionContent(extracted, key))) {
+    throw new Error("We couldn't read any resume details from that. Your resume is unchanged.");
+  }
+  const content = { ...EMPTY_SECTIONS, ...extracted };
+  const extended = getExtendedTemplate(await resumeApi.getTemplate(templateId));
+  const layoutType =
+    layout?.type ??
+    (extended.rendering?.layout?.type === "header-plus-columns" ||
+    extended.rendering?.layout?.type === "double"
+      ? "double"
+      : "single");
+
+  return resumeApi.update(resumeId, {
+    content: content as Partial<Resume["content"]>,
+    profileSummary: content.profileSummary as string,
+    sectionOrder: buildSectionOrderForExtractedContent(extended, content, layoutType),
+  });
+}
+
+/** Put a PDF's content into an existing resume: it replaces what's there, in the person's own words. */
 export async function importResumeFromExtractedText(
   resumeId: string,
   templateId: string,
@@ -668,33 +715,8 @@ export async function importResumeFromExtractedText(
     layout?: Resume["layout"];
   },
 ): Promise<Resume> {
-  const template = await resumeApi.getTemplate(templateId);
-  const extended = getExtendedTemplate(template);
-  const extracted = await resumeDataExtractionApi.extractResumeData(templateId, {
-    resumeText,
-  });
-  const content = mapExtractedSectionsToContent(extracted.sections);
-  const layoutType =
-    options?.layout?.type ??
-    (extended.rendering?.layout?.type === "header-plus-columns" ||
-    extended.rendering?.layout?.type === "double"
-      ? "double"
-      : "single");
-
-  const sectionOrder = buildSectionOrderForExtractedContent(
-    extended,
-    content,
-    layoutType,
-  );
-
-  return resumeApi.update(resumeId, {
-    content: content as Partial<Resume["content"]>,
-    profileSummary:
-      typeof content.profileSummary === "string"
-        ? content.profileSummary
-        : undefined,
-    sectionOrder,
-  });
+  const extracted = await resumeDataExtractionApi.extractResumeData(templateId, { resumeText, enhance: false });
+  return replaceResumeContent(resumeId, templateId, extracted.sections, options?.layout);
 }
 
 /** Import LinkedIn profile into an existing resume — same replace logic as PDF import. */
@@ -706,34 +728,8 @@ export async function importResumeFromLinkedIn(
     layout?: Resume["layout"];
   },
 ): Promise<Resume> {
-  const template = await resumeApi.getTemplate(templateId);
-  const extended = getExtendedTemplate(template);
-  const extracted = await resumeDataExtractionApi.importLinkedInProfile(
-    handle.trim(),
-    templateId,
-  );
-  const content = mapExtractedSectionsToContent(extracted.sections);
-  const layoutType =
-    options?.layout?.type ??
-    (extended.rendering?.layout?.type === "header-plus-columns" ||
-    extended.rendering?.layout?.type === "double"
-      ? "double"
-      : "single");
-
-  const sectionOrder = buildSectionOrderForExtractedContent(
-    extended,
-    content,
-    layoutType,
-  );
-
-  return resumeApi.update(resumeId, {
-    content: content as Partial<Resume["content"]>,
-    profileSummary:
-      typeof content.profileSummary === "string"
-        ? content.profileSummary
-        : undefined,
-    sectionOrder,
-  });
+  const extracted = await resumeDataExtractionApi.importLinkedInProfile(handle.trim(), templateId, { enhance: false });
+  return replaceResumeContent(resumeId, templateId, extracted.sections, options?.layout);
 }
 
 /** The sections to show for extracted content, so nothing parsed stays off the page. */
@@ -832,7 +828,8 @@ export const LIVE_BUILD_STEPS = [
 ] as const;
 
 export function liveBuildStepIndex(step: string): number {
-  const i = LIVE_BUILD_STEPS.findIndex((s) => s.step === step);
+  // The last of the writing, with no line of its own in the list.
+  const i = LIVE_BUILD_STEPS.findIndex((s) => s.step === (step === "placing skills" ? "fitting" : step));
   return i < 0 ? 0 : i;
 }
 

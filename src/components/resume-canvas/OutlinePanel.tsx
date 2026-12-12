@@ -54,8 +54,8 @@ export function OutlinePanel({
           {typeof s.count === "number" && s.visible ? <span className="ml-auto text-[11px] text-muted-foreground">{s.count}</span> : null}
         </button>
         {fixed ? null : s.visible ? (
-          // Hover (or keyboard focus) shows Hide and the ⋯ menu.
-          <span className="flex items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100">
+          // Hover (or keyboard focus) shows Hide and the ⋯ menu; always there on touch screens.
+          <span className="flex items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-100">
             <button
               type="button"
               aria-label={`Hide ${s.title}`}

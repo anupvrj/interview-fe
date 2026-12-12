@@ -26,8 +26,8 @@ interface PaginationOptions {
   pageHeightLimit: number; // A4 content height per page (px)
   /** Room kept free at the top of pages after the first (their top margin), px. */
   laterPageTopReservePx?: number;
-  /** Extra room on page 1 (a header band that runs into the top padding), px. */
-  firstPageExtraPx?: number;
+  /** The page's top margin, px. */
+  pageTopPx?: number;
   measureKey: string;
 }
 
@@ -71,9 +71,9 @@ function isTwoColumnLayout(units: MeasuredUnit[]): boolean {
 const CONTINUATION_SAFETY_PX = 10;
 
 /** Pack a single column's units; returns per-page unit-id lists. */
-function packColumn(units: MeasuredUnit[], pageHeightPx: number, laterReservePx = 0, firstExtraPx = 0, laterPageHeightPx = pageHeightPx) {
+function packColumn(units: MeasuredUnit[], pageHeightPx: number, laterReservePx = 0, laterPageHeightPx = pageHeightPx) {
   const later = laterPageHeightPx - laterReservePx - CONTINUATION_SAFETY_PX;
-  return packUnitsIntoPages(units, pageHeightPx + firstExtraPx, Math.max(laterPageHeightPx * 0.5, later));
+  return packUnitsIntoPages(units, pageHeightPx, Math.max(laterPageHeightPx * 0.5, later));
 }
 
 export function useResumePagination({
@@ -81,7 +81,7 @@ export function useResumePagination({
   sections,
   pageHeightLimit,
   laterPageTopReservePx = 0,
-  firstPageExtraPx = 0,
+  pageTopPx = 0,
   measureKey,
 }: PaginationOptions) {
   const measuringRef = useRef<HTMLDivElement>(null);
@@ -103,8 +103,8 @@ export function useResumePagination({
   pageHeightLimitRef.current = pageHeightLimit;
   const laterReserveRef = useRef(laterPageTopReservePx);
   laterReserveRef.current = laterPageTopReservePx;
-  const firstExtraRef = useRef(firstPageExtraPx);
-  firstExtraRef.current = firstPageExtraPx;
+  const pageTopRef = useRef(pageTopPx);
+  pageTopRef.current = pageTopPx;
   const measureKeyRef = useRef(measureKey);
   measureKeyRef.current = measureKey;
 
@@ -141,6 +141,7 @@ export function useResumePagination({
     const { units, columnBudgets, laterColumnBudgets } = buildMeasuredUnits(
       container,
       pageHeightLimitRef.current,
+      pageTopRef.current,
     );
 
     if (
@@ -169,8 +170,8 @@ export function useResumePagination({
       // above both columns on page 1 only. They are not part of left/right packing; if
       // we omitted them they would have no page assignment and vanish from every page.
       const single = units.filter((u) => u.column === "single");
-      const leftPages = packColumn(left, columnBudgets.left, laterReserveRef.current, firstExtraRef.current, laterColumnBudgets.left);
-      const rightPages = packColumn(right, columnBudgets.right, laterReserveRef.current, firstExtraRef.current, laterColumnBudgets.right);
+      const leftPages = packColumn(left, columnBudgets.left, laterReserveRef.current, laterColumnBudgets.left);
+      const rightPages = packColumn(right, columnBudgets.right, laterReserveRef.current, laterColumnBudgets.right);
       const pageCount = Math.max(leftPages.length, rightPages.length, 1);
       const singleIds = single.map((u) => u.id);
       pageUnits = [];
@@ -192,7 +193,7 @@ export function useResumePagination({
         });
       }
     } else {
-      const packed = packColumn(units, columnBudgets.single, laterReserveRef.current, firstExtraRef.current, laterColumnBudgets.single);
+      const packed = packColumn(units, columnBudgets.single, laterReserveRef.current, laterColumnBudgets.single);
       pageUnits = packed.map((p) => p.unitIds);
       pages = packed;
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildFixItems, placeholderFindingsToIssues, placeholderIssues, typoWord } from "../FixMistakesPanel";
-import type { ATSReportV3 } from "@/types/atsReport";
+import { buildFixItems, fixMarks, placeholderFindingsToIssues, sampleCapText, withoutSetAside, placeholderIssues, typoWord } from "../FixMistakesPanel";
+import { isAdvisoryCheck, type ATSIgnoredIssue, type ATSReportV3 } from "@/types/atsReport";
 
 describe("placeholderIssues", () => {
   it("lists {XX%} blanks and sample text from new entries", () => {
@@ -13,9 +13,23 @@ describe("placeholderIssues", () => {
     ]);
   });
 
-  it("leaves real sentences that start with 'Sample' alone", () => {
-    expect(placeholderIssues("Sample size of 500 users analysed\nSampled 2M events a day")).toEqual([]);
+  it("lists the starter resume's sample lines", () => {
+    const lines = [
+      "Sample bullet 1 — describe a key achievement in this role, starting with an action verb.",
+      "Sample summary — write 2–3 lines about your experience.",
+    ];
+    expect(placeholderIssues(lines.join("\n")).map((i) => i.excerpt)).toEqual(lines);
   });
+
+  it("leaves real sentences that start with 'Sample' alone", () => {
+    expect(placeholderIssues("Sample size of 500 users analysed\nSampled 2M events a day\nSample preparation — 200 tests a day")).toEqual([]);
+  });
+});
+
+it("every check that counts in the score is shown as one", () => {
+  expect(isAdvisoryCheck({})).toBe(false);
+  // An older report's tip.
+  expect(isAdvisoryCheck({ advisory: true })).toBe(true);
 });
 
 describe("buildFixItems", () => {
@@ -32,6 +46,11 @@ describe("buildFixItems", () => {
     expect(byTitle["Fill in"]).toEqual(["Sample — describe what you built and its impact."]);
     expect(byTitle["Clarity"]).toEqual(["Built a thing."]);
   });
+});
+
+it("sample text: says where the score is really held", () => {
+  expect(sampleCapText(25)).toBe("Held at 25 until sample text is replaced.");
+  expect(sampleCapText(undefined)).not.toMatch(/\d/);
 });
 
 describe("job-fit findings", () => {
@@ -79,6 +98,7 @@ describe("typos quoted inside a phrase", () => {
     } as unknown as ATSReportV3;
     const [item] = buildFixItems(report, "with over 7 years of experiance in AI").flatMap((g) => g.items);
     expect(item).toMatchObject({ quote: "experiance", wordFix: true, chips: ["experience"] });
+    expect(fixMarks([{ items: [item] }], new Set())).toMatchObject([{ text: "experiance", phrase: "over 7 years of experiance" }]);
     expect(buildFixItems(report, "with over 7 years of experience in AI").flatMap((g) => g.items)).toEqual([]);
   });
 });
@@ -178,5 +198,95 @@ describe("findings that quote the AI's own reading", () => {
     expect(titles(page.replace("Cut pipeline costs by 38% at PhonePe", "Lowered pipeline costs 38% at PhonePe"))).toEqual([
       "Recent certification",
     ]);
+  });
+});
+
+describe("a one-word fix", () => {
+  const report = {
+    categories: {
+      content: {
+        checks: [
+          {
+            id: "spellingGrammar",
+            status: "warn",
+            score: 80,
+            issues: [
+              { title: "Typo", excerpt: "experiance", alternatives: ["experience"], kind: "spelling" },
+              { title: "Typo", excerpt: "led", alternatives: ["ran"], kind: "spelling" },
+            ],
+          },
+        ],
+      },
+    },
+  } as unknown as ATSReportV3;
+  const quotes = (live: string, then?: string) =>
+    buildFixItems(report, live, [], undefined, then)
+      .flatMap((g) => g.items)
+      .map((i) => i.quote);
+
+  it("drops as soon as its word is off the page", () => {
+    expect(quotes("7 years of experiance; led a team")).toEqual(["experiance", "led"]);
+    expect(quotes("7 years of experience; led a team")).toEqual(["led"]);
+    // "led" inside another word is not that word.
+    expect(quotes("7 years of experience; Handled a team")).toEqual([]);
+  });
+
+  it("also when the page never showed it as the report read it", () => {
+    expect(quotes("7 years of experience", "7 years of experience")).toEqual([]);
+  });
+});
+
+describe("card ids", () => {
+  const make = (issues: Array<{ title: string; excerpt: string }>) =>
+    ({ categories: { hrRedFlags: { checks: [{ id: "credibility", status: "warn", score: 60, issues }] } } }) as unknown as ATSReportV3;
+  const ids = (report: ATSReportV3, live: string) => buildFixItems(report, live).flatMap((g) => g.items.map((i) => i.id));
+  const line = "Led the migration of forty services to Kubernetes across three regions and cut the yearly bill a lot";
+
+  it("two findings about one line have their own ids, and neither moves when the other goes", () => {
+    const vague = { title: "Vague claim", excerpt: line };
+    const scope = { title: "Unclear scope", excerpt: line };
+    const [a, b] = ids(make([vague, scope]), line);
+    expect(a).not.toBe(b);
+    expect(ids(make([scope]), line)).toEqual([b]);
+  });
+
+  it("long quotes that start the same are still told apart", () => {
+    const [a, b] = ids(make([{ title: "Vague claim", excerpt: line }, { title: "Vague claim", excerpt: `${line} in 2023` }]), `${line} in 2023`);
+    expect(a.replace(/#\d+$/, "")).not.toBe(b.replace(/#\d+$/, ""));
+  });
+
+  it("only truly identical findings are numbered", () => {
+    const same = { title: "Vague claim", excerpt: line };
+    const [a, b] = ids(make([same, same]), line);
+    expect(a.endsWith("#1")).toBe(true);
+    expect(b.endsWith("#2")).toBe(true);
+  });
+
+  it("a repeated-word card keeps its id when the count changes", () => {
+    const rep = (n: number) =>
+      ({ categories: { content: { checks: [{ id: "repetition", status: "warn", score: 80, issues: [{ title: `${n} times: used`, excerpt: "used", alternatives: ["applied"] }] }] } } }) as unknown as ATSReportV3;
+    expect(ids(rep(5), "used")).toEqual(ids(rep(4), "used"));
+  });
+});
+
+describe("sample text set aside", () => {
+  it("stays off the list (Done / Not relevant are saved with the resume)", () => {
+    const live = placeholderFindingsToIssues([{ field: "awards.0.issuer", message: "Award 1: issuer is a placeholder “Tech Company Inc.”" }]);
+    const page = "Tech Company Inc.\nSample Project";
+    const listed = (ignored: ATSIgnoredIssue[]) =>
+      buildFixItems(null, page, live, undefined, undefined, ignored).find((g) => g.title === "Fill in")!.items.map((i) => i.quote);
+    expect(listed([])).toEqual(["Sample Project", "Tech Company Inc."]);
+    expect(
+      listed([{ checkId: "placeholderValues", issueKey: "Replace the placeholder|Tech Company Inc.", ignoredAt: "" }]),
+    ).toEqual(["Sample Project"]);
+    expect(withoutSetAside(live, [{ checkId: "placeholderValues", issueKey: "Replace the placeholder|Tech Company Inc.", ignoredAt: "" }])).toEqual([]);
+    expect(withoutSetAside(live)).toEqual(live);
+    // The same text found by another check of ours (different title) is the same thing.
+    expect(
+      listed([
+        { checkId: "placeholderValues", issueKey: "Replace the placeholder|Sample Project", ignoredAt: "" },
+        { checkId: "credibility", issueKey: "Vague|Tech Company Inc.", ignoredAt: "" },
+      ]),
+    ).toEqual(["Tech Company Inc."]);
   });
 });

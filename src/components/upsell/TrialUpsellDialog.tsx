@@ -205,7 +205,7 @@ export function TrialUpsellDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-0 overflow-hidden border-0 p-0 shadow-2xl sm:max-w-[520px] md:max-w-[600px] lg:max-w-[640px]">
+      <DialogContent className="max-h-[92dvh] gap-0 overflow-y-auto overflow-x-hidden border-0 p-0 shadow-2xl sm:max-w-[520px] md:max-w-[600px] lg:max-w-[640px]">
         <div className="relative overflow-hidden px-6 pb-5 pt-8 md:px-8">
           <div
             className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#7367F0]/20 via-amber-400/10 to-violet-500/5"

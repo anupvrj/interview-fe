@@ -94,7 +94,7 @@ export const trueblueExtendedConfig: Partial<ExtendedResumeTemplate> = {
   defaultSectionOrder: [
     { id: "personalInfo", type: "personalInfo", title: "Personal Information", visible: true },
     { id: "profileSummary", type: "profileSummary", title: "Professional Summary", visible: true },
-    { id: "experience", type: "experience", title: "Research Experience", visible: true },
+    { id: "experience", type: "experience", title: "Experience", visible: true },
     { id: "education", type: "education", title: "Education", visible: true },
     { id: "skills", type: "skills", title: "Skills", visible: true },
     { id: "certificates", type: "certificates", title: "Certifications", visible: false },

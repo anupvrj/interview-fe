@@ -16,6 +16,14 @@ describe("job keywords against the live resume", () => {
     expect(keywordOnResume("REST or gRPC", text)).toBe(true);
   });
 
+  it("a keyword with a slash in it is one thing", () => {
+    expect(keywordOnResume("A/B testing", resumeSearchText("Built a website and did some testing"))).toBe(false);
+    expect(keywordOnResume("A/B testing", resumeSearchText("Ran A/B testing"))).toBe(true);
+    expect(keywordOnResume("CI/CD", resumeSearchText("Set up CI / CD"))).toBe(true);
+    expect(keywordOnResume("REST / gRPC", text)).toBe(true);
+    expect(keywordCount("A/B testing", "did some testing")).toBe(0);
+  });
+
   it("matches whole words only", () => {
     expect(keywordOnResume("Go", text)).toBe(false);
     expect(keywordOnResume("Grafana", text)).toBe(false);

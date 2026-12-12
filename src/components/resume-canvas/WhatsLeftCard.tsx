@@ -39,7 +39,8 @@ export function WhatsLeftCard({
   onAddSkillLine?: (item: WhatsLeftItem & { kind: "skill-place" }) => void;
   onAddPeerSkills?: (skills: string[], key: string) => void;
 }) {
-  const [open, setOpen] = useState(true);
+  // Above the page it starts as one line, so the resume stays in view.
+  const [open, setOpen] = useState(inPanel);
   const [values, setValues] = useState<Record<string, string>>({});
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   if (!items.length) return null;
@@ -92,7 +93,7 @@ export function WhatsLeftCard({
                     <p className="line-clamp-2 text-[13px] text-foreground">
                       {it.text.split(SLOT_RE)[0]}
                       <mark className="rounded bg-amber-200/70 px-1 font-semibold text-amber-900 dark:bg-amber-500/30 dark:text-amber-100">{it.text.match(SLOT_RE)?.[0]}</mark>
-                      {it.text.split(SLOT_RE)[1]}
+                      {it.text.slice(it.text.search(SLOT_RE)).replace(SLOT_RE, "")}
                     </p>
                   </div>
                   <form
@@ -100,7 +101,10 @@ export function WhatsLeftCard({
                     onSubmit={(e) => {
                       e.preventDefault();
                       const v = values[it.key]?.trim();
-                      if (v) onFillSlot(it, v);
+                      if (!v) return;
+                      onFillSlot(it, v);
+                      // The line may have another blank, filled from this same box.
+                      setValues((s) => ({ ...s, [it.key]: "" }));
                     }}
                   >
                     <input
@@ -128,7 +132,7 @@ export function WhatsLeftCard({
                 <>
                   <div className="min-w-0 flex-1">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      Did you use {it.skill} as {it.entryTitle.split(" at ")[0]}?
+                      Did you use {it.skill} {it.section === "projects" ? "in" : "as"} {it.entryTitle.split(" at ")[0]}?
                     </p>
                     <p className="text-[13px] text-foreground">{it.text}</p>
                   </div>

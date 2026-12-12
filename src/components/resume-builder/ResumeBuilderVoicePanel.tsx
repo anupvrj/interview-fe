@@ -118,6 +118,7 @@ export function ResumeBuilderVoicePanel({
     muted,
     aiSpeaking,
     building,
+    buildFailed,
     messages,
     start,
     sendText,
@@ -302,9 +303,9 @@ export function ResumeBuilderVoicePanel({
           </div>
 
           {/* Composer */}
-          {started && status !== "error" ? (
+          {started && (status !== "error" || buildFailed) ? (
             <div className="border-t border-border/60 bg-card px-3 py-2.5 sm:py-3">
-              <div className="mb-2.5 flex flex-wrap items-center gap-2">
+              <div className={cn("flex flex-wrap items-center gap-2", !buildFailed && "mb-2.5")}>
                 <QuickReply disabled={isBusy} onClick={skipAndBuild}>
                   Skip &amp; build now
                 </QuickReply>
@@ -317,6 +318,8 @@ export function ResumeBuilderVoicePanel({
                 </QuickReply>
               </div>
 
+              {buildFailed ? null : (
+              <>
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -349,6 +352,8 @@ export function ResumeBuilderVoicePanel({
               <p className="mt-2 hidden px-1 text-[11px] text-muted-foreground/70 sm:block">
                 Speak naturally or type · Enter to send
               </p>
+              </>
+              )}
             </div>
           ) : null}
         </>

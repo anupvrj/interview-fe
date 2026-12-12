@@ -165,7 +165,13 @@ export function resumeRevisionFor(resumeId: string): number | null {
 
 function rememberFromWrite(payload: unknown) {
   const data = (payload as { data?: unknown } | undefined)?.data;
-  if (data && typeof data === "object" && !Array.isArray(data)) rememberResumeRevision(data as Resume);
+  if (!data || typeof data !== "object" || Array.isArray(data)) return;
+  const { resumeId, revision } = data as Resume;
+  // A slow request (an ATS check) can answer after a newer save: going back to its older
+  // revision would make the next save look like another tab's.
+  const known = resumeId ? resumeRevisions.get(resumeId) : undefined;
+  if (known !== undefined && typeof revision === "number" && revision < known) return;
+  rememberResumeRevision(data as Resume);
 }
 
 /**
@@ -2118,8 +2124,12 @@ export interface Resume {
     dateFormat?: string;
     /** Per-section designs picked on the page ({ skills: "columns-3" }); see resume-section-designs. */
     sectionDesigns?: Record<string, string>;
+    /** The column widths are the person's own (Style panel), not the design's. */
+    columnWidthsSet?: boolean;
   };
   atsScore?: number;
+  /** GET one resume: false when it has been edited since its last full ATS check. */
+  atsScoreCurrent?: boolean;
   atsFeedback?: ATSReportV3 | LegacyATSFeedback;
   jobMatchScore?: number;
   jobMatchFeedback?: {
@@ -2970,7 +2980,8 @@ export type SkillPlacement = {
 
 /** What the AI build left for the user (Resume Writer v2); saved on the resume as aiBuildMeta. */
 export type AiBuildMeta = {
-  slots?: { path: string; text: string }[];
+  /** `text` has the blank to fill in; `line` is the line as it is on the resume, without it. */
+  slots?: { path: string; text: string; line?: string }[];
   evidence?: { path: string; text: string; sources: string[] }[];
   suggestions?: { roleIndex: number; role: string; text: string }[];
   lengthSuggestions?: { path: string; text: string; reason: string }[];
@@ -3196,6 +3207,7 @@ export const resumeDataExtractionApi = {
           ? trimJobDescriptionForSend(options.jobDescription)
           : undefined,
         jdRequirements: options.jdRequirements || undefined,
+        enhance: options.enhance,
       },
       {
         timeout: 180000,
