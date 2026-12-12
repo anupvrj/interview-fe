@@ -867,5 +867,6 @@ export function getResumeProcessingMessages(
       break;
   }
 
-  return hasJd ? [...base, ...RESUME_JD_TAILORING_SUFFIX] : base;
+  // (Both lists end with the same "Final checks".)
+  return hasJd ? [...base.slice(0, -1), ...RESUME_JD_TAILORING_SUFFIX] : base;
 }

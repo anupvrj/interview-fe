@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getApiErrorMessage } from "@/lib/api-error-message";
 import { ArrowLeft, Send } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -25,6 +26,8 @@ interface ResumeBuilderChatPanelProps {
   onSessionCreated?: (sessionId: string) => void;
   /** The chat that was open before a refresh: carry on with it. */
   resumeSessionId?: string | null;
+  /** On a page with its own title and Back: no second Back, and as tall as the screen has room for. */
+  inPage?: boolean;
 }
 
 export function ResumeBuilderChatPanel({
@@ -33,6 +36,7 @@ export function ResumeBuilderChatPanel({
   onBack,
   onSessionCreated,
   resumeSessionId,
+  inPage = false,
 }: Readonly<ResumeBuilderChatPanelProps>) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ResumeBuilderChatMessage[]>([]);
@@ -139,17 +143,19 @@ export function ResumeBuilderChatPanel({
   };
 
   return (
-    <div className="flex h-[600px] flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
+    <div className={cn("flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[0_8px_30px_rgba(15,23,42,0.06)]", inPage ? "h-[calc(100svh-184px)] max-h-[680px] min-h-[380px] md:h-[calc(100svh-282px)]" : "h-[600px]")}>
       {/* Header */}
       <div className="flex items-center gap-3 border-b border-border/60 bg-gradient-to-r from-[#7367F0]/[0.09] via-card to-transparent px-4 py-3">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Back"
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </button>
+        {inPage ? null : (
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+        )}
         <div className="relative">
           <AssistantAvatar className="h-9 w-9" />
           <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-card bg-emerald-500" />

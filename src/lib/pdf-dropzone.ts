@@ -24,7 +24,8 @@ export const pdfResumeDropzoneAccept = {
 
 /** Reject non-.pdf by extension; MIME alone is unreliable on mobile. */
 export function pdfResumeFileValidator(file: File) {
-  if (!file.name.toLowerCase().endsWith(".pdf")) {
+  // While it's still being dragged the browser doesn't tell its name: judged when it's dropped.
+  if (file.name && !file.name.toLowerCase().endsWith(".pdf")) {
     return {
       code: "file-invalid-type" as const,
       message: "Only PDF files are allowed",

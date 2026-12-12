@@ -23,6 +23,8 @@ interface ResumeBuilderVoicePanelProps {
   onReady: (profile: ChatCollectedProfile) => void;
   onBack: () => void;
   onSessionCreated?: (sessionId: string) => void;
+  /** On a page with its own title and Back: no second Back, and as tall as the screen has room for. */
+  inPage?: boolean;
 }
 
 function statusLabel(status: VoiceStatus, muted: boolean): string {
@@ -104,6 +106,7 @@ export function ResumeBuilderVoicePanel({
   onReady,
   onBack,
   onSessionCreated,
+  inPage = false,
 }: Readonly<ResumeBuilderVoicePanelProps>) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [creating, setCreating] = useState(true);
@@ -181,17 +184,19 @@ export function ResumeBuilderVoicePanel({
   const combinedError = createError ?? error;
 
   return (
-    <div className="flex h-[calc(100svh-11rem)] max-h-[680px] min-h-[440px] w-full flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[0_8px_30px_rgba(15,23,42,0.06)] sm:h-[600px]">
+    <div className={cn("flex w-full flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[0_8px_30px_rgba(15,23,42,0.06)]", inPage ? "h-[calc(100svh-184px)] max-h-[680px] min-h-[380px] md:h-[calc(100svh-282px)]" : "h-[calc(100svh-11rem)] max-h-[680px] min-h-[440px] sm:h-[600px]")}>
       {/* Header */}
       <div className="flex items-center gap-2.5 border-b border-border/60 bg-gradient-to-r from-[#7367F0]/[0.09] via-card to-transparent px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Back"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </button>
+        {inPage ? null : (
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+        )}
         <div className="relative shrink-0">
           <AssistantAvatar className="h-9 w-9" />
           <span
