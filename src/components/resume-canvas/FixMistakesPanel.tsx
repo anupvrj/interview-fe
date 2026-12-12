@@ -1357,7 +1357,7 @@ export function FixMistakesPanel({
         : null}
 
       {onCheckAtsParse ? <AtsParseCard onCheck={onCheckAtsParse} beta={betaTools?.has("atsParsePreview")} /> : null}
-      {onRestoreSetAside ? <SetAsideLink count={countSetAsideIssues(report)} onRestore={onRestoreSetAside} /> : null}
+      {onRestoreSetAside ? <SetAsideLink count={countSetAsideIssues(report, ignoredIssues ?? [])} onRestore={onRestoreSetAside} /> : null}
 
     </div>
   );

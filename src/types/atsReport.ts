@@ -150,14 +150,21 @@ export interface ATSCheckResult {
 
 /**
  * Findings the user set aside (Ignore, or Mark as fixed with the resume unchanged): the
- * check's baseline still holds them, its visible list doesn't.
+ * check's baseline still holds them, its visible list doesn't. The same is true of lines
+ * fixed since the check; with `ignored` (what the user set aside) those aren't counted.
  */
-export function countSetAsideIssues(report: Pick<ATSReportV3, "categories"> | null | undefined): number {
+export function countSetAsideIssues(
+  report: Pick<ATSReportV3, "categories"> | null | undefined,
+  ignored?: ATSIgnoredIssue[],
+): number {
   if (!report?.categories) return 0;
   let count = 0;
   for (const category of Object.values(report.categories)) {
     for (const check of category?.checks ?? []) {
-      if (check.baseline) count += Math.max(0, check.baseline.issues.length - check.issues.length);
+      if (!check.baseline) continue;
+      const gone = Math.max(0, check.baseline.issues.length - check.issues.length);
+      const setAside = ignored?.filter((i) => i.checkId === check.id && !(i.reason === "fixed" && i.line)).length;
+      count += Math.min(gone, setAside ?? gone);
     }
   }
   return count;

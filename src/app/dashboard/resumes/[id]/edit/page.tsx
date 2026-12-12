@@ -53,6 +53,7 @@ import {
   normalizeProjectsList,
 } from "@/lib/resume-data-import";
 import { isATSReportV3, UNFINISHED_CHECK_MESSAGE } from "@/types/atsReport";
+import { readDoneCards, saveDoneCards } from "@/lib/atsDoneCards";
 import { insightsFromAtsReport } from "@/lib/ats-insights";
 import { ResumePreview, type ResumePreviewHandle } from "@/components/ResumePreview";
 import { getExtendedTemplate } from "@/lib/templateConfigs";
@@ -3159,15 +3160,13 @@ export default function EditResumePage() {
   // …and survives a reload until then (cards marked done came back on every refresh).
   const doneKey = resumeId && atsReadText ? `rx-ats-done:${resumeId}:${textHash(atsReadText)}` : null;
   const doneLoading = useRef(false);
+  /** Of those, the ones only set aside: "Show them" brings these back. */
+  const setAsideIds = useRef<Set<string>>(new Set());
   useEffect(() => {
-    let saved: unknown = [];
-    try {
-      saved = doneKey ? JSON.parse(window.sessionStorage.getItem(doneKey) || "[]") : [];
-    } catch {
-      /* private mode */
-    }
+    const saved = readDoneCards(doneKey);
     doneLoading.current = true; // the save below still sees the old list this time round
-    setFixResolved(new Set(Array.isArray(saved) ? (saved as string[]) : []));
+    setAsideIds.current = new Set(saved.aside);
+    setFixResolved(new Set(saved.done));
     setActiveMarkIds([]);
   }, [doneKey]);
   useEffect(() => {
@@ -3175,12 +3174,7 @@ export default function EditResumePage() {
       doneLoading.current = false;
       return;
     }
-    if (!doneKey) return;
-    try {
-      window.sessionStorage.setItem(doneKey, JSON.stringify([...fixResolved]));
-    } catch {
-      /* private mode */
-    }
+    if (doneKey) saveDoneCards(doneKey, fixResolved, setAsideIds.current);
   }, [doneKey, fixResolved]);
   // The text the page shows (switched-off sections left out), so findings match what is on it.
   const resumeRawText = useMemo(
@@ -3486,7 +3480,6 @@ export default function EditResumePage() {
     });
   };
 
-  const setAsideIds = useRef<Set<string>>(new Set());
   /** "Show them": every finding set aside comes back to the list, the score unchanged. */
   const restoreSetAside = useCallback(async () => {
     if (!resumeId) return;
@@ -3496,7 +3489,7 @@ export default function EditResumePage() {
         ? { ...prev, atsScore: updated.atsScore, atsFeedback: updated.atsFeedback, atsIgnoredIssues: updated.atsIgnoredIssues }
         : prev,
     );
-    // Only cards set aside this visit come back; applied fixes stay off the list.
+    // Only cards set aside come back; applied fixes stay off the list.
     const back = setAsideIds.current;
     setAsideIds.current = new Set();
     setFixResolved((prev) => new Set([...prev].filter((id) => !back.has(id))));
@@ -3511,6 +3504,7 @@ export default function EditResumePage() {
     const line = quote && resumeRef.current ? lineContaining(resumeRef.current, quote) ?? undefined : undefined;
     handleIgnoreATSIssue(item.check, item.issue, line).catch(() => {
       // Not saved: bring the card back so the list matches the report.
+      setAsideIds.current.delete(item.id);
       setFixResolved((prev) => {
         const next = new Set(prev);
         next.delete(item.id);

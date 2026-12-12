@@ -19,6 +19,17 @@ describe("set-aside findings", () => {
     expect(countSetAsideIssues(null)).toBe(0);
   });
 
+  it("doesn't count lines fixed since the check as set aside", () => {
+    const issue = { title: "a", description: "" };
+    const report = {
+      categories: { content: { checks: [{ id: "credibility", issues: [], baseline: { issues: [issue, issue] } }] } },
+    } as unknown as ATSReportV3;
+    const entry = { checkId: "credibility" as const, issueKey: "a|", ignoredAt: "" };
+    expect(countSetAsideIssues(report, [])).toBe(0);
+    expect(countSetAsideIssues(report, [entry])).toBe(1);
+    expect(countSetAsideIssues(report, [{ ...entry, reason: "fixed", line: "the new line" }])).toBe(0);
+  });
+
   it("brings them back on click, and says so if it fails", async () => {
     const onRestore = vi.fn().mockRejectedValue(new Error("offline"));
     const view = render(<SetAsideLink count={3} onRestore={onRestore} />);
