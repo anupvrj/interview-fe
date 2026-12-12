@@ -11,6 +11,7 @@ import { Menu, X, Lock, Bell, LayoutGrid } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useDocumentTitle, TITLE_PRIORITY } from "@/lib/a11y/useDocumentTitle";
 import { useMediaQuery } from "@/lib/a11y/useMediaQuery";
+import { RESUME_BUILDER_FLOW_PATH } from "@/lib/resumeBuilderFlow";
 import { getFocusable, inertProps } from "@/lib/a11y/focusable";
 import { interviewApi, type AccessRole } from "@/lib/api";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -328,8 +329,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     };
   }, [isDashboardInterviewsDetailPath, interviewsPathSegment, user]);
 
+  // No trial offer by itself while they make a resume or have it open: it waits for the next page.
+  const makingResume = pathname === RESUME_BUILDER_FLOW_PATH || immersive;
+
   useEffect(() => {
-    if (!roleReady || !showTrialUpsell || hackathonTrialContext) return;
+    if (!roleReady || !showTrialUpsell || hackathonTrialContext || makingResume) return;
     if (typeof window === "undefined") return;
 
     const postOnboarding =
@@ -352,13 +356,14 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     roleReady,
     showTrialUpsell,
     hackathonTrialContext,
+    makingResume,
     pathname,
     router,
     markTrialPromoShown,
   ]);
 
   useEffect(() => {
-    if (!roleReady || skipDelayedTrialPromo || hackathonTrialContext) return;
+    if (!roleReady || skipDelayedTrialPromo || hackathonTrialContext || makingResume) return;
     if (!shouldShowTrialPromo()) return;
 
     const timer = window.setTimeout(() => {
@@ -374,6 +379,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     roleReady,
     skipDelayedTrialPromo,
     hackathonTrialContext,
+    makingResume,
     shouldShowTrialPromo,
     markTrialPromoShown,
   ]);
