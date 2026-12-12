@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, text } from "@/test-utils/render";
+import { cleanup, click, render, text } from "@/test-utils/render";
 import { AiAssistPopover } from "../AiAssistPopover";
 import type { AiAssistPanelProps } from "../AiAssistPanel";
 
@@ -72,6 +72,13 @@ describe("AiAssistPopover", () => {
     expect(text()).toMatch(/Built payouts on Kafka/);
 
     page.remove();
+  });
+
+  it("has a close button of its own, not only the one in the More menu", () => {
+    const onClose = vi.fn();
+    render(<AiAssistPopover open onClose={onClose} isMobile={false} panelProps={panelProps()} />);
+    click(document.querySelector('[aria-label="Close Refine"]')!);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("stays open while another line is clicked on the page; a click elsewhere closes it", async () => {

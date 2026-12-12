@@ -36,6 +36,7 @@ import {
   Sparkles,
   RefreshCw,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   Resume,
   ResumeTemplate,
@@ -68,6 +69,7 @@ import { eventTargets, hackathonApi, toHackathonError } from "@/features/hackath
 import { hackathonKeys } from "@/features/hackathon/hooks";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { compileResumePdfFromPreviewContainer } from "@/lib/compile-resume-pdf-from-dom";
+import { nextFrames } from "@/lib/next-frames";
 import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { ChromeIcon } from "@/components/chrome-extension/ChromeIcon";
 import {
@@ -144,7 +146,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { track } from "@/lib/analytics/productEvents";
 import { addLine, addLineTo, bulletsOf, entryNamed, fillSlot, personalFieldsToClear, removeLine, roleForQuote, whatsLeft } from "@/lib/aiBuildMetaApply";
 import type { SkillPlacementApi } from "@/components/resume-canvas/SkillPlacementBox";
-import { linesBefore, linesOf, normaliseSpaces, selectionInLine } from "@/lib/aiSelection";
+import { linesBefore, linesOf, normaliseSpaces, selectedLines, selectionInLine, type SelectedLines } from "@/lib/aiSelection";
 import {
   addEntry,
   changedTextLines,
@@ -168,7 +170,7 @@ import {
 import { useEntitlements } from "@/hooks/useEntitlements";
 import { useDashboardInvalidation } from "@/hooks/useDashboardInvalidation";
 import { applyAtsIssueFixToResume } from "@/lib/atsIssueApply";
-import { applySuggestion, lineContaining, textAtLocation, type SuggestionAt } from "@/lib/suggestionApply";
+import { applySuggestion, lineContaining, replaceLines, textAtLocation, type SuggestionAt } from "@/lib/suggestionApply";
 import { moveSectionWithinColumn, organizeSectionColumns, sectionMoveBounds } from "@/lib/sectionLayout";
 import { fetchTemplateCssForPdf, serializeResumePagesHtml } from "@/lib/resume-pdf-export";
 import { waitForResumePaginationSettled } from "@/lib/wait-for-resume-pagination";
@@ -449,6 +451,15 @@ export default function EditResumePage() {
   const [addSectionAfter, setAddSectionAfter] = useState<{ afterId: string | null } | null>(null);
   /** True while the PDF is captured from the page, so it gets plain (non-editable) markup. */
   const [pdfCapture, setPdfCapture] = useState(false);
+  /** A download has started but not copied the page yet: leaving waits for that (about a second). */
+  const pdfNeedsPage = useRef(false);
+  const leftEditor = useRef(false);
+  useEffect(() => {
+    leftEditor.current = false;
+    return () => {
+      leftEditor.current = true;
+    };
+  }, []);
   const [sharing, setSharing] = useState(false);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -991,10 +1002,7 @@ export default function EditResumePage() {
     const active = document.activeElement as HTMLElement | null;
     if (active?.isContentEditable && active.closest(".resume-page")) active.blur();
     // Let React and the refs catch up (frames don't run in a hidden tab, hence the timer).
-    await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      window.setTimeout(resolve, 200);
-    });
+    await nextFrames();
     await saveQueue.saveNow();
   }, [saveQueue]);
 
@@ -1449,9 +1457,9 @@ export default function EditResumePage() {
     const containerId = `resume-preview-container-${resumeId}`;
     (document.activeElement as HTMLElement | null)?.blur?.();
     setPdfCapture(true);
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await nextFrames();
     previewRef.current?.resetPreview({ remount: "local", resetZoom: false, keepScroll: true });
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await nextFrames();
     try {
       await waitForResumePaginationSettled(containerId);
       const container = document.getElementById(containerId);
@@ -1488,21 +1496,30 @@ export default function EditResumePage() {
     // Capture plain markup: turn on-page editing off while the PDF is made.
     (document.activeElement as HTMLElement | null)?.blur?.();
     setPdfCapture(true);
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await nextFrames();
     // Placeholders for empty fields are gone now; paginate the plain page again.
     previewRef.current?.resetPreview({ remount: "local", resetZoom: false, keepScroll: true });
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await nextFrames();
+    // Once copied, the page is theirs again: editing works while the server makes the PDF.
+    let released = false;
+    const releasePage = () => {
+      if (released) return;
+      released = true;
+      pdfNeedsPage.current = false;
+      setPdfCapture(false);
+      requestAnimationFrame(() => previewRef.current?.resetPreview({ remount: "local", resetZoom: false, keepScroll: true }));
+    };
     try {
       const compiled = await compileResumePdfFromPreviewContainer({
         resumeId,
         templateId,
         previewContainerId: `resume-preview-container-${resumeId}`,
         padding: pdfPadding,
+        onCaptured: releasePage,
       });
       return { ...compiled, filename };
     } finally {
-      setPdfCapture(false);
-      requestAnimationFrame(() => previewRef.current?.resetPreview({ remount: "local", resetZoom: false, keepScroll: true }));
+      releasePage();
     }
   };
 
@@ -1670,11 +1687,15 @@ export default function EditResumePage() {
   /** ← goes back to the hackathon for hackathon resumes (saving first), else to My resumes. */
   const backHref = returnsToHackathon && resumeReturnTo ? resumeReturnTo : "/dashboard/resumes";
   const onBackClick = (event: React.MouseEvent) => {
-    if (!returnsToHackathon || !resumeReturnTo) return;
+    const saveFirst = returnsToHackathon && Boolean(resumeReturnTo);
+    if (!saveFirst && !pdfNeedsPage.current) return;
     event.preventDefault();
-    void ensureResumePersisted()
-      .catch((error) => console.error("Save before leaving failed:", error))
-      .finally(() => router.push(resumeReturnTo));
+    void (async () => {
+      // The PDF is copied from this page; gone too soon, the download was lost without a word.
+      for (let i = 0; i < 80 && pdfNeedsPage.current; i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+      if (saveFirst) await ensureResumePersisted().catch((error) => console.error("Save before leaving failed:", error));
+      router.push(backHref);
+    })();
   };
 
   /** Sample-data check dialog; also works out what "Remove sample entries" could clean up. */
@@ -2228,6 +2249,15 @@ export default function EditResumePage() {
     if (type === "custom") return raw(((c.customSections as Array<Record<string, unknown>>) ?? []).find((x) => x.id === sectionId)?.content);
     return raw(((c[type] as Array<Record<string, unknown>>) ?? [])[index]?.description);
   };
+  const aiBlockContext = (current: Resume): AiBlock["context"] => {
+    const brief = (current.aiBuildMeta as { brief?: { roleFamily?: string; seniority?: string; industry?: string; targetTitle?: string } } | undefined)?.brief;
+    return {
+      roleFamily: brief?.roleFamily,
+      seniority: brief?.seniority,
+      industry: brief?.industry,
+      targetRole: brief?.targetTitle || current.content.personalInfo?.portfolio,
+    };
+  };
   const buildAiBlock = (sectionId: string, entryIndex: number | null, quiet = false): AiBlock | null => {
     const current = resumeRef.current;
     const section = sections.find((s) => s.id === sectionId);
@@ -2265,7 +2295,6 @@ export default function EditResumePage() {
           ? type === "profileSummary" ? "summary" : title
           : entries[0].title || title
         : `${title} (${entries.length})`;
-    const brief = (current.aiBuildMeta as { brief?: { roleFamily?: string; seniority?: string; industry?: string; targetTitle?: string } } | undefined)?.brief;
     aiBlockBaseRef.current = { fields: Object.fromEntries(entries.map((e) => [e.index, aiBlockFieldOf(type, sectionId, e.index)])), applied: null };
     return {
       sectionId,
@@ -2273,14 +2302,32 @@ export default function EditResumePage() {
       sectionTitle: title,
       label,
       entries,
-      context: {
-        roleFamily: brief?.roleFamily,
-        seniority: brief?.seniority,
-        industry: brief?.industry,
-        targetRole: brief?.targetTitle || current.content.personalInfo?.portfolio,
-      },
+      context: aiBlockContext(current),
       resumeText: resumeRawText,
       requestId: Date.now(),
+    };
+  };
+  /** Several lines selected in one field: only they are rewritten, whatever else the field holds. */
+  const buildSelectedBlock = (path: string, picked: SelectedLines): AiBlock | null => {
+    const current = resumeRef.current;
+    if (!current) return null;
+    const [key, index] = path.split(".");
+    const type = path === "@profileSummary" ? "profileSummary" : path.startsWith("@custom:") ? "custom" : key;
+    const section = sections.find((s) => (type === "custom" ? s.id === path.slice("@custom:".length) : s.type === type));
+    const list = (current.content as unknown as Record<string, unknown>)[key];
+    const item = (Array.isArray(list) ? list[Number(index)] : undefined) as Record<string, unknown> | undefined;
+    const title = [item?.position ?? item?.degree ?? item?.name ?? item?.title, item?.company ?? item?.institution].filter(Boolean).join(" at ");
+    const sectionTitle = String(section?.title ?? type);
+    return {
+      sectionId: section?.id ?? type,
+      sectionType: type,
+      sectionTitle,
+      label: title || sectionTitle,
+      entries: [{ index: 0, title: title || sectionTitle, lines: picked.lines }],
+      context: aiBlockContext(current),
+      resumeText: resumeRawText,
+      requestId: Date.now(),
+      part: { path, ...picked },
     };
   };
   /** Opens the on-page AI Coach chat. Set via ref after lastRichFieldRef exists (see below). */
@@ -2309,6 +2356,7 @@ export default function EditResumePage() {
   const applyAiBlock = (block: AiBlock, result: Array<{ index: number; lines: string[] }>): boolean => {
     const current = resumeRef.current;
     if (!current) return false;
+    if (block.part) return applySelectedLines(block, block.part, result[0]?.lines ?? []);
     const type = block.sectionType;
     const base = aiBlockBaseRef.current;
     const changed = result.some((r) => {
@@ -2348,6 +2396,25 @@ export default function EditResumePage() {
     track("resume_ai_enhancement_applied", { kind: `section_${type}` });
     return true;
   };
+  /** The options put in for the selected lines, last one first: another can take its place, also after an undo. */
+  const putInLinesRef = useRef<{ requestId?: number; said: string[][] }>({ said: [] });
+  /** Put the rewritten lines where the selected ones are. Found by their words: refused if those changed. */
+  const applySelectedLines = (block: AiBlock, part: NonNullable<AiBlock["part"]>, lines: string[]): boolean => {
+    const current = resumeRef.current;
+    if (!current) return false;
+    const said = putInLinesRef.current.requestId === block.requestId ? putInLinesRef.current.said : [];
+    let done: ReturnType<typeof replaceLines> = null;
+    for (const was of [...said, part.lines]) done ??= replaceLines(current, part, was, lines);
+    if (!done) {
+      showCanvasNotice("These lines changed since AI read them. Select them and press Refine again.");
+      return false;
+    }
+    putInOneStep(done.resume);
+    putInLinesRef.current = { requestId: block.requestId, said: [lines, ...said] };
+    flashAppliedChange({ path: part.path, index: done.from }, lines[0] ?? "");
+    track("resume_ai_enhancement_applied", { kind: `section_${block.sectionType}_lines` });
+    return true;
+  };
   /** Which section / entry a rich field belongs to ("experience.2.description" → that job). */
   const blockForPath = (path: string): AiBlock | null => {
     if (path === "@profileSummary" || path === "profileSummary") {
@@ -2359,12 +2426,7 @@ export default function EditResumePage() {
       const s = sections.find((x) => x.type === m[1]);
       return s ? buildAiBlock(s.id, Number(m[2]), true) : null;
     }
-    const cm = /^customSections\.(\d+)\./.exec(path);
-    if (cm) {
-      const id = ((resumeRef.current?.content as unknown as Record<string, unknown>)?.customSections as Array<{ id?: string }> | undefined)?.[Number(cm[1])]?.id;
-      return id ? buildAiBlock(id, null, true) : null;
-    }
-    return null;
+    return path.startsWith("@custom:") ? buildAiBlock(path.slice("@custom:".length), null, true) : null;
   };
 
   /** Little or nothing real to improve: ask the person (questions / voice / paste) instead. */
@@ -2561,6 +2623,19 @@ export default function EditResumePage() {
     [],
   );
 
+  /** An AI change to the resume, as its own undo step: end any typing burst, snapshot, then change. */
+  const putInOneStep = (next: Resume) => {
+    if (contentEditHistoryTimerRef.current) clearTimeout(contentEditHistoryTimerRef.current);
+    contentEditHistoryTimerRef.current = null;
+    contentEditHistoryPendingRef.current = false;
+    recordImmediateHistory();
+    suppressHistoryRef.current = true;
+    setResumeState(next);
+    resumeRef.current = next;
+    suppressHistoryRef.current = false;
+    setHasChanges(true);
+    invalidateAtsScoreDisplay();
+  };
   /**
    * Put an AI / ATS suggestion into one bullet: found by location when known, matched
    * loosely otherwise, never replacing a whole field. One undo step; the change is then
@@ -2582,17 +2657,7 @@ export default function EditResumePage() {
       if (!current) return null;
       const result = applySuggestion(current, { original, improved, at, occurrence });
       if (!result) return null;
-      // Its own undo step: end any typing burst, snapshot now, then change without re-recording.
-      if (contentEditHistoryTimerRef.current) clearTimeout(contentEditHistoryTimerRef.current);
-      contentEditHistoryTimerRef.current = null;
-      contentEditHistoryPendingRef.current = false;
-      recordImmediateHistory();
-      suppressHistoryRef.current = true;
-      setResumeState(result.resume);
-      resumeRef.current = result.resume;
-      suppressHistoryRef.current = false;
-      setHasChanges(true);
-      invalidateAtsScoreDisplay();
+      putInOneStep(result.resume);
       flashAppliedChange(result.at, improved);
       return result.at;
     },
@@ -2822,10 +2887,12 @@ export default function EditResumePage() {
     // Resumes seeded with "Skip & use defaults" keep placeholders the user may have missed.
     if (downloading) return;
     setDownloading(true); // button shows busy while the server check runs
+    pdfNeedsPage.current = true;
     // Only what the PDF will show: sample data left in a switched-off section isn't printed.
     const issues = await fetchResumePlaceholderIssues(resume ? visibleResumeContent(resume.content, sections, resume.templateId) : undefined);
     if (issues.length > 0) {
       setDownloading(false);
+      pdfNeedsPage.current = false;
       openPreflight(issues, "download");
       return;
     }
@@ -2833,8 +2900,14 @@ export default function EditResumePage() {
   };
 
   const downloadPdf = async () => {
+    // Shown on every dashboard page, so it is clear the download goes on after leaving the editor.
+    const notice = toast.loading("Preparing your PDF…", {
+      description: "You can keep working. It downloads by itself.",
+      position: isMobile ? "top-center" : "bottom-right",
+    });
     try {
       setDownloading(true);
+      pdfNeedsPage.current = true;
       await ensureResumePersisted();
       debugResumePagination("download:start", { resumeId, zoomLevel });
 
@@ -2844,11 +2917,15 @@ export default function EditResumePage() {
       } else if (compiled.downloadUrl) {
         await downloadPdfFromUrl(compiled.downloadUrl, compiled.filename);
       }
+      toast.success("Your PDF has downloaded", { id: notice, description: undefined });
       guideRef.current?.milestone("exported");
-
-
     } catch (error: unknown) {
       console.error("Error generating PDF:", error);
+      if (leftEditor.current) {
+        toast.error("Couldn't make your PDF", { id: notice, description: "Open the resume and press Download again." });
+        return;
+      }
+      toast.dismiss(notice);
       const err = error as {
         response?: { status?: number; data?: { gate?: string } };
       };
@@ -2858,6 +2935,7 @@ export default function EditResumePage() {
       }
       setPdfFailed(true);
     } finally {
+      pdfNeedsPage.current = false;
       setDownloading(false);
     }
   };
@@ -3774,6 +3852,29 @@ export default function EditResumePage() {
   const aiTargetRef = useRef(aiTarget);
   aiTargetRef.current = aiTarget;
 
+  /** The lines selected last in that field: on a phone the tap on "AI" can clear the selection first. */
+  const lastPickedRef = useRef<SelectedLines | null>(null);
+  /**
+   * While the Refine bar is open it follows the page: select several lines and it works on those,
+   * put the caret in one and it works on that one.
+   */
+  const followSelectionRef = useRef<(path: string) => void>(() => undefined);
+  followSelectionRef.current = (path) => {
+    if (!aiAssistOpen) return;
+    const picked = lastPickedRef.current;
+    if (picked) {
+      const now = aiScope === "block" ? aiBlock?.part : undefined;
+      if (now?.path === path && now.from === picked.from && now.lines.join("\n") === picked.lines.join("\n")) return;
+      const block = buildSelectedBlock(path, picked);
+      if (!block) return;
+      setAiBlock(block);
+      setAiScope("block");
+    } else if (aiScope === "block" && aiTargetRef.current?.path === path) {
+      setAiBlock(blockForPath(path));
+      setAiScope("line");
+    }
+  };
+
   // Track the bullet / summary the caret is in, for the AI assistant.
   const handleCanvasFieldFocus = useCallback((path: string, element: HTMLElement) => {
     if (!element.hasAttribute("data-rx-rich")) return;
@@ -3789,10 +3890,20 @@ export default function EditResumePage() {
           : next,
       );
     };
-    pickTarget();
+    let settled = 0;
     const onSelection = () => {
-      if (document.activeElement === element) pickTarget();
+      if (document.activeElement !== element) return;
+      pickTarget();
+      const selection = window.getSelection();
+      lastPickedRef.current = selection?.rangeCount ? selectedLines(element, selection.getRangeAt(0)) : null;
+      // Once the drag has stopped, not at every line it passes.
+      window.clearTimeout(settled);
+      settled = window.setTimeout(() => {
+        if (document.activeElement === element) followSelectionRef.current(path);
+      }, 200);
     };
+    lastPickedRef.current = null;
+    onSelection();
     document.addEventListener("selectionchange", onSelection);
     element.addEventListener("blur", () => document.removeEventListener("selectionchange", onSelection), { once: true });
   }, [readAiTarget]);
@@ -3999,7 +4110,19 @@ export default function EditResumePage() {
       }
       const known = aiTargetRef.current;
       const target = readAiTarget(last.path, last.element, true) ?? (known?.path === last.path ? { ...known, selection: undefined } : null);
+      // More than one line selected: those, all of them and nothing else.
+      const selection = window.getSelection();
+      const picked =
+        selection?.rangeCount && last.element.contains(selection.anchorNode) ? selectedLines(last.element, selection.getRangeAt(0)) : lastPickedRef.current;
       flushCanvasEdit(); // save what was typed, so the rewrite starts from the saved line
+      const part = picked ? buildSelectedBlock(last.path, picked) : null;
+      if (part) {
+        if (target) setAiTarget({ ...target, selection: undefined, requestId: Date.now() });
+        setAiBlock(part);
+        setAiScope("block");
+        openAiAssist();
+        return;
+      }
       const block = blockForPath(last.path);
       if (!target && !block) {
         showCanvasNotice("Write a few words in this line first, then ask AI to improve them.");
@@ -4159,7 +4282,7 @@ export default function EditResumePage() {
   const downloadTxt = async () => {
     // Plain text of the finished page (editing off, so no empty-field hints).
     setPdfCapture(true);
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await nextFrames();
     try {
       const pages = Array.from(
         document.querySelectorAll<HTMLElement>(`#resume-preview-container-${resumeId} .resume-page`),

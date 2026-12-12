@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AiAssistPanel, type AiAssistPanelProps } from "./AiAssistPanel";
 
@@ -123,6 +124,16 @@ export function AiAssistPopover({
         transform: "translateX(-50%)",
       }}
     >
+      {/* On the corner, so it is there whether the bar is slim or showing options. */}
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close Refine"
+        title="Close (Esc)"
+        className="absolute -right-2.5 -top-2.5 z-20 grid h-7 w-7 place-items-center rounded-full border border-border bg-background text-foreground/80 shadow-md hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        <X className="h-4 w-4" aria-hidden />
+      </button>
       <AiAssistPanel
         {...panelProps}
         layout="popover"

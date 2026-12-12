@@ -1,4 +1,4 @@
-import { generateResumePdfViaServer } from "@/lib/resume-pdf-export";
+import { fetchTemplateCssForPdf, generateResumePdfViaServer } from "@/lib/resume-pdf-export";
 import { debugResumePagination } from "@/lib/debug-resume-pagination";
 import { fetchPdfBlobFromUrl } from "@/lib/download-pdf";
 import { isPdfOverAtsLimit } from "@/lib/resume-pdf-budget";
@@ -18,8 +18,13 @@ export async function compileResumePdfFromPreviewContainer(options: {
     left: number;
     right: number;
   };
+  /** The page has been copied: it may change, or be left, while the server makes the PDF. */
+  onCaptured?: () => void;
 }): Promise<{ blob: Blob | null; downloadUrl: string | null }> {
-  const { resumeId, templateId, previewContainerId, padding } = options;
+  const { resumeId, templateId, previewContainerId, padding, onCaptured } = options;
+  // Fetched while the page settles; a failure is reported where it is used.
+  const templateCSS = fetchTemplateCssForPdf(templateId);
+  templateCSS.catch(() => undefined);
   await waitForResumePaginationSettled(previewContainerId);
 
   const page1Element = document.getElementById(previewContainerId);
@@ -29,6 +34,9 @@ export async function compileResumePdfFromPreviewContainer(options: {
     page1Element.style.transform = "scale(1)";
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
+  const restoreZoom = () => {
+    if (page1Element && originalTransform) page1Element.style.transform = originalTransform;
+  };
 
   try {
     const allPageElements: HTMLElement[] = [];
@@ -77,9 +85,13 @@ export async function compileResumePdfFromPreviewContainer(options: {
     });
     const result = await generateResumePdfViaServer({
       resumeId,
-      templateId,
       pageElements: allPageElements,
       padding,
+      templateCSS,
+      onCaptured: () => {
+        restoreZoom();
+        onCaptured?.();
+      },
     });
     // The server made and saved a text PDF. Reading it back can still fail (S3 not
     // answering yet, CORS — the "404" pair seen on Save and return). Retry once, else
@@ -103,8 +115,6 @@ export async function compileResumePdfFromPreviewContainer(options: {
     debugResumePagination("compile:pdfDone", { path: "server" });
     return { blob: serverBlob, downloadUrl: result.downloadUrl };
   } finally {
-    if (page1Element && originalTransform) {
-      page1Element.style.transform = originalTransform;
-    }
+    restoreZoom();
   }
 }

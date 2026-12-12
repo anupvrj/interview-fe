@@ -8,7 +8,7 @@ import { sectionChips, type ChipContext } from "@/lib/sectionChips";
 import { DoneRow } from "./DoneRow";
 import { resumeRefusalFrom } from "@/components/b2b/student/ResumePolicyGuard";
 import { looseText, type SuggestionAt } from "@/lib/suggestionApply";
-import { spliceSelection, type AiSelection } from "@/lib/aiSelection";
+import { spliceSelection, type AiSelection, type SelectedLines } from "@/lib/aiSelection";
 import { SuggestionPicker } from "./SuggestionPicker";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -51,6 +51,8 @@ export interface AiBlock {
   context: ChipContext & { industry?: string };
   resumeText: string;
   requestId?: number;
+  /** Several lines were selected: only they are rewritten, one for one. */
+  part?: { path: string } & SelectedLines;
 }
 
 export type AiScope = "line" | "block";
@@ -191,7 +193,10 @@ export function AiAssistPanel({
   const oneEntry = !!block && block.entries.length === 1;
   const blockSource = blockDraft ?? (oneEntry ? block!.entries[0].lines.join("\n") : "");
   const needsNote = blockEmpty && !!block && !["profileSummary", "skills"].includes(block.sectionType);
-  const chips = useBlock ? sectionChips(block!.sectionType, { ...block!.context, empty: blockEmpty }) : LINE_CHIPS;
+  const part = useBlock ? block!.part : undefined;
+  /** "5 selected bullets" */
+  const partLabel = part ? `${part.lines.length} selected ${part.bullets ? "bullet" : "line"}${part.lines.length === 1 ? "" : "s"}` : "";
+  const chips = useBlock && !part ? sectionChips(block!.sectionType, { ...block!.context, empty: blockEmpty }) : LINE_CHIPS;
 
   const run = async (span: AiSelection | null = selection, instructionOverride?: string) => {
     if (!target) return;
@@ -236,11 +241,15 @@ export function AiAssistPanel({
     const entries = oneEntry
       ? [{ ...block.entries[0], lines: blockSource.split("\n").map((l) => l.trim()).filter(Boolean) }]
       : block.entries;
+    if (block.part && !entries[0].lines.some(canRewrite)) {
+      setError("Write a few words first. AI improves what you wrote and never makes things up.");
+      return;
+    }
     const how = (instructionOverride ?? instruction).trim();
     setLoading(true);
     setError(null);
     setAppliedOption(null);
-    track("resume_ai_enhancement_requested", { kind: `section_${block.sectionType}${blockEmpty ? "_write" : ""}` });
+    track("resume_ai_enhancement_requested", { kind: `section_${block.sectionType}${blockEmpty ? "_write" : block.part ? "_lines" : ""}` });
     try {
       const r = await resumeApi.aiSection({
         sectionType: block.sectionType,
@@ -253,6 +262,7 @@ export function AiAssistPanel({
         industry: block.context.industry,
         resumeText: block.resumeText,
         variants: 3,
+        keepLines: !!block.part,
       });
       if (resetKeyRef.current !== resetKey) return;
       const useful = r.options.filter((o) => o.entries.some((e) => e.lines.length));
@@ -297,23 +307,19 @@ export function AiAssistPanel({
     else void run(selection, chip);
   };
 
-  const contextLabel = useBlock
-    ? blockEmpty
-      ? `Write ${block!.label}`
-      : `Rewriting ${block!.label}`
-    : selection
-      ? "Selected text"
-      : target?.kind === "summary"
-        ? "Summary"
-        : "This line";
-
-  const contextBody = useBlock
-    ? needsNote || blockEmpty
-      ? note.trim() || null
-      : oneEntry
-        ? blockSource || block!.entries[0]?.lines.join("\n") || null
-        : `${block!.entries.reduce((n, e) => n + e.lines.length, 0)} lines in ${block!.label}`
-    : lineSource || currentText || null;
+  /** Always on the bar: exactly what the AI is about to work on ("Rewriting" + this). */
+  const workingOn = useBlock
+    ? part
+      ? partLabel
+      : `${blockEmpty ? "" : "all of "}${block!.label}`
+    : !target
+      ? null
+      : selection
+        ? "selected words"
+        : target.kind === "summary"
+          ? "your summary"
+          : "this line";
+  const workingVerb = useBlock && blockEmpty ? "Writing" : "Rewriting";
 
   const canSend = useBlock
     ? !loading && (!needsNote || note.trim().length >= 8 || instruction.trim().length > 0)
@@ -322,14 +328,14 @@ export function AiAssistPanel({
   const placeholder = useBlock
     ? blockEmpty
       ? WRITE_EXAMPLES[block!.sectionType]?.replace(/^e\.g\.\s*/, "") ?? "What should this say?"
-      : "How should this section read?"
+      : part
+        ? `Refine ${partLabel}…`
+        : "How should this section read?"
     : selection
       ? "Refine selected text…"
       : "Refine this line…";
 
   void layout;
-  void contextLabel;
-  void contextBody;
 
   // Docs chrome: Rephrase + one secondary chip; the rest under More ▾.
   const primaryChip = useBlock && blockEmpty ? "Write it" : "Rephrase";
@@ -345,7 +351,7 @@ export function AiAssistPanel({
     !!defend?.length;
 
   const evidenceHit = (() => {
-    if (!target || !evidence?.length) return null;
+    if (useBlock || !target || !evidence?.length) return null;
     const key = target.at.index === null ? target.at.path : `${target.at.path}.${target.at.index}`;
     const words = (t: string) => new Set(t.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
     const similar = (a: string, b: string) => {
@@ -637,7 +643,7 @@ export function AiAssistPanel({
                     {editOpen ? "Hide source text" : "Edit source text"}
                   </button>
                 ) : null}
-                {target && block && onScope ? (
+                {target && block && !part && onScope ? (
                   <>
                     <button
                       type="button"
@@ -753,6 +759,12 @@ export function AiAssistPanel({
               </div>
             ) : null}
           </div>
+          {workingOn ? (
+            <span data-testid="ai-working-on" title={`${workingVerb} ${workingOn}`} className="ml-auto min-w-0 truncate pl-2 pr-1.5 text-xs text-muted-foreground">
+              <span className="max-sm:sr-only">{workingVerb} </span>
+              {workingOn}
+            </span>
+          ) : null}
         </div>
 
         <form

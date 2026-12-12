@@ -2462,6 +2462,8 @@ export const resumeApi = {
     resumeText?: string;
     /** Up to 3 versions to choose from. */
     variants?: number;
+    /** One line back for each line sent, in the same order (selected bullets). */
+    keepLines?: boolean;
   }): Promise<SectionAiResult & { options: SectionAiResult[] }> => {
     const response = await apiClient.post<{ data: SectionAiResult & { options?: SectionAiResult[] } }>("/resumes/ai-section", body, { timeout: 90000 });
     const data = response.data.data;

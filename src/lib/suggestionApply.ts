@@ -246,12 +246,21 @@ function fieldText(key: string, value: unknown): string | null {
   return items.map((item) => `<p>${item}</p>`).join("");
 }
 
-function readField(resume: Resume, path: string): string | null {
+/** A custom section is "@custom:<id>" on the page and "customSections.<n>.content" in the resume. */
+function storedPath(resume: Resume, path: string): string {
+  if (!path.startsWith("@custom:")) return path;
+  const id = path.slice("@custom:".length);
+  return `customSections.${(resume.content.customSections ?? []).findIndex((s) => s.id === id)}.content`;
+}
+
+function readField(resume: Resume, pagePath: string): string | null {
+  const path = storedPath(resume, pagePath);
   if (path === "@profileSummary") return typeof resume.profileSummary === "string" ? resume.profileSummary : null;
   return fieldText(path.split(".").pop() ?? "", getAt(resume.content, path));
 }
 
-function writeField(resume: Resume, path: string, value: string): Resume {
+function writeField(resume: Resume, pagePath: string, value: string): Resume {
+  const path = storedPath(resume, pagePath);
   if (path === "@profileSummary") {
     const content = resume.content as Resume["content"] & { profileSummary?: string };
     return {
@@ -362,6 +371,69 @@ export function applySuggestion(
     const next = replaceInBlock(m.value, m.index, original, replacement, wholeBlock);
     if (next === null) continue;
     return { resume: writeField(resume, m.path, next), at: { path: m.path, index: m.many ? m.index : null } };
+  }
+  return null;
+}
+
+/**
+ * Put `lines` in place of `was`: bullets (or paragraphs, or lines) that follow each other in one
+ * field. Every other line stays exactly as it is. They are found by their words, nearest to
+ * `from` first; null when they aren't there any more. Says where the first one is now.
+ */
+export function replaceLines(
+  resume: Resume,
+  { path, from }: { path: string; from: number },
+  was: string[],
+  lines: string[],
+): { resume: Resume; from: number } | null {
+  const value = readField(resume, path);
+  const next = lines.map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  if (!value || !was.length || !next.length) return null;
+  /** Where `was` is among these texts, as places in the list (empty lines don't count). */
+  const find = (texts: string[]): { at: number; places: number[] } | null => {
+    const filled = texts.flatMap((t, i) => (looseText(t) ? [i] : []));
+    const starts = filled.map((_, i) => i).filter((i) => was.every((w, k) => i + k < filled.length && looseText(texts[filled[i + k]]) === looseText(w)));
+    if (!starts.length) return null;
+    const at = starts.reduce((best, i) => (Math.abs(i - from) < Math.abs(best - from) ? i : best));
+    return { at, places: filled.slice(at, at + was.length) };
+  };
+  const { doc, els, plain } = blocksOf(value);
+  if (!doc) {
+    const texts = plain ?? [];
+    const hit = find(texts);
+    if (!hit) return null;
+    const out = texts.flatMap((t, i) => (i === hit.places[0] ? next : hit.places.includes(i) ? [] : [t]));
+    return { resume: writeField(resume, path, out.join("\n")), from: hit.at };
+  }
+  const hit = els[0] === doc.body ? null : find(els.map((el) => el.textContent ?? ""));
+  if (hit) {
+    const old = hit.places.map((i) => els[i]);
+    // Line for line, each keeps its own bold and links; otherwise they can have moved between lines.
+    const marks = old.map((el) => marksOf(el));
+    const marksFor = (i: number) => (next.length === old.length ? marks[i] : marks.flat());
+    let last = old[0];
+    next.forEach((text, i) => {
+      const el = old[i] ?? (last.cloneNode(false) as Element);
+      if (!old[i]) last.after(el);
+      el.innerHTML = withMarks(text, marksFor(i));
+      last = el;
+    });
+    old.slice(next.length).forEach((el) => {
+      const list = el.parentElement;
+      el.remove();
+      if (list && list !== doc.body && !list.children.length) list.remove();
+    });
+    return { resume: writeField(resume, path, htmlOf(doc)), from: hit.at };
+  }
+  // Lines inside one bullet or paragraph (Shift+Enter).
+  for (const el of els) {
+    const parts = el.innerHTML.split(BR);
+    const inside = parts.length > 1 ? find((el.textContent ?? "").split(BR)) : null;
+    if (!inside) continue;
+    const marks = inside.places.map((i) => marksOf(parts[i]));
+    const put = next.map((text, i) => withMarks(text, next.length === marks.length ? marks[i] : marks.flat()));
+    el.innerHTML = parts.flatMap((t, i) => (i === inside.places[0] ? put : inside.places.includes(i) ? [] : [t])).join(BR);
+    return { resume: writeField(resume, path, htmlOf(doc)), from: inside.at };
   }
   return null;
 }

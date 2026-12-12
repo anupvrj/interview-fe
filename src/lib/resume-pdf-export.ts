@@ -109,7 +109,7 @@ export function serializeResumePagesHtml(pages: HTMLElement[]): string {
 
 export interface GenerateResumePdfServerParams {
   resumeId: string;
-  templateId: string;
+  templateCSS: Promise<string>;
   pageElements: HTMLElement[];
   padding?: {
     top: number;
@@ -117,6 +117,7 @@ export interface GenerateResumePdfServerParams {
     left: number;
     right: number;
   };
+  onCaptured?: () => void;
 }
 
 /**
@@ -125,8 +126,9 @@ export interface GenerateResumePdfServerParams {
 export async function generateResumePdfViaServer(
   params: GenerateResumePdfServerParams,
 ): Promise<{ downloadUrl: string; s3Key: string }> {
-  const { resumeId, templateId, pageElements, padding } = params;
-  const templateCSS = await fetchTemplateCssForPdf(templateId);
+  const { resumeId, templateCSS, pageElements, padding, onCaptured } = params;
+  // Copy the page first: from here on it can change or be left without touching the PDF.
   const htmlContent = serializeResumePagesHtml(pageElements);
-  return resumeApi.generatePDF(resumeId, htmlContent, padding, templateCSS);
+  onCaptured?.();
+  return resumeApi.generatePDF(resumeId, htmlContent, padding, await templateCSS);
 }
