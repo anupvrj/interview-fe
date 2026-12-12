@@ -25,6 +25,8 @@ import { planApi, type SubscriptionPlanSlug } from "@/lib/api";
 import { formatCurrency } from "@/lib/payment";
 import { PLAN_COLUMN_LABELS, type PaidPlanId } from "@/lib/pricingPageContent";
 import type { PlanRecord } from "@/lib/planRecord";
+import { ManagedByInstituteDialog } from "@/components/b2b/workspace/ManagedByInstitute";
+import { useInstituteWorkspace } from "@/components/b2b/workspace/useInstituteWorkspace";
 
 type UpgradePlanSlug = Extract<
   SubscriptionPlanSlug,
@@ -158,9 +160,10 @@ export function UpgradeUpsellDialog({
 }: UpgradeUpsellDialogProps) {
   const router = useRouter();
   const [livePlan, setLivePlan] = useState<PlanRecord | null>(null);
+  const { inWorkspace } = useInstituteWorkspace();
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || inWorkspace) return;
     let cancelled = false;
     planApi
       .getAllPlans()
@@ -175,7 +178,7 @@ export function UpgradeUpsellDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, targetPlan]);
+  }, [open, targetPlan, inWorkspace]);
 
   const content = resolvePlanContent(targetPlan, livePlan);
   const planLabel =
@@ -205,9 +208,14 @@ export function UpgradeUpsellDialog({
 
   const showTechIcons = targetPlan === "tech_basic" || targetPlan === "tech_pro";
 
+  // Institute workspace: no plans or prices, just who manages the plan.
+  if (inWorkspace) {
+    return <ManagedByInstituteDialog open={open} onOpenChange={onOpenChange} />;
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-0 overflow-hidden border-0 p-0 shadow-2xl sm:max-w-[520px] md:max-w-[600px] lg:max-w-[640px]">
+      <DialogContent className="max-h-[92dvh] gap-0 overflow-y-auto overflow-x-hidden border-0 p-0 shadow-2xl sm:max-w-[520px] md:max-w-[600px] lg:max-w-[640px]">
         {preview ? (
           <div className="relative max-h-28 overflow-hidden border-b border-border/40">
             <div className="pointer-events-none select-none opacity-35 blur-[3px]">

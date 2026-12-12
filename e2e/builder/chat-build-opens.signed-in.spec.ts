@@ -4,9 +4,9 @@ import { dismissPopups } from "../fixtures/api";
 
 /**
  * New resume → "Build it with AI" → chat or voice: the panel opens (it was a blank page when
- * details came before the design step and no template was picked yet).
+ * details came before the design and no template was picked yet).
  */
-for (const mode of ["Type in chat", "Talk with voice AI"] as const) {
+for (const mode of ["Type in chat", "Talk to Ava"] as const) {
   test(`new resume: "${mode}" opens the AI panel, never a blank page`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto("/dashboard/resumes/new");

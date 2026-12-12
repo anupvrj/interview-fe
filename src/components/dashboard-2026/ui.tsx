@@ -53,7 +53,7 @@ export function SegmentedSteps({ labels, current }: { labels: readonly string[];
                 <div className={cn("h-full rounded-full bg-gradient-to-r from-[#7367F0] to-[#1F8FFF] transition-[width] duration-700 ease-out", done ? "w-full" : active ? "w-1/2" : "w-0")} />
               </div>
               <div className="mt-2 flex items-center gap-1.5">
-                <Mono className={cn("text-[11px]", done || active ? "text-primary" : "text-muted-foreground/70")}>{done ? "✓" : String(i + 1).padStart(2, "0")}</Mono>
+                <Mono className={cn("text-[11px]", done || active ? "text-primary" : "text-muted-foreground")}>{done ? "✓" : String(i + 1).padStart(2, "0")}</Mono>
                 <span className={cn("truncate text-[12.5px] font-medium", active ? "text-foreground" : done ? "text-foreground/80" : "text-muted-foreground", !active && "max-sm:hidden")}>{label}</span>
               </div>
             </li>

@@ -7,6 +7,7 @@
 
 import { organizeSectionColumns } from "@/lib/sectionLayout";
 import { ensureResumeSharedStyles } from "@/lib/resume-fonts";
+import { saffronSkillGroups } from "@/lib/saffronSkillGroups";
 import React, { useRef, useMemo, useState } from "react";
 import { Resume, ResumeTemplate } from "@/lib/api";
 import { ATLANTIC_BLUE_INNER_PADDING_PX } from "@/configs/resume-templates/atlantic-blue/column-insets";
@@ -16,7 +17,7 @@ import { isListedInTemplateColumnAssignment } from "@/lib/sectionColumnUtils";
 import { getTemplateStyle, TemplateStyleConfig } from "@/lib/templateRenderer";
 import { TemplateLoader } from "@/lib/templateLoader";
 import { applyScopedCssOverrides, remapColor, sameFontFamily } from "@/lib/resume-template-overrides";
-import { shouldAppendEducationField } from "@/lib/educationDisplay";
+import { educationFieldJoiner, shouldAppendEducationField } from "@/lib/educationDisplay";
 import { useCanvasEdit } from "@/components/resume-canvas/CanvasEditContext";
 import { EdText, pathRevealed, richEditProps, stableHtml } from "@/components/resume-canvas/Editable";
 import {
@@ -59,10 +60,13 @@ interface ResumeRendererProps {
 }
 
 import {
+  formatAwardDate,
+  formatEducationDateRange,
   formatExperienceDateRange,
   formatExperienceDateRangeAbbreviated,
   formatProjectDateRange,
   formatResumeDateForDisplay,
+  resumeDateStyle,
   setResumeDateFormat,
 } from "@/lib/resume-date-utils";
 import { unwrapSkills } from "@/lib/skillsShape";
@@ -72,6 +76,8 @@ import {
   supportsListDesigns,
   type ListDesignId,
 } from "@/lib/resume-section-designs";
+import { formatLanguageLevel } from "@/lib/languageLevel";
+import { plainText } from "@/lib/plainText";
 import { resumeForPrint } from "@/lib/resumePrintContent";
 import {
   RESUME_DISPLAY_PLACEHOLDERS,
@@ -188,16 +194,6 @@ function parseConfidentGridSkillsList(
   return [];
 }
 
-/** Same words as the editor's level picker (1–3 all used to read "Intermediate"). */
-function formatCondensedRuleLanguageLevel(level?: number): string {
-  if (!level) return "";
-  if (level >= 5) return "Native";
-  if (level >= 4) return "Fluent";
-  if (level >= 3) return "Intermediate";
-  if (level >= 2) return "Elementary";
-  return "Beginner";
-}
-
 /**
  * A contact icon in a box exactly one text line tall, so it lines up with the first line
  * whatever the font (a wrapped "City, State, / Country" used to put it between the lines,
@@ -214,6 +210,9 @@ function ContactIcon({ icon: Icon, size, fontSize }: { icon: React.ComponentType
     </div>
   );
 }
+
+/** Contact links that can show their own text ("GitHub") with the URL behind it. */
+const LABELLED_LINKS = new Set(["linkedin", "github", "website"]);
 
 /** A link for what people type: a full URL, "linkedin.com/in/x", or just the handle "x". */
 function profileHref(kind: "linkedin" | "github" | "website", raw?: string): string | undefined {
@@ -279,7 +278,8 @@ function renderCondensedRuleLabeledInlineList(
   /** Editor: the level as a click target (picker), shown even when empty. */
   editValue?: InlineEdit,
 ): React.ReactNode {
-  const filtered = items.map((item, index) => ({ ...item, index })).filter((item) => item.label.trim());
+  // (In the editor one without a name stays, to fill in.)
+  const filtered = items.map((item, index) => ({ ...item, label: plainText(item.label), index })).filter((item) => edit || item.label.trim());
   if (filtered.length === 0) return null;
 
   return (
@@ -305,9 +305,23 @@ function renderCondensedRuleInlineList(
   items: string[],
   className: string,
   edit?: InlineEdit,
+  /** One entry per line (certificates, awards): long entries joined by "|" were hard to scan. */
+  stacked?: boolean,
 ): React.ReactNode {
-  const filtered = items.map((item, index) => ({ text: item.trim(), index })).filter((item) => item.text);
+  const filtered = items.map((item, index) => ({ text: plainText(item.trim()), index })).filter((item) => item.text);
   if (filtered.length === 0) return null;
+
+  if (stacked) {
+    return (
+      <div className={`${className} ${className}--stacked`}>
+        {filtered.map((item) => (
+          <div key={`${item.text}-${item.index}`} data-item-index={item.index} style={{ marginBottom: "2px" }}>
+            {edit ? edit(item.index, item.text) : item.text}
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div className={className}>
@@ -323,160 +337,32 @@ function renderCondensedRuleInlineList(
   );
 }
 
-function formatRoyalIndigoLanguageLevel(level?: number): string {
-  if (!level) return "";
-  if (level >= 5) return "Fluent";
-  if (level >= 4) return "intermediate";
-  return "basic";
-}
-
-const SAFFRON_LINE_SKILL_CATEGORIES = [
-  {
-    key: "programmingLanguages",
-    label: "Programming Languages",
-    aliases: ["programming languages", "programming language"],
-  },
-  {
-    key: "frameworksLibraries",
-    label: "Frameworks & Libraries",
-    aliases: ["frameworks & libraries", "frameworks and libraries"],
-  },
-  {
-    key: "coreConcepts",
-    label: "Core Concepts",
-    aliases: ["core concepts", "core concept"],
-  },
-  {
-    key: "developerTools",
-    label: "Developer Tools",
-    aliases: ["developer tools", "dev tools"],
-  },
-] as const;
-
-function normalizeSaffronSkillValue(value: unknown): string {
-  if (value == null) return "";
-  if (Array.isArray(value)) {
-    return value
-      .map((item) => String(item).trim())
-      .filter(Boolean)
-      .join(", ");
-  }
-  if (typeof value === "string") {
-    return value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-  }
-  return String(value).trim();
-}
-
-function parseSaffronLineSkillGroups(
-  data: unknown,
-): { label: string; value: string }[] {
-  if (!data) return [];
-
-  if (typeof data === "object" && data !== null && !Array.isArray(data)) {
-    const record = data as Record<string, unknown>;
-    const groups: { label: string; value: string }[] = [];
-
-    for (const category of SAFFRON_LINE_SKILL_CATEGORIES) {
-      const direct = normalizeSaffronSkillValue(record[category.key]);
-      if (direct) {
-        groups.push({ label: category.label, value: direct });
-        continue;
-      }
-
-      for (const alias of category.aliases) {
-        const aliasValue = Object.entries(record).find(
-          ([key]) => key.trim().toLowerCase() === alias,
-        )?.[1];
-        const text = normalizeSaffronSkillValue(aliasValue);
-        if (text) {
-          groups.push({ label: category.label, value: text });
-          break;
-        }
-      }
-    }
-
-    if (groups.length > 0) return groups;
-
-    const genericGroups = Object.entries(record)
-      .map(([label, value]) => ({
-        label: label.trim(),
-        value: normalizeSaffronSkillValue(value),
-      }))
-      .filter((group) => group.label && group.value);
-
-    if (genericGroups.length > 0) return genericGroups;
-  }
-
-  if (typeof data === "string") {
-    try {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(data, "text/html");
-      const groups: { label: string; value: string }[] = [];
-
-      doc.querySelectorAll("p, li").forEach((el) => {
-        const text = (el.textContent || "").replace(/\s+/g, " ").trim();
-        const match = text.match(/^([^:]+):\s*(.+)$/);
-        if (match) {
-          groups.push({
-            label: match[1].trim(),
-            value: match[2].trim(),
-          });
-        }
-      });
-
-      if (groups.length > 0) return groups;
-    } catch {
-      /* fall through */
-    }
-
-    const lines = data
-      .split(/\n|<br\s*\/?>/i)
-      .map((line) => line.replace(/<[^>]+>/g, "").trim())
-      .filter(Boolean);
-
-    const lineGroups = lines
-      .map((line) => {
-        const match = line.match(/^([^:]+):\s*(.+)$/);
-        if (!match) return null;
-        return { label: match[1].trim(), value: match[2].trim() };
-      })
-      .filter((group): group is { label: string; value: string } => Boolean(group));
-
-    if (lineGroups.length > 0) return lineGroups;
-  }
-
-  if (Array.isArray(data)) {
-    const items = data.map((item) => String(item).trim()).filter(Boolean);
-    if (items.length === 0) return [];
-
-    const labeled = items
-      .map((item) => {
-        const match = item.match(/^([^:]+):\s*(.+)$/);
-        if (!match) return null;
-        return { label: match[1].trim(), value: match[2].trim() };
-      })
-      .filter((group): group is { label: string; value: string } => Boolean(group));
-
-    if (labeled.length > 0) return labeled;
-
-    const chunkSize = Math.ceil(items.length / SAFFRON_LINE_SKILL_CATEGORIES.length);
-    return SAFFRON_LINE_SKILL_CATEGORIES.map((category, index) => ({
-      label: category.label,
-      value: items
-        .slice(index * chunkSize, (index + 1) * chunkSize)
-        .join(", "),
-    })).filter((group) => group.value);
-  }
-
-  return [];
-}
-
 function formatSaffronLineLanguageLevel(level?: number): string {
   if (!level) return "";
   if (level >= 5) return "Native";
   if (level >= 4) return "Professional Working Proficiency";
   if (level >= 3) return "Limited Working Proficiency";
   return "Elementary Proficiency";
+}
+
+/** A language's name ("" when it was left without one). */
+const languageName = (lang: unknown): string =>
+  typeof lang === "string" ? lang : String((lang as { name?: string })?.name || (lang as { language?: string })?.language || "");
+
+/**
+ * Skills saved as { name } entries, or with code in the words: just the words. `asText`: for
+ * the designs that print saved text as it is (the others read HTML themselves).
+ */
+function plainSkills(skills: unknown, asText: boolean): unknown {
+  if (Array.isArray(skills)) {
+    return skills.flatMap((skill) =>
+      typeof skill !== "string" || /<li[\s>]/i.test(skill) ? listItemsFrom([skill]) : plainText(skill),
+    );
+  }
+  if (asText && typeof skills === "string" && !/<li[\s>]/i.test(skills)) {
+    return plainText(skills.replace(/<\/(?:p|div)>|<br\s*\/?>/gi, ", "));
+  }
+  return skills;
 }
 
 function parseRoyalIndigoSkillItems(skillsData: unknown): string[] {
@@ -560,6 +446,28 @@ export function ResumeRenderer({
   );
   const rich = (path: string, placeholder?: string) => richEditProps(canvas, path, placeholder);
   /**
+   * A contact field. LinkedIn / GitHub / Website can carry their own link text ("GitHub") while
+   * the field itself keeps the URL — the URL is what the PDF link, the website and an ATS read.
+   * On the canvas these open the link editor (text + URL) instead of editing the text inline.
+   */
+  const edC = (type: string, value: string | undefined | null, placeholder?: string) => {
+    if (!LABELLED_LINKS.has(type)) return ed(`personalInfo.${type}`, value, placeholder);
+    const label = (resume.content.personalInfo as Record<string, unknown> | undefined)?.[`${type}Label`];
+    const text = (typeof label === "string" && label.trim()) || value || "";
+    if (!canvas) return text;
+    return (
+      <span
+        className="rx-link"
+        data-rx-link={`personalInfo.${type}`}
+        data-placeholder={text ? undefined : placeholder}
+        role="button"
+        tabIndex={0}
+      >
+        {text}
+      </span>
+    );
+  };
+  /**
    * Where a photo would go when there is none: a 1px marker, out of the layout, so the page and
    * the PDF have no gap. The editor anchors its "Add photo" button on it. Nothing outside the editor.
    */
@@ -581,12 +489,12 @@ export function ResumeRenderer({
   };
   const revealContacts = canvas?.focus?.sectionType === "personalInfo";
   /** A single date (certificate issued, award, course, publication): opens a one-date picker. */
-  const edDate1 = (fieldPath: string, content: string) =>
+  const edDate1 = (fieldPath: string, content: string, hint = "Add date") =>
     canvas ? (
       <span
         className="rx-date"
         data-rx-date={fieldPath}
-        data-placeholder={pathRevealed(canvas, fieldPath) ? "Add date" : undefined}
+        data-placeholder={pathRevealed(canvas, fieldPath) ? hint : undefined}
         role="button"
         tabIndex={0}
       >
@@ -595,6 +503,9 @@ export function ResumeRenderer({
     ) : (
       content
     );
+  /** An award's date as shown; the selected award shows it in any case, to edit. */
+  const awardDate = (award: { issuer?: unknown; date?: unknown }, index: number) =>
+    pathRevealed(canvas, `awards.${index}.date`) ? formatResumeDateForDisplay(String(award.date ?? "")) : formatAwardDate(award);
   /** Dates open a Start/End editor on the canvas; `entryPath` is e.g. "experience.2". */
   /** A language level opens a level picker on the canvas; `entryPath` is e.g. "languages.2". */
   const edLevel = (entryPath: string, content: React.ReactNode) =>
@@ -630,7 +541,7 @@ export function ResumeRenderer({
    * An entry's web link ("projects.2" → projects.2.link). On the canvas the label opens a small
    * link editor (and "Add link" shows while the entry is selected); printed, a plain link.
    */
-  const edLink = (entryPath: string, link: string | undefined | null, label: string, style?: React.CSSProperties) => {
+  const edLink = (entryPath: string, link: string | undefined | null, label: string, style?: React.CSSProperties, field = "link") => {
     const href = webHref(link);
     if (!canvas) {
       return href ? (
@@ -647,7 +558,7 @@ export function ResumeRenderer({
         rel="noopener noreferrer"
         className="resume-content rx-link"
         style={style}
-        data-rx-link={`${entryPath}.link`}
+        data-rx-link={`${entryPath}.${field}`}
         data-placeholder={href ? undefined : "Add link"}
         role="button"
         tabIndex={0}
@@ -656,6 +567,14 @@ export function ResumeRenderer({
       </a>
     );
   };
+  /** A project's code link, kept beside its own link ("github.com/me/app"). */
+  const edCodeLink = (index: number, project: { link?: string; github?: string }, style?: React.CSSProperties) =>
+    webHref(project.github) && project.github !== project.link ? (
+      <>
+        {" "}
+        {edLink(`projects.${index}`, project.github, /github/i.test(project.github ?? "") ? "GitHub" : "Code", style, "github")}
+      </>
+    ) : null;
   const edTitle = (sectionId: string | undefined, title: string, uppercase: boolean) =>
     sectionId ? (
       <EdText canvas={canvas} path={`@section:${sectionId}`} value={title} uppercase={uppercase} />
@@ -668,7 +587,9 @@ export function ResumeRenderer({
   const baseTemplateStyle = getTemplateStyle(extendedTemplate);
   const resumeLayout = layout || resume.layout || { type: "single" };
   // Every date below (and the PDF printed from this page) uses the style picked in Style.
-  setResumeDateFormat((resumeLayout as { dateFormat?: string }).dateFormat);
+  setResumeDateFormat(
+    resumeDateStyle((resumeLayout as { dateFormat?: string }).dateFormat, resume.content, template.id === "royal-indigo"),
+  );
   const layoutTypo = resumeLayout as {
     fontSize?: {
       heading?: number;
@@ -730,19 +651,22 @@ export function ResumeRenderer({
     isEmberTimeline || isConfidentGrid || isCondensedRule || isRoyalIndigo || isCobaltStream || isAmberEdge || isMeridian || isSaffronLine;
   const useCssBodyTypography =
     isConfidentGrid || isCondensedRule || isRoyalIndigo || isCobaltStream || isAmberEdge || isMeridian || isSaffronLine;
+  // Saffron Line and Confident Grid come with their own widths, whatever an older resume has
+  // saved: only widths picked in the Style panel replace them.
+  const ownColumnWidths = (resumeLayout as { columnWidthsSet?: boolean }).columnWidthsSet ? resumeLayout.columnWidths : undefined;
   const effectiveResumeLayout =
     isSaffronLine && extendedTemplate?.rendering?.layout?.type === "double"
       ? {
           ...resumeLayout,
           type: "double" as const,
-          columnWidths: extendedTemplate.rendering.layout.columnWidths ??
+          columnWidths: ownColumnWidths ?? extendedTemplate.rendering.layout.columnWidths ??
             resumeLayout.columnWidths ?? { left: 36, right: 64 },
         }
       : isConfidentGrid && extendedTemplate?.rendering?.layout?.type === "double"
         ? {
             ...resumeLayout,
             type: "double" as const,
-            columnWidths: extendedTemplate.rendering.layout.columnWidths ??
+            columnWidths: ownColumnWidths ?? extendedTemplate.rendering.layout.columnWidths ??
               resumeLayout.columnWidths ?? { left: 50, right: 50 },
           }
         : resumeLayout;
@@ -904,6 +828,18 @@ export function ResumeRenderer({
   const visibleSections = useMemo(() => {
     return displaySections.filter((s) => s.visible);
   }, [displaySections, sectionsOrderKey]);
+
+  /** Switched off in the section list: not printed inside another section either. */
+  const isHiddenSection = (type: string) => {
+    const own = displaySections.filter((s) => s.type === type);
+    return own.length > 0 && !own.some((s) => s.visible);
+  };
+  // Royal Indigo prints these inside Skills. Its older resumes started with all three switched
+  // off although they printed: those keep printing.
+  const royalIndigoHidesList = (type: string) =>
+    isHiddenSection(type) &&
+    !(resume.createdAt && resume.createdAt < "2026-12-12" && ["languages", "certificates", "awards"].every(isHiddenSection));
+  const royalIndigoListsInSkills = template.id === "royal-indigo" && visibleSections.some((s) => s.type === "skills");
 
   // Page break state removed - using useMemo instead
   // organizIntoColumns logic remains same
@@ -1142,6 +1078,10 @@ export function ResumeRenderer({
     }
   };
 
+  /** A bare number ("3", "3+", "2.5") read as "Experience: 3"; give it its unit. */
+  const years = String(personalInfo?.yearsOfExperience ?? "").trim();
+  const yearsUnit = /^\d+(\.\d+)?\+?$/.test(years) ? (Number.parseFloat(years) === 1 && !years.includes("+") ? " year" : " years") : null;
+
   // Render additional personal information fields
   /**
    * "Experience: 7 years" under the title. It's a Personal details field, but several headers
@@ -1154,18 +1094,27 @@ export function ResumeRenderer({
         style={{ fontSize: `${templateStyle.fontSize.small}px`, margin: "2px 0 6px 0", fontStyle: "italic" }}
       >
         Experience: {ed("personalInfo.yearsOfExperience", personalInfo.yearsOfExperience)}
+        {yearsUnit}
       </p>
     ) : null;
 
   /** GPA / percentage under an education entry, for designs whose entry line has no slot for them. */
-  const renderEducationScore = (edu: { gpa?: string; percentage?: string }, index: number) =>
-    edu.gpa?.trim() || edu.percentage?.trim() || pathRevealed(canvas, `education.${index}.gpa`) ? (
+  const renderEducationScore = (edu: { gpa?: string; percentage?: string }, index: number) => {
+    // Filled values always; while the entry is selected, an empty slot to type into (CGPA or
+    // percentage — once one is filled the other isn't offered, most resumes use one).
+    const gpa = edu.gpa?.trim();
+    const pct = edu.percentage?.trim();
+    const showGpa = !!gpa || (!pct && pathRevealed(canvas, `education.${index}.gpa`));
+    const showPct = !!pct || (!gpa && pathRevealed(canvas, `education.${index}.percentage`));
+    if (!showGpa && !showPct) return null;
+    return (
       <div className={`${template.id}-education-score`} style={{ fontSize: `${templateStyle.fontSize.small}px` }}>
-        {edu.gpa?.trim() || pathRevealed(canvas, `education.${index}.gpa`) ? <>CGPA: {ed(`education.${index}.gpa`, edu.gpa)}</> : null}
-        {edu.gpa?.trim() && edu.percentage?.trim() ? " · " : null}
-        {edu.percentage?.trim() ? <>Percentage: {ed(`education.${index}.percentage`, edu.percentage)}</> : null}
+        {showGpa ? <>CGPA: {ed(`education.${index}.gpa`, edu.gpa)}</> : null}
+        {showGpa && showPct ? " · " : null}
+        {showPct ? <>Percentage: {ed(`education.${index}.percentage`, edu.percentage)}</> : null}
       </div>
-    ) : null;
+    );
+  };
 
   const renderAdditionalPersonalInfo = (isInSidebar: boolean = false) => {
     const additionalFields: Array<{
@@ -1182,7 +1131,8 @@ export function ResumeRenderer({
         const [year, month, day] = personalInfo.dateOfBirth.split("-");
         formattedDate = `${day}-${month}-${year}`;
       }
-      additionalFields.push({ label: "Date of Birth", value: formattedDate });
+      // Editable on the canvas: shown as DD-MM-YYYY, saved back as YYYY-MM-DD (see editor commit).
+      additionalFields.push({ label: "Date of Birth", value: formattedDate, field: "dateOfBirth" });
     }
     // Legacy passport field (for backward compatibility)
     if (personalInfo.passport && !personalInfo.passportNo) {
@@ -1293,7 +1243,7 @@ export function ResumeRenderer({
               }}
             >
               <span style={{ fontWeight: "bold" }}>{field.label}</span> -{" "}
-              {field.field ? ed(`personalInfo.${field.field}`, field.value) : field.value}
+              {field.field ? edC(field.field, field.value) : field.value}
             </div>
           ))}
         </div>
@@ -1328,7 +1278,7 @@ export function ResumeRenderer({
             {field.value && (
               <>
                 {" - "}
-                <span>{field.field ? ed(`personalInfo.${field.field}`, field.value) : field.value}</span>
+                <span>{field.field ? edC(field.field, field.value) : field.value}</span>
               </>
             )}
           </div>
@@ -1409,7 +1359,7 @@ export function ResumeRenderer({
                   style={{ alignItems: "flex-start" }}
                 >
                   <ContactIcon icon={IconComponent} size={13} />
-                  <span style={{ lineHeight: 1.4 }}>{item.prefix ? `${item.prefix} ` : null}{ed(`personalInfo.${item.type}`, item.value, CONTACT_PLACEHOLDERS[item.type])}</span>
+                  <span style={{ lineHeight: 1.4 }}>{item.prefix ? `${item.prefix} ` : null}{edC(item.type, item.value, CONTACT_PLACEHOLDERS[item.type])}</span>
                 </div>
               );
 
@@ -1469,7 +1419,7 @@ export function ResumeRenderer({
                     color: textColor,
                   }}
                 >
-                  {item.prefix ? `${item.prefix} ` : null}{ed(`personalInfo.${item.type}`, item.value, CONTACT_PLACEHOLDERS[item.type])}
+                  {item.prefix ? `${item.prefix} ` : null}{edC(item.type, item.value, CONTACT_PLACEHOLDERS[item.type])}
                 </span>
               </div>
             );
@@ -1514,10 +1464,10 @@ export function ResumeRenderer({
             {index > 0 && contactSeparator}
             {item.href ? (
               <a href={item.href} className="no-underline">
-                {item.prefix ? `${item.prefix} ` : null}{ed(`personalInfo.${item.type}`, item.value, CONTACT_PLACEHOLDERS[item.type])}
+                {item.prefix ? `${item.prefix} ` : null}{edC(item.type, item.value, CONTACT_PLACEHOLDERS[item.type])}
               </a>
             ) : (
-              <>{item.prefix ? `${item.prefix} ` : null}{ed(`personalInfo.${item.type}`, item.value, CONTACT_PLACEHOLDERS[item.type])}</>
+              <>{item.prefix ? `${item.prefix} ` : null}{edC(item.type, item.value, CONTACT_PLACEHOLDERS[item.type])}</>
             )}
           </span>
         ));
@@ -1567,10 +1517,10 @@ export function ResumeRenderer({
                     : { textDecoration: "none", color: textColor }
                 }
               >
-                {item.prefix ? `${item.prefix} ` : null}{ed(`personalInfo.${item.type}`, item.value, CONTACT_PLACEHOLDERS[item.type])}
+                {item.prefix ? `${item.prefix} ` : null}{edC(item.type, item.value, CONTACT_PLACEHOLDERS[item.type])}
               </a>
             ) : (
-              <>{item.prefix ? `${item.prefix} ` : null}{ed(`personalInfo.${item.type}`, item.value, CONTACT_PLACEHOLDERS[item.type])}</>
+              <>{item.prefix ? `${item.prefix} ` : null}{edC(item.type, item.value, CONTACT_PLACEHOLDERS[item.type])}</>
             )}
             {/* Its own element with even space both sides: a trailing " • " lost its space
                 in flex rows ("India •   linkedin"). */}
@@ -1589,15 +1539,16 @@ export function ResumeRenderer({
   /** In the editor an empty section keeps its heading and an "Add …" slot, so it can be filled in place. */
   const renderSectionOrEmpty = (section: Section, column?: "left" | "right") => {
     const content = renderSectionContent(section, column);
-    if (content != null || !canvas || !EMPTY_SECTION_ACTION[section.type]) return content;
+    // Skills and interests: the canvas puts its own "Add skills" button under the heading.
+    const isTagList = section.type === "skills" || section.type === "interests";
+    if (content != null || !canvas || !(isTagList || EMPTY_SECTION_ACTION[section.type])) return content;
     // Only truly empty sections (some templates leave a section out on purpose).
-    const items = (resume.content as unknown as Record<string, unknown>)[section.type];
-    if (Array.isArray(items) ? items.length > 0 : !!items) return content;
+    if (hasText(unwrapSkills((resume.content as unknown as Record<string, unknown>)[section.type]))) return content;
     const isInSidebar = templateStyle.headerStyle === "two-column" && column === "left";
     return (
       <div style={{ marginBottom: `${templateStyle.sectionSpacing}px` }}>
         {renderSectionHeader(section.title, isInSidebar, section.type, section.id)}
-        <span data-rx-empty-section={section.id}>{EMPTY_SECTION_ACTION[section.type]}</span>
+        {isTagList ? null : <span data-rx-empty-section={section.id}>{EMPTY_SECTION_ACTION[section.type]}</span>}
       </div>
     );
   };
@@ -1609,10 +1560,12 @@ export function ResumeRenderer({
    */
   const renderListDesign = (
     section: Section,
-    items: string[],
+    items: React.ReactNode[],
     design: ListDesignId,
     isInSidebar: boolean,
     sidebarStyle: React.CSSProperties,
+    /** Entry sections (awards, languages): each item is entry i, so the canvas can select it. */
+    entries = false,
   ) => {
     const textColor = isInSidebar ? templateStyle.colors.sidebarText || "#ffffff" : templateStyle.colors.text;
     const accent = isInSidebar
@@ -1624,8 +1577,19 @@ export function ResumeRenderer({
       color: textColor,
     };
     const id = (i: number) => `${section.id}-design-${i}`;
+    const at = (i: number) => (entries ? { "data-item-index": i } : {});
     let inner: React.ReactNode;
-    if (design === "comma" || design === "dot") {
+    if (design === "stacked") {
+      inner = (
+        <div>
+          {items.map((t, i) => (
+            <div key={i} data-item-id={id(i)} {...at(i)} style={{ ...body, marginBottom: "2px" }}>
+              {t}
+            </div>
+          ))}
+        </div>
+      );
+    } else if (design === "comma" || design === "dot") {
       inner = (
         <p style={{ ...body, margin: 0 }}>
           {items.map((t, i) => (
@@ -1633,7 +1597,7 @@ export function ResumeRenderer({
               {/* The dot sticks to the item before it (no-break space); the line may wrap only
                   after it, so a line never starts with a dot or breaks inside an item. */}
               {i > 0 ? (design === "comma" ? ", " : <>{"\u00A0"}<span style={{ color: accent, padding: "0 2px" }}>·</span>{" "}</>) : null}
-              <span style={{ whiteSpace: design === "dot" ? "nowrap" : undefined }}>{t}</span>
+              <span {...at(i)} style={{ whiteSpace: design === "dot" && !entries ? "nowrap" : undefined }}>{t}</span>
             </React.Fragment>
           ))}
         </p>
@@ -1645,6 +1609,7 @@ export function ResumeRenderer({
             <span
               key={i}
               data-item-id={id(i)}
+              {...at(i)}
               style={{ ...body, display: "inline-block", padding: "1px 8px", border: `1px solid ${accent}`, borderRadius: "4px" }}
             >
               {t}
@@ -1659,7 +1624,7 @@ export function ResumeRenderer({
       inner = (
         <div style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, columnGap: "16px", rowGap: "2px" }}>
           {items.map((t, i) => (
-            <div key={i} data-item-id={id(i)} style={{ ...body, display: "flex", gap: "6px", minWidth: 0 }}>
+            <div key={i} data-item-id={id(i)} {...at(i)} style={{ ...body, display: "flex", gap: "6px", minWidth: 0 }}>
               {design === "bullets" ? <span aria-hidden style={{ color: accent }}>•</span> : null}
               <span style={{ overflowWrap: "anywhere" }}>{t}</span>
             </div>
@@ -1764,6 +1729,7 @@ export function ResumeRenderer({
                     }}
                   >
                     Experience: {ed("personalInfo.yearsOfExperience", personalInfo.yearsOfExperience)}
+                    {yearsUnit}
                   </p>
                 )}
               </div>
@@ -1886,11 +1852,11 @@ export function ResumeRenderer({
                         href={row.href}
                         className={`${template.id}-contact-value no-underline`}
                       >
-                        {row.field ? ed(`personalInfo.${row.field}`, row.value) : row.value}
+                        {row.field ? edC(row.field, row.value, CONTACT_PLACEHOLDERS[row.field]) : row.value}
                       </a>
                     ) : (
                       <span className={`${template.id}-contact-value`}>
-                        {row.field ? ed(`personalInfo.${row.field}`, row.value) : row.value}
+                        {row.field ? edC(row.field, row.value, CONTACT_PLACEHOLDERS[row.field]) : row.value}
                       </span>
                     )}
                   </div>
@@ -1917,17 +1883,13 @@ export function ResumeRenderer({
               type: "linkedin",
               value: personalInfo.linkedin,
               icon: Linkedin,
-              href: personalInfo.linkedin?.startsWith("http")
-                ? personalInfo.linkedin
-                : `https://linkedin.com/in/${personalInfo.linkedin}`,
+              href: profileHref("linkedin", personalInfo.linkedin),
             },
             {
               type: "website",
               value: personalInfo.website,
               icon: ExternalLink,
-              href: personalInfo.website?.startsWith("http")
-                ? personalInfo.website
-                : `https://${personalInfo.website}`,
+              href: profileHref("website", personalInfo.website),
             },
             // GitHub and the extra profile links were saved but never shown in this header.
             { type: "github", value: personalInfo.github, icon: Github, href: profileHref("github", personalInfo.github) },
@@ -1972,7 +1934,7 @@ export function ResumeRenderer({
                           }}
                         >
                           {item.prefix ? `${item.prefix} ` : null}
-                          {ed(`personalInfo.${item.type}`, item.value, CONTACT_PLACEHOLDERS[item.type])}
+                          {edC(item.type, item.value, CONTACT_PLACEHOLDERS[item.type])}
                         </span>
                       </div>
                     );
@@ -2073,7 +2035,7 @@ export function ResumeRenderer({
                       {field.value && (
                         <>
                           {" - "}
-                          <span>{field.field ? ed(`personalInfo.${field.field}`, field.value) : field.value}</span>
+                          <span>{field.field ? edC(field.field, field.value) : field.value}</span>
                         </>
                       )}
                     </div>
@@ -2172,7 +2134,7 @@ export function ResumeRenderer({
                   {pair.map((field, fieldIndex) => (
                     <div key={fieldIndex}>
                       <span style={{ fontWeight: "bold" }}>{field.label}</span>{" "}
-                      - {field.field ? ed(`personalInfo.${field.field}`, field.value) : field.value}
+                      - {field.field ? edC(field.field, field.value) : field.value}
                     </div>
                   ))}
                 </div>
@@ -2491,7 +2453,7 @@ export function ResumeRenderer({
               }}
             >
               {/* Profile Picture Fallback for Standard Layout */}
-              {photoSrc && (
+              {photoSrc ? (
                 <div style={{ flexShrink: 0, marginBottom: "10px" }}>
                   <img
                     src={photoSrc}
@@ -2506,6 +2468,8 @@ export function ResumeRenderer({
                     }}
                   />
                 </div>
+              ) : (
+                photoSlot
               )}
               <div
                 style={{
@@ -2550,6 +2514,7 @@ export function ResumeRenderer({
                     }}
                   >
                     Experience: {ed("personalInfo.yearsOfExperience", personalInfo.yearsOfExperience)}
+                    {yearsUnit}
                   </p>
                 )}
                 {renderContactInfo(isInSidebar)}
@@ -2928,10 +2893,13 @@ export function ResumeRenderer({
                       </div>
                       {(formatExperienceDateRange(exp) || exp.location || revealEntry(section.id, index)) && (
                         <div className={`${template.id}-job-meta-line`}>
-                          {edDate(
-                            `experience.${index}`,
-                            [formatExperienceDateRange(exp), exp.location].filter(Boolean).join(" | "),
-                          )}
+                          {edDate(`experience.${index}`, formatExperienceDateRange(exp))}
+                          {exp.location || pathRevealed(canvas, `experience.${index}.location`) ? (
+                            <>
+                              {formatExperienceDateRange(exp) || revealEntry(section.id, index) ? " | " : null}
+                              {ed(`experience.${index}.location`, exp.location)}
+                            </>
+                          ) : null}
                         </div>
                       )}
                       {(hasText(exp.description) || revealEntry(section.id, index)) && (
@@ -3172,10 +3140,7 @@ export function ResumeRenderer({
                         }
                       >
                         <span className={`${template.id}-education-date`}>
-                          {edDate(
-                            `education.${index}`,
-                            `${formatResumeDateForDisplay(String(edu.startDate ?? ""))}${edu.startDate || edu.endDate ? " - " : ""}${formatResumeDateForDisplay(String(edu.endDate ?? ""))}`,
-                          )}
+                          {edDate(`education.${index}`, formatEducationDateRange(edu))}
                         </span>
                         {(edu.location || pathRevealed(canvas, `education.${index}.location`)) && (
                           <div className={`${template.id}-education-location`}>
@@ -3203,17 +3168,17 @@ export function ResumeRenderer({
                           {(shouldAppendEducationField(edu.degree, edu.field) ||
                             (!edu.field?.trim() && pathRevealed(canvas, `education.${index}.field`))) && (
                               <span style={{ fontWeight: "normal" }}>
-                                {" "}
-                                in {ed(`education.${index}.field`, edu.field)}
+                                {educationFieldJoiner(edu.degree) || " "}
+                                {ed(`education.${index}.field`, edu.field)}
                               </span>
                             )}
-                          {(edu.gpa || pathRevealed(canvas, `education.${index}.gpa`)) && (
+                          {(edu.gpa?.trim() || (!edu.percentage?.trim() && pathRevealed(canvas, `education.${index}.gpa`))) && (
                             <span style={{ fontWeight: "normal" }}>
                               {" "}
                               (CGPA: {ed(`education.${index}.gpa`, edu.gpa)})
                             </span>
                           )}
-                          {edu.percentage && (
+                          {(edu.percentage?.trim() || (!edu.gpa?.trim() && pathRevealed(canvas, `education.${index}.percentage`))) && (
                             <span style={{ fontWeight: "normal" }}>
                               {" "}
                               (Percentage: {ed(`education.${index}.percentage`, edu.percentage)})
@@ -3269,18 +3234,13 @@ export function ResumeRenderer({
                           ) : null}
                         </div>
                       )}
-                      {edu.field?.trim() && !String(edu.degree ?? "").toLowerCase().includes(edu.field.trim().toLowerCase()) ? (
+                      {shouldAppendEducationField(edu.degree, edu.field) ||
+                      (!edu.field?.trim() && pathRevealed(canvas, `education.${index}.field`)) ? (
                         <div className={`${template.id}-education-field`} style={{ fontSize: `${templateStyle.fontSize.small}px` }}>
                           {ed(`education.${index}.field`, edu.field)}
                         </div>
                       ) : null}
-                      {edu.gpa || edu.percentage || pathRevealed(canvas, `education.${index}.gpa`) ? (
-                        <div className={`${template.id}-education-score`} style={{ fontSize: `${templateStyle.fontSize.small}px` }}>
-                          {edu.gpa || pathRevealed(canvas, `education.${index}.gpa`) ? <>CGPA: {ed(`education.${index}.gpa`, edu.gpa)}</> : null}
-                          {edu.gpa && edu.percentage ? " · " : null}
-                          {edu.percentage ? <>Percentage: {ed(`education.${index}.percentage`, edu.percentage)}</> : null}
-                        </div>
-                      ) : null}
+                      {renderEducationScore(edu, index)}
                       {(hasText(edu.description) || revealEntry(section.id, index)) && (
                         <div
                           data-item-id={`${edu.id || `edu-${index}`}-body`}
@@ -3298,6 +3258,14 @@ export function ResumeRenderer({
                           {(edu.degree || pathRevealed(canvas, `education.${index}.degree`)) && (
                             <span className={`${template.id}-degree`}>
                               {ed(`education.${index}.degree`, edu.degree)}
+                              {/* Field of study was saved but never shown in this design. */}
+                              {(shouldAppendEducationField(edu.degree, edu.field) ||
+                                (!edu.field?.trim() && pathRevealed(canvas, `education.${index}.field`))) && (
+                                <span style={{ fontWeight: "normal" }}>
+                                  {educationFieldJoiner(edu.degree) || " "}
+                                  {ed(`education.${index}.field`, edu.field)}
+                                </span>
+                              )}
                             </span>
                           )}
                           {(edu.institution || pathRevealed(canvas, `education.${index}.institution`)) && (
@@ -3316,10 +3284,7 @@ export function ResumeRenderer({
                         <div className={`${template.id}-education-details-container`}>
                           {(edu.startDate || edu.endDate || revealEntry(section.id, index)) && (
                             <div className={`${template.id}-education-date`}>
-                              {edDate(
-                                `education.${index}`,
-                                `${formatResumeDateForDisplay(String(edu.startDate ?? ""))}${edu.startDate || edu.endDate ? " – " : ""}${formatResumeDateForDisplay(String(edu.endDate ?? ""))}`,
-                              )}
+                              {edDate(`education.${index}`, formatEducationDateRange(edu, " – "))}
                             </div>
                           )}
                           {(edu.location || pathRevealed(canvas, `education.${index}.location`)) && (
@@ -3353,25 +3318,34 @@ export function ResumeRenderer({
                           </>
                         )}
                       </div>
-                      {(edu.startDate ||
-                        edu.endDate ||
-                        edu.location ||
-                        canvas ||
-                        shouldAppendEducationField(edu.degree, edu.field)) && (
-                        <div className={`${template.id}-education-meta-line`}>
-                          {edDate(`education.${index}`, [
-                            edu.startDate || edu.endDate
-                              ? `${formatResumeDateForDisplay(String(edu.startDate ?? ""))}${edu.startDate || edu.endDate ? " - " : ""}${formatResumeDateForDisplay(String(edu.endDate ?? ""))}`
-                              : "",
-                            edu.location,
-                            shouldAppendEducationField(edu.degree, edu.field)
-                              ? edu.field
-                              : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" | "))}
-                        </div>
-                      )}
+                      {(() => {
+                        // Dates | location | field of study: each its own field on the page (location
+                        // and field used to sit inside the date text, so clicking them opened the date picker).
+                        const dates = formatEducationDateRange(edu);
+                        const parts = [
+                          dates || revealEntry(section.id, index) ? (
+                            <React.Fragment key="d">{edDate(`education.${index}`, dates)}</React.Fragment>
+                          ) : null,
+                          edu.location?.trim() || pathRevealed(canvas, `education.${index}.location`) ? (
+                            <React.Fragment key="l">{ed(`education.${index}.location`, edu.location)}</React.Fragment>
+                          ) : null,
+                          shouldAppendEducationField(edu.degree, edu.field) ||
+                          (!edu.field?.trim() && pathRevealed(canvas, `education.${index}.field`)) ? (
+                            <React.Fragment key="f">{ed(`education.${index}.field`, edu.field)}</React.Fragment>
+                          ) : null,
+                        ].filter(Boolean);
+                        if (!parts.length) return null;
+                        return (
+                          <div className={`${template.id}-education-meta-line`}>
+                            {parts.map((part, i) => (
+                              <React.Fragment key={i}>
+                                {i > 0 ? " | " : null}
+                                {part}
+                              </React.Fragment>
+                            ))}
+                          </div>
+                        );
+                      })()}
                       {/* GPA was saved but never shown in this design. */}
                       {renderEducationScore(edu, index)}
                     </>
@@ -3410,17 +3384,17 @@ export function ResumeRenderer({
                             {(shouldAppendEducationField(edu.degree, edu.field) ||
                               (!edu.field?.trim() && pathRevealed(canvas, `education.${index}.field`))) && (
                                 <span style={{ fontWeight: "normal" }}>
-                                  {" "}
-                                  in {ed(`education.${index}.field`, edu.field)}
+                                  {educationFieldJoiner(edu.degree) || " "}
+                                  {ed(`education.${index}.field`, edu.field)}
                                 </span>
                               )}
-                            {(edu.gpa || pathRevealed(canvas, `education.${index}.gpa`)) && (
+                            {(edu.gpa?.trim() || (!edu.percentage?.trim() && pathRevealed(canvas, `education.${index}.gpa`))) && (
                               <span style={{ fontWeight: "normal" }}>
                                 {" "}
                                 (CGPA: {ed(`education.${index}.gpa`, edu.gpa)})
                               </span>
                             )}
-                            {edu.percentage && (
+                            {(edu.percentage?.trim() || (!edu.gpa?.trim() && pathRevealed(canvas, `education.${index}.percentage`))) && (
                               <span style={{ fontWeight: "normal" }}>
                                 {" "}
                                 (Percentage: {ed(`education.${index}.percentage`, edu.percentage)})
@@ -3457,7 +3431,7 @@ export function ResumeRenderer({
                           }
                         >
                           <div className={`${template.id}-education-date`}>
-                            {edDate(`education.${index}`, `${formatResumeDateForDisplay(String(edu.startDate ?? ""))}${edu.startDate || edu.endDate ? " - " : ""}${formatResumeDateForDisplay(String(edu.endDate ?? ""))}`)}
+                            {edDate(`education.${index}`, formatEducationDateRange(edu))}
                           </div>
                           {(edu.location || pathRevealed(canvas, `education.${index}.location`)) && (
                             <div
@@ -3475,7 +3449,13 @@ export function ResumeRenderer({
                   {!isRoyalIndigo && hasText(edu.description) ? (
                     <div
                       className={`resume-content ${template.id}-description`}
-                      style={{ gridColumn: templateStyle.timelineLayout.type === "grid" ? "2 / -1" : undefined, marginTop: "4px", width: "100%" }}
+                      style={{
+                        gridColumn: templateStyle.timelineLayout.type === "grid" ? "2 / -1" : undefined,
+                        marginTop: "4px",
+                        width: "100%",
+                        // Under the school name, clear of the timeline (its stylesheet's inset).
+                        ...(isEmberTimeline ? { paddingLeft: "16px", boxSizing: "border-box" as const } : {}),
+                      }}
                       {...rich(`education.${index}.description`)}
                       dangerouslySetInnerHTML={stableHtml({ __html: formatExperienceDescriptionHtml(edu.description) })}
                     />
@@ -3503,7 +3483,7 @@ export function ResumeRenderer({
           skillItems = executiveRatedSkills;
         } else {
           // Other templates: Get from direct skills field (new structure: single field)
-          skillsData = unwrapSkills(resume.content.skills);
+          skillsData = plainSkills(unwrapSkills(resume.content.skills), isRoyalIndigo || isAmberEdge || isCondensedRule || isConfidentGrid);
           // No skills: like other empty sections, nothing reaches the PDF (an empty "Skills"
           // heading used to print). Royal Indigo's block also carries languages / awards.
           const noSkills =
@@ -3532,33 +3512,42 @@ export function ResumeRenderer({
               languagesData = resume.content.languages;
             }
 
+            if (royalIndigoHidesList("languages")) languagesData = [];
+
             const languageText = languagesData
               .map((lang) => {
-                const name =
-                  typeof lang === "string" ? lang : lang.name || String(lang);
+                const name = languageName(lang);
                 const level =
                   typeof lang === "object"
                     ? Number(lang.level ?? lang.proficiency)
                     : undefined;
-                const levelLabel = formatRoyalIndigoLanguageLevel(level);
-                return levelLabel ? `${name} (${levelLabel})` : name;
+                const levelLabel = formatLanguageLevel(level);
+                return name && levelLabel ? `${name} (${levelLabel})` : name;
               })
               .filter(Boolean)
               .join(", ");
 
-            const certificatesData = resume.content.certificates || [];
-            // "Name (Issuer)": the issuer was saved but never shown in this design.
+            const certificatesData = royalIndigoHidesList("certificates") ? [] : resume.content.certificates || [];
+            // "Name (Issuer, Mar 2021)": the issuer and dates were saved but never shown in this design.
             const certificateText = certificatesData
-              .map((cert: { name?: string; title?: string; issuer?: string }) => {
-                const name = cert.name || cert.title || "";
-                return name && cert.issuer?.trim() ? `${name} (${cert.issuer.trim()})` : name;
-              })
+              .map((cert: { name?: string; title?: string }) => cert.name || cert.title || "")
               .filter(Boolean)
               .join(", ");
+            const certificateDetails = (cert: { issuer?: string; issueDate?: string; expiryDate?: string }, i: number) => {
+              const day = (field: "issueDate" | "expiryDate") =>
+                cert[field] ? edDate1(`certificates.${i}.${field}`, formatResumeDateForDisplay(String(cert[field]))) : null;
+              const details = [
+                cert.issuer?.trim() ? ed(`certificates.${i}.issuer`, cert.issuer.trim()) : null,
+                day("issueDate"),
+                cert.expiryDate ? <>Expires {day("expiryDate")}</> : null,
+              ].filter(Boolean);
+              return details.length ? <> ({joinNodes(details)})</> : null;
+            };
 
-            const awardsData = resume.content.awards || [];
+            const awardsData = royalIndigoHidesList("awards") ? [] : resume.content.awards || [];
             // `node`: the same text with each name as an inline field on the editor canvas.
-            const additionalItems: { label: string; value: string; node?: React.ReactNode }[] = [];
+            // `type`: whose items the line lists (a click on the line adds or removes them).
+            const additionalItems: { label: string; value: string; type?: string; node?: React.ReactNode }[] = [];
             const joinNodes = (parts: React.ReactNode[]) =>
               parts.map((part, i) => <React.Fragment key={i}>{i > 0 ? ", " : null}{part}</React.Fragment>);
             const editableLanguages = canvas && !languagesSection?.items?.length;
@@ -3572,15 +3561,16 @@ export function ResumeRenderer({
             if (languageText) {
               additionalItems.push({
                 label: "Languages",
+                type: "languages",
                 value: languageText,
                 node: editableLanguages
                   ? joinNodes(
                       languagesData.map((lang, i) => {
                         if (typeof lang !== "object" || lang === null) return String(lang);
-                        const levelLabel = formatRoyalIndigoLanguageLevel(Number(lang.level ?? lang.proficiency));
+                        const levelLabel = formatLanguageLevel(Number(lang.level ?? lang.proficiency));
                         return (
                           <>
-                            {ed(`languages.${i}.name`, lang.name)}{" "}
+                            {ed(`languages.${i}.name`, languageName(lang))}{" "}
                             {levelLabel ? <>({edLevel(`languages.${i}`, levelLabel)})</> : edLevel(`languages.${i}`, "")}
                           </>
                         );
@@ -3592,43 +3582,44 @@ export function ResumeRenderer({
             if (certificateText) {
               additionalItems.push({
                 label: "Certifications",
+                type: "certificates",
                 value: certificateText,
-                node: canvas
-                  ? joinNodes(
-                      certificatesData
-                        .map((cert: { name?: string; title?: string; issuer?: string }, i: number) =>
-                          cert.name || cert.title ? (
-                            <React.Fragment key={i}>
-                              {ed(`certificates.${i}.${cert.title !== undefined || !cert.name ? "title" : "name"}`, cert.title || cert.name)}
-                              {cert.issuer?.trim() ? <> ({ed(`certificates.${i}.issuer`, cert.issuer)})</> : null}
-                            </React.Fragment>
-                          ) : null,
-                        )
-                        .filter(Boolean),
+                node: joinNodes(
+                  certificatesData
+                    .map((cert: { name?: string; title?: string; issuer?: string; issueDate?: string; expiryDate?: string }, i: number) =>
+                      cert.name || cert.title ? (
+                        <React.Fragment key={i}>
+                          {ed(`certificates.${i}.${cert.title !== undefined || !cert.name ? "title" : "name"}`, cert.title || cert.name)}
+                          {certificateDetails(cert, i)}
+                        </React.Fragment>
+                      ) : null,
                     )
-                  : undefined,
+                    .filter(Boolean),
+                ),
               });
             }
             awardsData.forEach((award: {
               title?: string;
               issuer?: string;
+              date?: string;
               description?: string;
             }, i: number) => {
               // The award itself first, then what it was for (the title used to be dropped).
-              const name = [award.title?.trim(), award.issuer?.trim()].filter(Boolean).join(", ");
-              const about = award.description?.trim();
+              const name = [award.title?.trim(), award.issuer?.trim(), formatAwardDate(award)].filter(Boolean).join(", ");
+              const about = award.description?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
               const value = name && about ? `${name}: ${about}` : name || about || "";
               if (value) {
-                const rest = [award.issuer?.trim()].filter(Boolean).join("");
                 additionalItems.push({
                   label: "Awards/Activities",
+                  type: "awards",
                   value,
                   node:
                     canvas && award.title?.trim() ? (
                       <>
                         {ed(`awards.${i}.title`, award.title)}
-                        {rest ? `, ${rest}` : null}
-                        {about ? `: ${about}` : null}
+                        {award.issuer?.trim() ? <>, {ed(`awards.${i}.issuer`, award.issuer)}</> : null}
+                        {formatAwardDate(award) ? <>, {edDate1(`awards.${i}.date`, formatAwardDate(award))}</> : null}
+                        {about ? <>: {ed(`awards.${i}.description`, about)}</> : null}
                       </>
                     ) : undefined,
                 });
@@ -3658,11 +3649,12 @@ export function ResumeRenderer({
                       <li
                         key={`${item.label}-${index}`}
                         data-item-id={`additional-${section.id}-${index}`}
+                        data-rx-tags={canvas ? item.type : undefined}
                       >
                         <span className={`${template.id}-skill-label`}>
                           {item.label}:
                         </span>{" "}
-                        {item.node ?? item.value}
+                        {item.node ?? plainText(item.value)}
                       </li>
                     ))}
                   </ul>
@@ -3786,7 +3778,7 @@ export function ResumeRenderer({
           }
 
           if (isSaffronLine) {
-            const skillGroups = parseSaffronLineSkillGroups(skillsData);
+            const skillGroups = saffronSkillGroups(skillsData);
             if (skillGroups.length === 0) return null;
 
             return (
@@ -3812,9 +3804,13 @@ export function ResumeRenderer({
                       data-item-index={index}
                       className={`${template.id}-skill-category`}
                     >
-                      <span className={`${template.id}-skill-category-name`}>
-                        {group.label}:
-                      </span>{" "}
+                      {group.label ? (
+                        <>
+                          <span className={`${template.id}-skill-category-name`}>
+                            {group.label}:
+                          </span>{" "}
+                        </>
+                      ) : null}
                       <span className={`${template.id}-skill-category-value`}>
                         {group.value}
                       </span>
@@ -4302,6 +4298,12 @@ export function ResumeRenderer({
                               })}
                             </>
                           ) : null}
+                          {edCodeLink(index, project, {
+                            fontSize: "0.9em",
+                            fontWeight: "normal",
+                            color: templateStyle.colors.accent || templateStyle.colors.secondary,
+                            textDecoration: "underline",
+                          })}
                         </div>
                         {(formatProjectDates(project) || revealEntry(section.id, index)) && (
                           <div className={`${template.id}-job-details-container`}>
@@ -4371,6 +4373,12 @@ export function ResumeRenderer({
                                 })}
                               </>
                             ) : null}
+                            {edCodeLink(index, project, {
+                              fontSize: "0.85em",
+                              fontWeight: "normal",
+                              color: templateStyle.colors.accent || templateStyle.colors.secondary,
+                              textDecoration: "underline",
+                            })}
                           </div>
                         </div>
                         {(dateText || revealEntry(section.id, index)) && (
@@ -4462,6 +4470,12 @@ export function ResumeRenderer({
                       color: templateStyle.colors.secondary,
                       textDecoration: "underline",
                     })}
+                    {edCodeLink(index, project, {
+                      fontSize: `${templateStyle.fontSize.small}px`,
+                      fontWeight: "normal",
+                      color: templateStyle.colors.secondary,
+                      textDecoration: "underline",
+                    })}
                   </div>
                   {(project.startDate || project.endDate || project.current || revealEntry(section.id, index)) && (
                     <div
@@ -4510,7 +4524,7 @@ export function ResumeRenderer({
                             .filter(Boolean)
                             .join(", ");
                     return (
-                      tech && (
+                      (tech || pathRevealed(canvas, `projects.${index}.technologies`)) && (
                         <div
                           style={{
                             fontSize: `${templateStyle.fontSize.small}px`,
@@ -4529,7 +4543,7 @@ export function ResumeRenderer({
         );
 
       case "languages":
-        if (isRoyalIndigo) return null;
+        if (royalIndigoListsInSkills) return null;
 
         // Check multiple possible locations for languages data
         let languagesData: any[] = [];
@@ -4581,7 +4595,8 @@ export function ResumeRenderer({
                   lineHeight: "1.4",
                 }}
                 className="resume-content"
-                dangerouslySetInnerHTML={{ __html: resume.content.languages }}
+                {...rich("languages", "Languages you speak")}
+                dangerouslySetInnerHTML={stableHtml(resume.content.languages)}
               />
             </div>
           );
@@ -4614,6 +4629,23 @@ export function ResumeRenderer({
           );
         }
 
+        // A layout picked on the page: name and level stay editable in every design.
+        const languagesDesign =
+          !languagesSection?.items && supportsListDesigns("languages", template.id) ? sectionDesignOf(resumeLayout, section.id) : null;
+        if (languagesDesign) {
+          const lines = languagesData.map((lang: { name?: string; level?: number; proficiency?: number } | string, i: number) => {
+            if (typeof lang !== "object" || lang === null) return String(lang);
+            const levelLabel = formatLanguageLevel(Number(lang.level ?? lang.proficiency) || undefined);
+            return (
+              <>
+                {ed(`languages.${i}.name`, languageName(lang))}
+                {levelLabel ? <> ({edLevel(`languages.${i}`, levelLabel)})</> : canvas ? <> {edLevel(`languages.${i}`, "")}</> : null}
+              </>
+            );
+          });
+          return renderListDesign(section, lines, languagesDesign, isInSidebar, sidebarStyle, true);
+        }
+
         // Get language display configuration
         const langConfig = templateStyle.languageDisplay || {
           showRatings: false,
@@ -4626,15 +4658,14 @@ export function ResumeRenderer({
         if (isCondensedRule) {
           const languageItems = languagesData.map(
             (lang: { name?: string; level?: number; proficiency?: number }) => {
-              const name =
-                typeof lang === "string" ? lang : lang.name || String(lang);
+              const name = languageName(lang);
               const level =
                 typeof lang === "object"
                   ? Number(lang.level ?? lang.proficiency)
                   : undefined;
               return {
                 label: name,
-                value: formatCondensedRuleLanguageLevel(level),
+                value: formatLanguageLevel(level),
               };
             },
           );
@@ -4665,8 +4696,7 @@ export function ResumeRenderer({
         if (isSaffronLine) {
           const languageItems = languagesData.map(
             (lang: { name?: string; level?: number; proficiency?: number }) => {
-              const name =
-                typeof lang === "string" ? lang : lang.name || String(lang);
+              const name = languageName(lang);
               const level =
                 typeof lang === "object"
                   ? Number(lang.level ?? lang.proficiency)
@@ -4699,7 +4729,7 @@ export function ResumeRenderer({
                     <span className={`${template.id}-skill-category-name`}>
                       {canvas && typeof languagesData[index] === "object" && languagesData[index] !== null
                         ? ed(`languages.${index}.name`, item.label)
-                        : item.label}
+                        : plainText(item.label)}
                       {item.value?.trim() ? ":" : ""}
                     </span>
                     {item.value?.trim() || (canvas && typeof languagesData[index] === "object") ? (
@@ -4773,8 +4803,8 @@ export function ResumeRenderer({
                       {typeof lang === "string"
                         ? lang
                         : Array.isArray(resume.content.languages)
-                          ? ed(`languages.${index}.name`, lang.name, "Language")
-                          : lang.name || String(lang)}
+                          ? ed(`languages.${index}.name`, languageName(lang), "Language")
+                          : languageName(lang)}
                     </span>
                     {(() => {
                       // The level (a word, or 1–5 dots): on the canvas it opens a level picker.
@@ -4857,9 +4887,9 @@ export function ResumeRenderer({
         );
 
       case "awards":
-        // Royal Indigo lists awards under "Additional Information" (its skills section) —
+        // Royal Indigo lists these under "Additional Information" (its skills section) —
         // but only while that section is on the page; otherwise they'd vanish.
-        if (isRoyalIndigo && visibleSections.some((s) => s.type === "skills")) return null;
+        if (royalIndigoListsInSkills) return null;
 
         // Executive: the older sections array when it has awards, else the awards field.
         let awardsData: any[] = [];
@@ -4871,10 +4901,30 @@ export function ResumeRenderer({
 
         if (awardsData.length === 0) return null;
 
+        // A layout picked on the page (one per line, two columns, …): every part stays editable.
+        const awardsDesign =
+          executiveAwards.length === 0 && supportsListDesigns("awards", template.id) ? sectionDesignOf(resumeLayout, section.id) : null;
+        if (awardsDesign) {
+          const lines = awardsData.map((award: { title?: string; issuer?: string; date?: string; description?: string }, i: number) => {
+            const about = typeof award.description === "string" ? award.description.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : "";
+            return (
+              <>
+                {ed(`awards.${i}.title`, award.title)}
+                {award.issuer?.trim() || pathRevealed(canvas, `awards.${i}.issuer`) ? <> — {ed(`awards.${i}.issuer`, award.issuer)}</> : null}
+                {awardDate(award, i) || pathRevealed(canvas, `awards.${i}.date`) ? (
+                  <>, {edDate1(`awards.${i}.date`, awardDate(award, i))}</>
+                ) : null}
+                {about || pathRevealed(canvas, `awards.${i}.description`) ? <>: {ed(`awards.${i}.description`, about)}</> : null}
+              </>
+            );
+          });
+          return renderListDesign(section, lines, awardsDesign, isInSidebar, sidebarStyle, true);
+        }
+
         if (isCondensedRule) {
           // Same one-line style as its certificates (awards used to be left out entirely).
           const awardDetail = (award: { issuer?: string; date?: string }) =>
-            [award.issuer, award.date ? formatResumeDateForDisplay(String(award.date)) : ""].filter(Boolean).join(", ");
+            [award.issuer, formatAwardDate(award)].filter(Boolean).join(", ");
           // What it was for: the description was saved but never shown in this design.
           const awardAbout = (award: { description?: string }) =>
             typeof award.description === "string" ? award.description.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : "";
@@ -4892,18 +4942,25 @@ export function ResumeRenderer({
                 canvas && executiveAwards.length === 0
                   ? (i) => {
                       const award = awardsData[i] as { title?: string; issuer?: string; date?: string; description?: string };
-                      const detail = awardDetail(award);
                       const about = awardAbout(award);
                       return (
                         <>
                           {ed(`awards.${i}.title`, award.title)}
-                          {detail ? ` — ${detail}` : null}
-                          {/* Editable when it's plain text (editing stripped HTML would drop its formatting). */}
-                          {about ? <>: {/<[a-z]/i.test(String(award.description)) ? about : ed(`awards.${i}.description`, about)}</> : null}
+                          {/* Who gave it and when: editable on the page (they used to be plain text,
+                              so a click opened the side form instead). */}
+                          {award.issuer?.trim() || pathRevealed(canvas, `awards.${i}.issuer`) ? <> — {ed(`awards.${i}.issuer`, award.issuer)}</> : null}
+                          {awardDate(award, i) || pathRevealed(canvas, `awards.${i}.date`) ? (
+                            <>
+                              {award.issuer?.trim() ? ", " : " — "}
+                              {edDate1(`awards.${i}.date`, awardDate(award, i))}
+                            </>
+                          ) : null}
+                          {about || pathRevealed(canvas, `awards.${i}.description`) ? <>: {ed(`awards.${i}.description`, about)}</> : null}
                         </>
                       );
                     }
                   : undefined,
+                true,
               )}
             </div>
           );
@@ -4943,12 +5000,12 @@ export function ResumeRenderer({
                         <span className={`${template.id}-award-title`}>
                           {ed(`awards.${index}.title`, award.title)}
                           {/* The issuer was saved but never shown here. */}
-                          {award.issuer?.trim() || pathRevealed(canvas, `awards.${index}.issuer`) ? <>, {ed(`awards.${index}.issuer`, award.issuer)}</> : null}.
+                          {award.issuer?.trim() || pathRevealed(canvas, `awards.${index}.issuer`) ? <>, {ed(`awards.${index}.issuer`, award.issuer)}</> : null}
+                          {/* So was the date. */}
+                          {awardDate(award, index) || pathRevealed(canvas, `awards.${index}.date`) ? <>, {edDate1(`awards.${index}.date`, awardDate(award, index))}</> : null}.
                         </span>
                       )}{" "}
-                      {typeof award.description === "string" && !/<[a-z]/i.test(award.description)
-                        ? ed(`awards.${index}.description`, award.description)
-                        : description}
+                      {ed(`awards.${index}.description`, description)}
                     </li>
                   );
                 })}
@@ -5011,7 +5068,7 @@ export function ResumeRenderer({
                   >
                     {ed(`awards.${index}.title`, award.title)}
                   </div>
-                  {(award.issuer || award.date || pathRevealed(canvas, `awards.${index}.issuer`)) && (
+                  {(award.issuer || awardDate(award, index) || pathRevealed(canvas, `awards.${index}.issuer`)) && (
                     <div
                       className={`${template.id}-award-organization`}
                       style={{
@@ -5022,7 +5079,7 @@ export function ResumeRenderer({
                       }}
                     >
                       {ed(`awards.${index}.issuer`, award.issuer)}
-                      {(award.date || pathRevealed(canvas, `awards.${index}.date`)) ? <>{award.issuer || canvas ? ", " : ""}{edDate1(`awards.${index}.date`, formatResumeDateForDisplay(String(award.date ?? "")))}</> : null}
+                      {(awardDate(award, index) || pathRevealed(canvas, `awards.${index}.date`)) ? <>{award.issuer || pathRevealed(canvas, `awards.${index}.issuer`) ? ", " : ""}{edDate1(`awards.${index}.date`, awardDate(award, index))}</> : null}
                     </div>
                   )}
                   {(hasText(award.description) || revealEntry(section.id, index)) && (
@@ -5052,7 +5109,7 @@ export function ResumeRenderer({
         );
 
       case "certificates":
-        if (isRoyalIndigo) return null;
+        if (royalIndigoListsInSkills) return null;
 
         // Handle both executive (sections array) and other templates (direct certificates array)
         let certificatesData: any[] = [];
@@ -5095,11 +5152,22 @@ export function ResumeRenderer({
           // The issue date was saved but never shown here: "Name — Issuer (03/2022)".
           const certDate = (cert: { issueDate?: string } | string) =>
             typeof cert === "object" && cert !== null && cert.issueDate ? formatResumeDateForDisplay(String(cert.issueDate)) : "";
+          // Expiry, credential ID and link were saved (classic editor) but never shown here.
+          // `all`: the empty ones too, to fill in on the page.
+          const certExtras = (cert: { expiryDate?: string; certificateId?: string; link?: string } | string, all = false) => {
+            if (typeof cert !== "object" || cert === null) return [] as { key: string; label: string; value: string }[];
+            const extras: { key: string; label: string; value: string }[] = [];
+            if (cert.expiryDate || all) extras.push({ key: "expiryDate", label: "Expires ", value: formatResumeDateForDisplay(String(cert.expiryDate ?? "")) });
+            if (cert.certificateId?.trim() || all) extras.push({ key: "certificateId", label: "ID: ", value: cert.certificateId?.trim() ?? "" });
+            if (cert.link?.trim() || all) extras.push({ key: "link", label: "", value: cert.link?.trim() ?? "" });
+            return extras;
+          };
           const certificateNames = certificatesData.map(
-            (cert: { name?: string; title?: string; issuer?: string; issueDate?: string }) => {
-              const base = [cert.name || cert.title || String(cert), certIssuer(cert)].filter(Boolean).join(" — ");
+            (cert: { name?: string; title?: string; issuer?: string; issueDate?: string; expiryDate?: string; certificateId?: string; link?: string }) => {
+              const base = [typeof cert === "string" ? cert : cert.name || cert.title, certIssuer(cert)].filter(Boolean).join(" — ");
               const date = certDate(cert);
-              return date ? `${base} (${date})` : base;
+              const extras = certExtras(cert).map((x) => `${x.label}${x.value}`);
+              return [date ? `${base} (${date})` : base, ...extras].join(" · ");
             },
           );
           return (
@@ -5113,19 +5181,27 @@ export function ResumeRenderer({
                 `${template.id}-inline-list`,
                 canvas
                   ? (i, label) => {
-                      const cert = certificatesData[i] as { name?: string; title?: string; issuer?: string; issueDate?: string } | string;
+                      const cert = certificatesData[i] as { name?: string; title?: string; issuer?: string; issueDate?: string; expiryDate?: string; certificateId?: string; link?: string } | string;
                       if (typeof cert !== "object" || cert === null) return label;
                       const issuer = certIssuer(cert);
                       const date = certDate(cert);
                       return (
                         <>
                           {ed(`certificates.${i}.${cert.title !== undefined || !cert.name ? "title" : "name"}`, cert.title || cert.name)}
-                          {issuer ? <> — {ed(`certificates.${i}.issuer`, issuer)}</> : null}
-                          {date ? <> ({edDate1(`certificates.${i}.issueDate`, date)})</> : null}
+                          {issuer || pathRevealed(canvas, `certificates.${i}.issuer`) ? <> — {ed(`certificates.${i}.issuer`, issuer)}</> : null}
+                          {date || pathRevealed(canvas, `certificates.${i}.issueDate`) ? <> ({edDate1(`certificates.${i}.issueDate`, date)})</> : null}
+                          {certExtras(cert, pathRevealed(canvas, `certificates.${i}.link`)).map((x) => (
+                            <React.Fragment key={x.key}>
+                              {" · "}
+                              {x.label}
+                              {x.key === "expiryDate" ? edDate1(`certificates.${i}.expiryDate`, x.value) : ed(`certificates.${i}.${x.key}`, x.value)}
+                            </React.Fragment>
+                          ))}
                         </>
                       );
                     }
                   : undefined,
+                true,
               )}
             </div>
           );
@@ -5160,15 +5236,20 @@ export function ResumeRenderer({
                       {ed(`certificates.${index}.issuer`, cert.issuer)}
                       {(cert.issueDate || pathRevealed(canvas, `certificates.${index}.issueDate`)) ? (
                         <>
-                          {cert.issuer || canvas ? " • " : ""}
+                          {cert.issuer || pathRevealed(canvas, `certificates.${index}.issuer`) ? " • " : ""}
                           {edDate1(`certificates.${index}.issueDate`, formatResumeDateForDisplay(String(cert.issueDate ?? "")))}
                         </>
                       ) : null}
                       {/* Was printed raw ("2025-02"), not in the resume's date style. */}
-                      {cert.expiryDate && ` - ${formatResumeDateForDisplay(String(cert.expiryDate))}`}
+                      {cert.expiryDate || pathRevealed(canvas, `certificates.${index}.expiryDate`) ? (
+                        <>
+                          {cert.issueDate || pathRevealed(canvas, `certificates.${index}.issueDate`) ? " - " : `${cert.issuer ? " • " : ""}Expires `}
+                          {edDate1(`certificates.${index}.expiryDate`, formatResumeDateForDisplay(String(cert.expiryDate ?? "")), "Add expiry date")}
+                        </>
+                      ) : null}
                     </div>
                   ) : null}
-                  {cert.certificateId && (
+                  {(cert.certificateId || pathRevealed(canvas, `certificates.${index}.certificateId`)) && (
                     <div
                       style={{
                         fontSize: `${templateStyle.fontSize.small}px`,
@@ -5279,7 +5360,8 @@ export function ResumeRenderer({
                       lineHeight: "1.4",
                     }}
                   >
-                    •{" "}
+                    {/* Same marker as this design's experience bullets ("-" in Condensed Rule). */}
+                    {isCondensedRule ? "-" : "•"}{" "}
                     {typeof achievement === "string"
                       ? ed(`achievements.${index}`, achievement)
                       : achievement.title || pathRevealed(canvas, `achievements.${index}.title`)
@@ -5321,11 +5403,11 @@ export function ResumeRenderer({
         }
 
         if (isAmberEdge || isMeridian) {
-          const additionalItems: { label: string; value: string }[] = [];
+          const additionalItems: { label: string; value: string; type?: string }[] = [];
           // Languages / certificates are listed here only when they have no section of their
-          // own on the page (they used to print twice), and interests are always interests
+          // own (they used to print twice, or while switched off), and interests are always interests
           // (with no certificates they were printed as "Certifications").
-          const shownTypes = new Set(visibleSections.map((s) => s.type));
+          const shownTypes = new Set(displaySections.map((s) => s.type));
 
           const languagesData = Array.isArray(resume.content.languages)
             ? resume.content.languages
@@ -5334,13 +5416,12 @@ export function ResumeRenderer({
             ? ""
             : languagesData
                 .map((lang) => {
-                  const name =
-                    typeof lang === "string" ? lang : lang.name || String(lang);
+                  const name = languageName(lang);
                   const level =
                     typeof lang === "object" && lang !== null
                       ? Number((lang as { level?: number }).level)
                       : undefined;
-                  if (level !== undefined && Number.isFinite(level) && level > 0) {
+                  if (name && level !== undefined && Number.isFinite(level) && level > 0) {
                     return `${name} (${level}/5)`;
                   }
                   return name;
@@ -5349,7 +5430,7 @@ export function ResumeRenderer({
                 .join(", ");
 
           if (languageText) {
-            additionalItems.push({ label: "Languages", value: languageText });
+            additionalItems.push({ label: "Languages", type: "languages", value: languageText });
           }
 
           const certificatesData = shownTypes.has("certificates") ? [] : resume.content.certificates || [];
@@ -5368,7 +5449,7 @@ export function ResumeRenderer({
               : "";
 
           if (certificateText) {
-            additionalItems.push({ label: "Certifications", value: certificateText });
+            additionalItems.push({ label: "Certifications", type: "certificates", value: certificateText });
           }
           if (interestsText) {
             additionalItems.push({ label: "Interests", value: interestsText });
@@ -5389,6 +5470,7 @@ export function ResumeRenderer({
             if (awardsActivityText) {
               additionalItems.push({
                 label: "Awards/Activities",
+                type: "achievements",
                 value: awardsActivityText,
               });
             }
@@ -5417,11 +5499,12 @@ export function ResumeRenderer({
                     <li
                       key={`${item.label}-${index}`}
                       data-item-id={`additional-${section.id}-${index}`}
+                      data-rx-tags={canvas ? item.type : undefined}
                     >
                       <span className={`${template.id}-skill-label`}>
                         {item.label}:
                       </span>{" "}
-                      {item.value}
+                      {plainText(item.value)}
                     </li>
                   ))}
                 </ul>
@@ -5464,7 +5547,7 @@ export function ResumeRenderer({
             <div
               style={{
                 fontSize: `${templateStyle.fontSize.body}px`,
-                color: templateStyle.colors.text,
+                color: isInSidebar ? templateStyle.colors.sidebarText : templateStyle.colors.text,
                 lineHeight: "1.4",
               }}
             >
@@ -5475,7 +5558,7 @@ export function ResumeRenderer({
                   dangerouslySetInnerHTML={stableHtml(interestsRaw)}
                 />
               ) : Array.isArray(interestsRaw) ? (
-                interestsRaw.join(", ")
+                interestsRaw.map(plainText).join(", ")
               ) : null}
             </div>
           </div>
@@ -5554,7 +5637,7 @@ export function ResumeRenderer({
                       {ed(`courses.${index}.${course.institution || !course.provider ? "institution" : "provider"}`, course.institution || course.provider)}
                       {(course.date || pathRevealed(canvas, `courses.${index}.date`)) ? (
                         <>
-                          {course.institution || course.provider || canvas ? " • " : ""}
+                          {course.institution || course.provider || pathRevealed(canvas, `courses.${index}.institution`) ? " • " : ""}
                           {edDate1(`courses.${index}.date`, formatResumeDateForDisplay(String(course.date ?? "")))}
                         </>
                       ) : null}
@@ -5650,7 +5733,7 @@ export function ResumeRenderer({
                     }}
                   >
                     {ed(`publications.${index}.publisher`, pub.publisher)}
-                    {(pub.date || pathRevealed(canvas, `publications.${index}.date`)) ? <> • {edDate1(`publications.${index}.date`, formatResumeDateForDisplay(String(pub.date ?? "")))}</> : null}
+                    {(pub.date || pathRevealed(canvas, `publications.${index}.date`)) ? <>{pub.publisher || pathRevealed(canvas, `publications.${index}.publisher`) ? " • " : ""}{edDate1(`publications.${index}.date`, formatResumeDateForDisplay(String(pub.date ?? "")))}</> : null}
                   </div>
                   {(pub.link || pathRevealed(canvas, `publications.${index}.link`)) && (
                     <div
@@ -5740,7 +5823,7 @@ export function ResumeRenderer({
                     {ed(`references.${index}.position`, ref.position)}
                     {(ref.company || pathRevealed(canvas, `references.${index}.company`)) ? <> at {ed(`references.${index}.company`, ref.company)}</> : null}
                   </div>
-                  {(ref.email || ref.phone) && (
+                  {(ref.email || ref.phone || revealEntry(section.id, index)) && (
                     <div
                       style={{
                         fontSize: `${templateStyle.fontSize.body}px`,
@@ -5749,9 +5832,9 @@ export function ResumeRenderer({
                           : templateStyle.colors.text,
                       }}
                     >
-                      {ref.email && ed(`references.${index}.email`, ref.email)}
-                      {ref.email && ref.phone && " • "}
-                      {ref.phone && ed(`references.${index}.phone`, ref.phone)}
+                      {(ref.email || revealEntry(section.id, index)) && ed(`references.${index}.email`, ref.email)}
+                      {((ref.email && ref.phone) || revealEntry(section.id, index)) && " • "}
+                      {(ref.phone || revealEntry(section.id, index)) && ed(`references.${index}.phone`, ref.phone)}
                     </div>
                   )}
                 </div>
@@ -5779,22 +5862,8 @@ export function ResumeRenderer({
           (cs: any) => cs.id === section.id,
         );
 
-        if (!customSectionData) {
-          console.warn(
-            `⚠️ Custom section data not found for section ID: ${section.id}`,
-          );
-          return null;
-        }
-
-        if (
-          !customSectionData.content ||
-          customSectionData.content.trim() === ""
-        ) {
-          console.warn(
-            `⚠️ Custom section has no content for section ID: ${section.id}`,
-          );
-          return null;
-        }
+        // Empty: nothing to print; on the canvas keep a slot to write into.
+        if (!customSectionData?.content?.trim() && !canvas) return null;
 
         return (
           <div
@@ -5823,7 +5892,7 @@ export function ResumeRenderer({
                   : templateStyle.colors.text,
               }}
               className="resume-content"
-              {...rich(`@custom:${section.id}`)} dangerouslySetInnerHTML={stableHtml({ __html: customSectionData.content })}
+              {...rich(`@custom:${section.id}`, "Write something here")} dangerouslySetInnerHTML={stableHtml(customSectionData?.content ?? "")}
             />
           </div>
         );
@@ -5950,9 +6019,13 @@ export function ResumeRenderer({
   const isAtlanticBlueTwoColumn =
     template.id === "atlantic-blue" && templateStyle.headerStyle === "two-column";
 
+  // A font picked in Style that isn't the design's own: it goes over the fonts the design's
+  // stylesheet names for headings, names and dates.
+  const pickedFont = !!ownFontFamily && !sameFontFamily(ownFontFamily, baseTemplateStyle.fontFamily);
+
   return (
     <div
-      className={`resume-content ${template.id}-template`}
+      className={`resume-content ${template.id}-template${pickedFont ? " resume-own-font" : ""}`}
       style={{
         width: "210mm",
         minHeight: "auto",
@@ -5997,26 +6070,24 @@ export function ResumeRenderer({
           }
           .confident-grid-template .resume-content.confident-grid-description ul > li,
           .confident-grid-template .resume-content.confident-grid-project-description ul > li {
-            display: flex !important;
-            align-items: flex-start !important;
-            gap: 0.35em !important;
+            /* Not flex: bold text or a link in a bullet became a column of its own. */
+            display: block !important;
             list-style: none !important;
-            padding-left: 0 !important;
+            padding-left: 0.68em !important;
           }
           .confident-grid-template .resume-content.confident-grid-description ul > li::before,
           .confident-grid-template .resume-content.confident-grid-project-description ul > li::before {
             content: "-" !important;
-            flex-shrink: 0 !important;
+            float: left !important;
+            margin-left: -0.68em !important;
           }
           .confident-grid-template .resume-content.confident-grid-description li > p,
           .confident-grid-template .resume-content.confident-grid-project-description li > p {
             margin: 0 !important;
-            flex: 1 !important;
-            min-width: 0 !important;
           }
           .confident-grid-template .confident-grid-section-header,
           .confident-grid-template h2[data-section-header] {
-            font-size: 12px !important;
+            font-size: var(--resume-section-header-font-size, 12px) !important;
             font-weight: 700 !important;
             font-family: Arial, Helvetica, sans-serif !important;
             color: #000000 !important;
@@ -6029,12 +6100,12 @@ export function ResumeRenderer({
             background-color: #d8e5ec !important;
           }
           .confident-grid-template .confident-grid-name {
-            font-size: 26px !important;
+            font-size: var(--resume-heading-font-size, 26px) !important;
             font-weight: 700 !important;
             color: #000000 !important;
           }
           .confident-grid-template .confident-grid-job-title {
-            font-size: 13px !important;
+            font-size: var(--resume-subheading-font-size, 13px) !important;
             font-weight: 400 !important;
             color: #000000 !important;
           }
@@ -6061,20 +6132,17 @@ export function ResumeRenderer({
             margin: 2px 0 0 0 !important;
           }
           .condensed-rule-template .resume-content.condensed-rule-description ul > li {
-            display: flex !important;
-            align-items: flex-start !important;
-            gap: 0.35em !important;
+            display: block !important;
             list-style: none !important;
-            padding-left: 0 !important;
+            padding-left: 0.66em !important;
           }
           .condensed-rule-template .resume-content.condensed-rule-description ul > li::before {
             content: "-" !important;
-            flex-shrink: 0 !important;
+            float: left !important;
+            margin-left: -0.66em !important;
           }
           .condensed-rule-template .resume-content.condensed-rule-description li > p {
             margin: 0 !important;
-            flex: 1 !important;
-            min-width: 0 !important;
           }
           .condensed-rule-template .condensed-rule-company,
           .condensed-rule-template .condensed-rule-degree,
@@ -6085,7 +6153,7 @@ export function ResumeRenderer({
           }
           .condensed-rule-template .condensed-rule-section-header,
           .condensed-rule-template h2[data-section-header] {
-            font-size: 11px !important;
+            font-size: var(--resume-section-header-font-size, 11px) !important;
             font-weight: 700 !important;
             font-style: normal !important;
             font-family: Calibri, "Segoe UI", Arial, sans-serif !important;
@@ -6187,7 +6255,7 @@ export function ResumeRenderer({
           }
           .royal-indigo-template .royal-indigo-section-header,
           .royal-indigo-template h2[data-section-header] {
-            font-size: 13px !important;
+            font-size: var(--resume-section-header-font-size, 13px) !important;
             font-weight: 700 !important;
             font-style: normal !important;
             font-family: Arial, Helvetica, sans-serif !important;
@@ -6205,7 +6273,7 @@ export function ResumeRenderer({
             padding-top: 8px !important;
           }
           .royal-indigo-template .royal-indigo-name {
-            font-size: 30px !important;
+            font-size: var(--resume-heading-font-size, 30px) !important;
             font-weight: 700 !important;
             color: #5b3fa0 !important;
             text-transform: uppercase !important;
@@ -6232,7 +6300,7 @@ export function ResumeRenderer({
           }
           .royal-indigo-template .royal-indigo-job-date,
           .royal-indigo-template .royal-indigo-education-date {
-            font-size: 11px !important;
+            font-size: calc(var(--resume-small-font-size, 10px) + 1px) !important;
             font-weight: 700 !important;
             color: #1f2937 !important;
           }
@@ -6251,6 +6319,7 @@ export function ResumeRenderer({
             padding-left: 18px !important;
             list-style-type: disc !important;
           }
+          ${pickedFont ? ".resume-own-font.resume-own-font.resume-own-font.resume-own-font * { font-family: inherit !important; }" : ""}
           .resume-content a:not(.no-underline) { text-decoration: underline !important; color: inherit; }
           .resume-content a.no-underline { text-decoration: none !important; color: inherit; }
         `),
@@ -6280,7 +6349,15 @@ export function ResumeRenderer({
               ? // The Style panel's column widths drive the sidebar (and its background band).
                 ({ "--ab-sidebar-width-pct": `${effectiveResumeLayout.columnWidths?.left || 40}%` } as React.CSSProperties)
               : isSaffronLine || isConfidentGrid
-                ? { display: "flex", alignItems: "flex-start" }
+                ? ({
+                    display: "flex",
+                    alignItems: "flex-start",
+                    // Their stylesheets fix the widths: these replace them.
+                    ...(ownColumnWidths && {
+                      "--own-left-width": `${ownColumnWidths.left}%`,
+                      "--own-right-width": `${ownColumnWidths.right}%`,
+                    }),
+                  } as React.CSSProperties)
                 : { display: "flex", minHeight: "270mm" }
           }
         >

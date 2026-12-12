@@ -300,6 +300,14 @@ export function tailoredResumeTitle(title?: string, company?: string): string {
   return base.slice(0, 80);
 }
 
+/** "My Resume — tailored", then "— tailored 2", "— tailored 3": `taken` are the person's other titles. */
+export function tailoredCopyTitle(title: string | undefined, taken: string[]): string {
+  const first = `${(title?.trim() || "Resume").replace(/ — tailored( \d+)?$/, "")} — tailored`;
+  let name = first;
+  for (let n = 2; taken.includes(name); n++) name = `${first} ${n}`;
+  return name;
+}
+
 export function normalizeCapturedJob(
   capture: PendingJobCapture,
 ): PendingJobCapture {

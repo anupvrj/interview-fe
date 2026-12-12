@@ -1,3 +1,4 @@
+import { readContextCookie } from "@/lib/b2b/context";
 import type { LucideIcon } from "lucide-react";
 import {
   Shield,
@@ -67,7 +68,13 @@ export function deriveAvailableRoles(
     roles.push("super_admin");
     if (profile.institutionId) roles.push("institution_admin");
   }
-  if (profile?.accessRole === "institution_admin")
+  // Every institute staff role (placement head, coordinator, faculty) works in the institute
+  // workspace; what each can see inside it is decided by its permissions.
+  if (
+    profile?.accessRole === "institution_admin" ||
+    profile?.accessRole === "institution_interview_manager" ||
+    profile?.accessRole === "institution_moderator"
+  )
     roles.push("institution_admin");
   if (profile?.peer?.interviewerStatus === "approved")
     roles.push("interviewer");
@@ -287,11 +294,26 @@ export function resolveInitialActiveRole(
   const roles = deriveAvailableRoles(profile);
   const stored = readStoredRole(userId);
   if (stored && roles.includes(stored)) return stored;
+  // Remembered in the context cookie too (survives cleared browser storage).
+  const ctx = readContextCookie();
+  if (ctx === "institute" && roles.includes("institution_admin")) return "institution_admin";
+  if (ctx === "personal" && roles.includes("candidate") && !roles.includes("super_admin")) return "candidate";
   if (roles.length === 1) {
     writeStoredRole(userId, roles[0]);
     return roles[0];
   }
+  // Institute staff start in the institute workspace; they can still switch from the header.
+  const staffDefault = defaultStaffRole(roles);
+  if (staffDefault) {
+    writeStoredRole(userId, staffDefault);
+    return staffDefault;
+  }
   return null;
+}
+
+/** Institute staff (not super admins) go straight to the institute workspace instead of a chooser. */
+export function defaultStaffRole(roles: ActiveRole[]): ActiveRole | null {
+  return roles.includes("institution_admin") && !roles.includes("super_admin") ? "institution_admin" : null;
 }
 
 /** When the URL implies a role view (e.g. super-admin tools), return it if allowed. */

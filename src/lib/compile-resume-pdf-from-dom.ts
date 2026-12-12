@@ -1,10 +1,13 @@
-import { generateResumePdfViaServer } from "@/lib/resume-pdf-export";
-import { resumeApi } from "@/lib/api";
+import { fetchTemplateCssForPdf, generateResumePdfViaServer } from "@/lib/resume-pdf-export";
 import { debugResumePagination } from "@/lib/debug-resume-pagination";
 import { fetchPdfBlobFromUrl } from "@/lib/download-pdf";
 import { isPdfOverAtsLimit } from "@/lib/resume-pdf-budget";
 import { waitForResumePaginationSettled } from "@/lib/wait-for-resume-pagination";
 
+/**
+ * The resume on screen as a PDF made by the server: real text an ATS can read. If that fails it
+ * throws, so the person can be told and try again (never a picture of the page instead).
+ */
 export async function compileResumePdfFromPreviewContainer(options: {
   resumeId: string;
   templateId: string;
@@ -15,14 +18,13 @@ export async function compileResumePdfFromPreviewContainer(options: {
     left: number;
     right: number;
   };
-  filename: string;
-  /**
-   * Only a server-made (text) PDF will do — e.g. a hackathon submission: if the server
-   * can't make it, throw instead of falling back to the screenshot PDF ATS can't read.
-   */
-  requireServerPdf?: boolean;
+  /** The page has been copied: it may change, or be left, while the server makes the PDF. */
+  onCaptured?: () => void;
 }): Promise<{ blob: Blob | null; downloadUrl: string | null }> {
-  const { resumeId, templateId, previewContainerId, padding, filename, requireServerPdf } = options;
+  const { resumeId, templateId, previewContainerId, padding, onCaptured } = options;
+  // Fetched while the page settles; a failure is reported where it is used.
+  const templateCSS = fetchTemplateCssForPdf(templateId);
+  templateCSS.catch(() => undefined);
   await waitForResumePaginationSettled(previewContainerId);
 
   const page1Element = document.getElementById(previewContainerId);
@@ -32,6 +34,9 @@ export async function compileResumePdfFromPreviewContainer(options: {
     page1Element.style.transform = "scale(1)";
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
+  const restoreZoom = () => {
+    if (page1Element && originalTransform) page1Element.style.transform = originalTransform;
+  };
 
   try {
     const allPageElements: HTMLElement[] = [];
@@ -74,59 +79,42 @@ export async function compileResumePdfFromPreviewContainer(options: {
       await (document as Document & { fonts: FontFaceSet }).fonts.ready;
     }
 
+    debugResumePagination("compile:pdfStart", {
+      path: "server",
+      pageCount: allPageElements.length,
+    });
+    const result = await generateResumePdfViaServer({
+      resumeId,
+      pageElements: allPageElements,
+      padding,
+      templateCSS,
+      onCaptured: () => {
+        restoreZoom();
+        onCaptured?.();
+      },
+    });
+    // The server made and saved a text PDF. Reading it back can still fail (S3 not
+    // answering yet, CORS — the "404" pair seen on Save and return). Retry once, else
+    // return just the link.
+    let serverBlob: Blob;
     try {
-      debugResumePagination("compile:pdfStart", {
-        path: "server",
-        pageCount: allPageElements.length,
-      });
-      const result = await generateResumePdfViaServer({
-        resumeId,
-        templateId,
-        pageElements: allPageElements,
-        padding,
-      });
-      // The server made and saved a text PDF. Reading it back can still fail (S3 not
-      // answering yet, CORS — the "404" pair seen on Save and return); that must not
-      // replace it with the screenshot PDF below. Retry once, else return just the link.
-      let serverBlob: Blob;
+      serverBlob = await fetchPdfBlobFromUrl(result.downloadUrl);
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
       try {
         serverBlob = await fetchPdfBlobFromUrl(result.downloadUrl);
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, 1200));
-        try {
-          serverBlob = await fetchPdfBlobFromUrl(result.downloadUrl);
-        } catch (readBackErr) {
-          console.warn("Server PDF saved; reading it back failed, continuing with its link:", readBackErr);
-          return { blob: null, downloadUrl: result.downloadUrl };
-        }
+      } catch (readBackErr) {
+        console.warn("Server PDF saved; reading it back failed, continuing with its link:", readBackErr);
+        return { blob: null, downloadUrl: result.downloadUrl };
       }
-      // Always keep the server PDF: it has real, selectable text that applicant tracking
-      // systems can read. The server already shrinks oversized images, so it is rarely over
-      // 2 MB; a screenshot PDF would be smaller but unreadable to an ATS.
-      if (isPdfOverAtsLimit(serverBlob.size)) {
-        console.warn(`Server PDF is ${serverBlob.size} bytes (over 2MB); keeping it for its text layer.`);
-      }
-      debugResumePagination("compile:pdfDone", { path: "server" });
-      return { blob: serverBlob, downloadUrl: result.downloadUrl };
-    } catch (serverErr) {
-      if (requireServerPdf) throw serverErr;
-      console.warn("Server PDF failed, falling back to client html2canvas:", serverErr);
     }
-
-    const { generatePDFFromPages, uploadPDFToS3 } = await import(
-      "@/lib/pdf-generator"
-    );
-    const localPdfBlob = await generatePDFFromPages(allPageElements, {
-      filename,
-    });
-    const { uploadUrl, s3Key } = await resumeApi.getPresignedUploadUrl(resumeId);
-    await uploadPDFToS3(localPdfBlob, uploadUrl);
-    const confirm = await resumeApi.confirmPDFUpload(resumeId, s3Key);
-    debugResumePagination("compile:pdfDone", { path: "client" });
-    return { blob: localPdfBlob, downloadUrl: confirm.downloadUrl };
+    // The server already shrinks oversized images, so it is rarely over 2 MB.
+    if (isPdfOverAtsLimit(serverBlob.size)) {
+      console.warn(`Server PDF is ${serverBlob.size} bytes (over 2MB).`);
+    }
+    debugResumePagination("compile:pdfDone", { path: "server" });
+    return { blob: serverBlob, downloadUrl: result.downloadUrl };
   } finally {
-    if (page1Element && originalTransform) {
-      page1Element.style.transform = originalTransform;
-    }
+    restoreZoom();
   }
 }

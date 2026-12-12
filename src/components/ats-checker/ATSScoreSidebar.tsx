@@ -105,7 +105,8 @@ export function ATSScoreSidebar({
       <div className="space-y-2">
         {CATEGORY_ORDER.map((catId) => {
           const cat = categories[catId];
-          if (!cat) return null;
+          // Every check in it switched off by Super Admin: nothing to show.
+          if (!cat || !cat.checks.length) return null;
           const isOpen = expanded[catId];
           const activeChecks = cat.checks.filter((c) => c.status !== "skipped");
           const displayScore =

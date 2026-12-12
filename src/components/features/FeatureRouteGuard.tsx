@@ -16,8 +16,13 @@ import { isInstitutionProductEnabled } from "@/lib/institution-flags";
 export function FeatureRouteGuard({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { matchPath, isLoading } = usePlatformFeatures();
-  const { canUsePlatformFeature, loading: entitlementsLoading } =
-    useEntitlements();
+  const {
+    canUsePlatformFeature,
+    loading: entitlementsLoading,
+    data: entitlements,
+  } = useEntitlements();
+  // Institute workspace: a feature outside the contract is the institute's call, not an upgrade.
+  const workspace = entitlements?.workspace ?? null;
   const roleCtx = useActiveRole();
   const accessRole = roleCtx?.profile?.accessRole ?? null;
   const activeRole = roleCtx?.activeRole ?? null;
@@ -63,14 +68,18 @@ export function FeatureRouteGuard({ children }: { children: ReactNode }) {
   return (
     <FeatureUnavailable
       title={
-        planLocked
+        planLocked && workspace
+          ? `${feature.name} isn't part of your institute plan`
+          : planLocked
           ? `${feature.name} is not in your plan`
           : instituteLocked
             ? `${feature.name} is not enabled for your institute`
             : feature.unavailableTitle
       }
       message={
-        planLocked
+        planLocked && workspace
+          ? `Your plan is managed by ${workspace.institution.name}. Contact your placement office if you need it.`
+          : planLocked
           ? `Upgrade your plan to use ${feature.name}.`
           : instituteLocked
             ? `Your institute has not enabled ${feature.name}.`

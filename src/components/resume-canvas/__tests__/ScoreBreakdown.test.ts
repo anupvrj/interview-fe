@@ -20,8 +20,25 @@ describe("scoreParts", () => {
       suggestions: [],
     } as unknown as ATSReportV3;
     const parts = Object.fromEntries(scoreParts(report).map((p) => [p.id, p]));
-    expect(parts.parse).toMatchObject({ score: 90, issues: 1 });
-    expect(parts.content).toMatchObject({ score: 80, issues: 2 });
+    expect(parts.parse).toMatchObject({ score: 90 });
+    expect(parts.content).toMatchObject({ score: 80 });
     expect(parts.keywords.score).toBeNull();
+  });
+
+  it("leaves out checks the score doesn't count: skipped ones and tips", () => {
+    const report = {
+      categories: {
+        content: {
+          checks: [
+            check("spellingGrammar", 90),
+            { ...check("repetition", 0, 2), status: "skipped" },
+            { ...check("quantifyingImpact", 0, 4), advisory: true },
+            // Its AI answer failed: the engine scores it 0, so it counts here too.
+            { ...check("credibility", 0, 1), status: "fail" },
+          ],
+        },
+      },
+    } as unknown as ATSReportV3;
+    expect(scoreParts(report).find((p) => p.id === "content")).toMatchObject({ score: 45 });
   });
 });

@@ -28,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { resumeApi, type Resume } from "@/lib/api";
-import { downloadPdfFromUrl, fetchPdfBlobFromUrl, resumePdfFilenameFromResume } from "@/lib/download-pdf";
+import { downloadPdfFromUrl, fetchPdfBlobFromUrl, resumePdfFilenameFromResume, resumeTitleFromDownload } from "@/lib/download-pdf";
 import {
   ensureExtensionSession,
   notifyExtensionResumeCompiled,
@@ -36,11 +36,12 @@ import {
   resolveExtensionJobLink,
 } from "@/lib/extension-resume-sync";
 import { fetchResumePlaceholderIssues, type ResumePlaceholderIssue } from "@/lib/resume-placeholder-check";
-import { dismissReviewReminder, shouldShowReviewReminder } from "@/lib/resume-review-reminder";
+import { clearNewResumeDraft } from "@/lib/resumeBuilderFlow";
 import { cn } from "@/lib/utils";
 import { TEMPLATES_CATALOG } from "@/configs/resume-templates/templates-catalog";
 import { arrangeResumeTemplates, useResumeTemplateAvailability, useTemplateDisplayName } from "@/lib/resume-template-availability";
 import { useResumesQuery } from "@/hooks/queries/useResumesQuery";
+import { useFreshResumePictures } from "@/hooks/useFreshResumePictures";
 import { useDashboardInvalidation } from "@/hooks/useDashboardInvalidation";
 import { useEntitlements } from "@/hooks/useEntitlements";
 import { ExtensionSyncedDialog } from "@/components/chrome-extension/ExtensionSyncedDialog";
@@ -50,6 +51,8 @@ import { DashboardResumesList } from "@/components/dashboard/DashboardResumesLis
 import { TrialUpsellDialog } from "@/components/upsell/TrialUpsellDialog";
 import { PlaceholderDataDialog } from "@/components/resume-editor/PlaceholderDataDialog";
 import { Mono } from "@/components/marketing-2026/primitives";
+import { instituteResumeIntro, useResumePolicyGuard } from "@/components/b2b/student/ResumePolicyGuard";
+import { ResumeAllowance, ResumeCreateBlockedNotice } from "@/components/b2b/student/ResumePolicyNotice";
 import { dash2026Scope, EASE, Eyebrow } from "./ui";
 
 const PAGE = 14; // plus the "new resume" tile = three full rows of five
@@ -108,9 +111,13 @@ export function ResumesHome() {
   const searchParams = useSearchParams();
   const extensionSyncMode = searchParams.get("extensionSync") === "1";
   const extensionConnectMode = searchParams.get("extensionConnect") === "1";
-  const { data: resumes = [], isLoading: loading } = useResumesQuery();
+  const { data: resumes = [], isLoading: loading, isLoadingError, isFetching, refetch } = useResumesQuery();
+  useFreshResumePictures(resumes, isFetching, refetch);
   const { invalidate } = useDashboardInvalidation();
   const { canUse, data: entitlements } = useEntitlements();
+  // Institute workspace: the institute's rules instead of the personal plan (no upsell there).
+  const resumePolicy = useResumePolicyGuard();
+  const createBlock = resumePolicy.createBlock;
   const { disabledTemplateIds, templateOrder, overrides: templateEdits, ready: templatesReady } = useResumeTemplateAvailability();
   const starterTemplates = useMemo(
     () => arrangeResumeTemplates(popularFirst, { disabledTemplateIds, templateOrder, overrides: templateEdits }).slice(0, STARTER_COUNT),
@@ -180,8 +187,13 @@ export function ResumesHome() {
 
   // ── actions (same behaviour as the legacy page)
   const createResume = async (templateId?: string) => {
-    if (!user) return;
+    if (!user || createBlock) return;
+    clearNewResumeDraft(); // a new one, not the one they left half-way
     const target = templateId ? `/dashboard/resumes/new?template=${encodeURIComponent(templateId)}&skipTemplate=true` : "/dashboard/resumes/new";
+    if (resumePolicy.institute) {
+      router.push(target); // the institute's limit is already applied above; the server re-checks it
+      return;
+    }
     try {
       setCheckingLimit(true);
       const limit = await resumeApi.checkResumeLimit();
@@ -221,7 +233,7 @@ export function ResumesHome() {
       await invalidate(["resumes"]);
     } catch (error) {
       console.error("Error duplicating resume:", error);
-      alert("Failed to duplicate resume. Please try again.");
+      if (!resumePolicy.handleRefusal(error)) alert("Failed to duplicate resume. Please try again.");
     } finally {
       setDuplicatingId(null);
     }
@@ -268,17 +280,24 @@ export function ResumesHome() {
     try {
       setDownloadingId(resumeId);
       const pdfUrl = await resumeApi.downloadPDF(resumeId);
-      await downloadPdfFromUrl(pdfUrl, resumePdfFilenameFromResume(resumes.find((r) => r.resumeId === resumeId)));
+      const listed = resumes.find((r) => r.resumeId === resumeId);
+      const fileName = resumePdfFilenameFromResume(listed);
+      await downloadPdfFromUrl(pdfUrl, fileName);
+      // "My Resume" takes the name of its file, as in the editor.
+      const title = resumeTitleFromDownload(listed, fileName);
+      if (title) {
+        await resumeApi.update(resumeId, { title }).then(() => invalidate(["resumes"])).catch((error) => console.error("Renaming the resume failed:", error));
+      }
     } catch (error: any) {
       console.error("Error downloading PDF:", error);
-      if (error.response?.status === 403 && error.response?.data?.gate) {
+      if (resumePolicy.handleRefusal(error)) return;
+      if (error.response?.status === 403 && error.response?.data?.gate && !resumePolicy.institute) {
         setTrialUpsellOpen(true);
         return;
       }
       if (error.message?.includes("PDF not found") || error.response?.status === 404) {
-        if (confirm("PDF not generated yet. Would you like to open the editor to download?")) {
-          window.location.href = `/dashboard/resumes/${resumeId}/edit`;
-        }
+        // No PDF of it as it is now: the editor makes one and downloads it.
+        router.push(`/dashboard/resumes/${resumeId}/edit?download=1`);
       } else {
         alert("Failed to download PDF. Please try again.");
       }
@@ -288,12 +307,12 @@ export function ResumesHome() {
   };
 
   const handleDownload = async (resumeId: string) => {
-    if (!canUse("resumeDownload")) {
+    if (!resumePolicy.institute && !canUse("resumeDownload")) {
       setTrialUpsellOpen(true);
       return;
     }
     const issues = await fetchResumePlaceholderIssues(resumes.find((r) => r.resumeId === resumeId)?.content);
-    if (issues.length > 0 || shouldShowReviewReminder(resumeId)) {
+    if (issues.length > 0) {
       setPlaceholderCheck({ resumeId, issues });
       return;
     }
@@ -307,6 +326,15 @@ export function ResumesHome() {
           <Loader2 className="mx-auto mb-4 h-12 w-12 animate-spin text-primary" />
           <p className="text-muted-foreground">Loading your resumes...</p>
         </div>
+      </div>
+    );
+  }
+
+  if (isLoadingError) {
+    return (
+      <div role="alert" className="flex min-h-[400px] flex-col items-center justify-center gap-4 text-center">
+        <p className="text-[15px] font-semibold text-foreground">We couldn&apos;t load your resumes. They&apos;re safe.</p>
+        <Button onClick={() => void refetch()} disabled={isFetching} className="h-11 rounded-xl px-5">Try again</Button>
       </div>
     );
   }
@@ -329,6 +357,8 @@ export function ResumesHome() {
     transition: { delay, duration: 0.55, ease: EASE },
   });
   const busyCreate = checkingLimit;
+  const createOff = Boolean(createBlock);
+  const createNoticeId = "resume-create-blocked";
 
   return (
     <div className={cn(dash2026Scope, "mx-auto w-full max-w-7xl space-y-5 lg:space-y-6")}>
@@ -344,21 +374,33 @@ export function ResumesHome() {
               <span className="bg-gradient-to-r from-[#7367F0] to-[#1F8FFF] bg-clip-text text-transparent">Each one past the bots.</span>
             </motion.h1>
             <motion.p {...rise(0.16)} className="text-balance mt-4 max-w-[56ch] text-[15.5px] leading-relaxed text-muted-foreground md:text-[17px]">
-              Pick a template, bring in your LinkedIn or an old CV, and paste the job you&apos;re applying for. You get a tailored draft and an ATS score to push past 80.
+              {resumePolicy.policy ? (
+                instituteResumeIntro(resumePolicy.featureOff)
+              ) : (
+                <>Pick a template, bring in your LinkedIn or an old CV, and paste the job you&apos;re applying for. You get a tailored draft and an ATS score to push past 80.</>
+              )}
             </motion.p>
             <motion.div {...rise(0.24)} className="mt-6 grid grid-cols-2 gap-2.5 sm:flex sm:gap-3">
-              <Button onClick={() => createResume()} disabled={busyCreate} className="h-11 rounded-xl px-3 text-[14px] shadow-[0_10px_30px_-10px_rgba(115,103,240,.7)] hover:bg-primary/90 sm:px-5 sm:text-[14.5px]">
+              <Button onClick={() => createResume()} disabled={busyCreate || createOff} aria-describedby={createOff ? createNoticeId : undefined} className="h-11 rounded-xl px-3 text-[14px] shadow-[0_10px_30px_-10px_rgba(115,103,240,.7)] hover:bg-primary/90 sm:px-5 sm:text-[14.5px]">
                 {busyCreate ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                 New resume
               </Button>
-              <Button asChild variant="outline" className="h-11 rounded-xl px-3 text-[14px] sm:px-5 sm:text-[14.5px]">
-                <Link href="/dashboard/ats-checker">
-                  <FileSearch className="h-4 w-4" />
-                  <span className="sm:hidden">Check ATS score</span>
-                  <span className="hidden sm:inline">Check an ATS score</span>
-                </Link>
-              </Button>
+              {!resumePolicy.featureOff.atsCheck && (
+                <Button asChild variant="outline" className="h-11 rounded-xl px-3 text-[14px] sm:px-5 sm:text-[14.5px]">
+                  <Link href="/dashboard/ats-checker">
+                    <FileSearch className="h-4 w-4" />
+                    <span className="sm:hidden">Check ATS score</span>
+                    <span className="hidden sm:inline">Check an ATS score</span>
+                  </Link>
+                </Button>
+              )}
             </motion.div>
+            {resumePolicy.policy && (resumePolicy.policy.limit !== null || createBlock) && (
+              <div className="mt-4 max-w-xl space-y-3">
+                <ResumeAllowance policy={resumePolicy.policy} />
+                {createBlock && <ResumeCreateBlockedNotice id={createNoticeId} block={createBlock} />}
+              </div>
+            )}
             {latest && (
               <motion.p {...rise(0.3)} className="mt-4 text-[13.5px] text-muted-foreground">
                 Or pick up where you left off:{" "}
@@ -410,7 +452,7 @@ export function ResumesHome() {
             <div key={k} className="border-border px-5 py-4 md:px-6">
               <p className="text-[12.5px] text-muted-foreground">{k}</p>
               <Mono className="mt-1 block text-[24px] tracking-tight text-foreground">{v}</Mono>
-              <p className="text-[11.5px] text-muted-foreground/80">{d}</p>
+              <p className="text-[11.5px] text-muted-foreground">{d}</p>
             </div>
           ))}
         </motion.div>
@@ -419,11 +461,11 @@ export function ResumesHome() {
       {/* ── Start from a template */}
       <section>
         <div className="flex items-end justify-between gap-4">
-          <div>
+          <div className="min-w-0">
             <Eyebrow>START FROM A TEMPLATE</Eyebrow>
             <h2 className="mt-3 text-[22px] font-extrabold tracking-[-0.035em] text-foreground md:text-[26px]">Pick a look, we&apos;ll do the rest.</h2>
           </div>
-          <button type="button" onClick={() => createResume()} disabled={busyCreate} className="shrink-0 text-[13.5px] font-medium text-primary hover:underline">
+          <button type="button" onClick={() => createResume()} disabled={busyCreate || createOff} aria-describedby={createOff ? createNoticeId : undefined} className={cn("shrink-0 text-[13.5px] font-medium text-primary hover:underline", createOff && "cursor-not-allowed opacity-60 hover:no-underline")}>
             All templates →
           </button>
         </div>
@@ -441,8 +483,9 @@ export function ResumesHome() {
               key={t.id}
               type="button"
               onClick={() => createResume(t.id)}
-              disabled={busyCreate}
-              className="group w-[156px] shrink-0 snap-start text-left focus-visible:outline-none sm:w-[172px]"
+              disabled={busyCreate || createOff}
+              aria-describedby={createOff ? createNoticeId : undefined}
+              className={cn("group w-[156px] shrink-0 snap-start text-left focus-visible:outline-none sm:w-[172px]", createOff && "cursor-not-allowed opacity-60")}
             >
               <div className="relative">
                 <Paper src={t.thumbnail} alt={`${t.name} template`} className="transition-all duration-300 group-hover:-translate-y-1 group-hover:border-primary/50 group-focus-visible:ring-2 group-focus-visible:ring-primary/40" />
@@ -477,7 +520,7 @@ export function ResumesHome() {
                   value={query}
                   onChange={(e) => { setQuery(e.target.value); setShown(PAGE); setListPage(1); }}
                   placeholder="Search by title, name or role"
-                  className="h-10 w-[240px] rounded-xl border border-border bg-background pl-9 pr-8 text-[13.5px] outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-primary/15"
+                  className="h-10 w-[240px] rounded-xl border border-border bg-background pl-9 pr-8 text-[13.5px] outline-none transition-colors placeholder:text-muted-foreground focus:border-primary/50 focus:ring-2 focus:ring-primary/15"
                 />
                 {query && (
                   <button type="button" aria-label="Clear search" onClick={() => setQuery("")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>
@@ -512,9 +555,11 @@ export function ResumesHome() {
             <div>
               <h3 className="text-[20px] font-bold tracking-tight text-foreground">Your first resume takes about five minutes.</h3>
               <p className="mt-2 max-w-[52ch] text-[14.5px] leading-relaxed text-muted-foreground">
-                Import your LinkedIn or an old CV and we fill the sections in. Paste a job description and the bullets get written for that role.
+                {resumePolicy.featureOff.aiWriter
+                  ? "Import an old CV and we fill the sections in."
+                  : "Import your LinkedIn or an old CV and we fill the sections in. Paste a job description and the bullets get written for that role."}
               </p>
-              <Button onClick={() => createResume()} disabled={busyCreate} className="mt-5 h-11 rounded-xl px-5">
+              <Button onClick={() => createResume()} disabled={busyCreate || createOff} aria-describedby={createOff ? createNoticeId : undefined} className="mt-5 h-11 rounded-xl px-5">
                 {busyCreate ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                 Create my first resume
               </Button>
@@ -535,7 +580,7 @@ export function ResumesHome() {
             downloadingResumeId={downloadingId}
             onSendToChrome={handleSendToChrome}
             sendingToChromeResumeId={sendingToChromeId}
-            onDuplicate={handleDuplicate}
+            onDuplicate={createOff ? undefined : handleDuplicate}
             onDelete={setResumeToDelete}
             duplicatingResumeId={duplicatingId}
             deletingResumeId={deletingId}
@@ -545,7 +590,7 @@ export function ResumesHome() {
         ) : (
           <div className="p-5 md:p-6">
             <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 xl:gap-x-5">
-              {!query && (
+              {!query && !createOff && (
                 <button
                   type="button"
                   onClick={() => createResume()}
@@ -556,7 +601,7 @@ export function ResumesHome() {
                     {busyCreate ? <Loader2 className="h-5 w-5 animate-spin" /> : <Plus className="h-5 w-5" />}
                   </span>
                   <span className="text-[14px] font-semibold">New resume</span>
-                  <span className="max-w-[24ch] text-center text-[12px]">From a template, LinkedIn or an old CV</span>
+                  <span className="max-w-[24ch] text-center text-[12px]">{resumePolicy.featureOff.aiWriter ? "From a template or an old CV" : "From a template, LinkedIn or an old CV"}</span>
                 </button>
               )}
               {visible.slice(0, shown).map((r) => (
@@ -566,7 +611,7 @@ export function ResumesHome() {
                   busy={downloadingId === r.resumeId || duplicatingId === r.resumeId || deletingId === r.resumeId || sendingToChromeId === r.resumeId}
                   highlightChrome={extensionSyncMode}
                   onDownload={() => handleDownload(r.resumeId)}
-                  onDuplicate={() => handleDuplicate(r.resumeId)}
+                  onDuplicate={createOff ? undefined : () => handleDuplicate(r.resumeId)}
                   onChrome={() => handleSendToChrome(r.resumeId)}
                   onDelete={() => setResumeToDelete(r.resumeId)}
                 />
@@ -586,16 +631,17 @@ export function ResumesHome() {
       <ConfirmationDialog
         open={resumeToDelete !== null}
         onOpenChange={(open) => { if (!open) setResumeToDelete(null); }}
-        title="Delete Resume"
-        description="Are you sure you want to delete this resume? This action cannot be undone and all data will be permanently lost."
+        title="Delete this resume?"
+        description="It will be removed for good, with its versions and ATS reports. This can't be undone."
         confirmText="Delete"
         cancelText="Cancel"
         onConfirm={handleDelete}
         variant="destructive"
         isLoading={deletingId !== null}
+        className={dash2026Scope}
       />
 
-      <Dialog open={showLimitModal} onOpenChange={setShowLimitModal}>
+      <Dialog open={showLimitModal && !resumePolicy.institute} onOpenChange={setShowLimitModal}>
         <DialogContent className="border border-primary/20 bg-card shadow-xl sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold text-foreground">Resume limit reached</DialogTitle>
@@ -621,7 +667,6 @@ export function ResumesHome() {
           setPlaceholderCheck(null);
           if (id) router.push(`/dashboard/resumes/${id}/edit`);
         }}
-        onDontRemindAgain={() => dismissReviewReminder(placeholderCheck?.resumeId)}
         onDownloadAnyway={() => {
           const id = placeholderCheck?.resumeId;
           setPlaceholderCheck(null);
@@ -629,7 +674,7 @@ export function ResumesHome() {
         }}
       />
       <TrialUpsellDialog
-        open={trialUpsellOpen}
+        open={trialUpsellOpen && !resumePolicy.institute}
         onOpenChange={setTrialUpsellOpen}
         variant="resume_download"
         hasPurchasedTrial={entitlements ? !entitlements.canPurchaseTrial : false}
@@ -651,7 +696,8 @@ function ResumeCard({
   busy: boolean;
   highlightChrome: boolean;
   onDownload: () => void;
-  onDuplicate: () => void;
+  /** Absent when a new resume can't be made (institute limit or builder off). */
+  onDuplicate?: () => void;
   onChrome: () => void;
   onDelete: () => void;
 }) {
@@ -661,13 +707,33 @@ function ResumeCard({
   return (
     <div className="group relative">
       <Link href={href} className="block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
-        {/* The resume's own page 1 (rendered on the server after saves); the template's sample
-            only until the first render exists. */}
-        <Paper src={r.thumbnailUrl || t?.thumbnail} alt={r.thumbnailUrl ? `${r.title} — page 1` : `${r.title} — ${t?.name ?? "resume"} template`} score={hasAts(r) ? r.atsScore : undefined} className="transition-all duration-300 group-hover:-translate-y-1 group-hover:border-primary/40 group-hover:shadow-[0_28px_50px_-30px_rgba(115,103,240,.65)]" />
-        <span className="pointer-events-none absolute inset-x-0 top-0 flex aspect-[1/1.3] items-end justify-center rounded-xl bg-gradient-to-t from-black/45 via-black/0 to-transparent pb-4 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
-          <span className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12.5px] font-semibold text-slate-900 shadow-lg"><PenLine className="h-3.5 w-3.5" />Open editor</span>
-        </span>
+        {/* The resume's own page 1 (rendered on the server after saves); a blank page until the
+            first render exists, never the template's sample person. */}
+        <Paper src={r.thumbnailUrl ?? undefined} alt={`${r.title} — page 1`} score={hasAts(r) ? r.atsScore : undefined} className="transition-all duration-300 group-hover:-translate-y-1 group-hover:border-primary/40 group-hover:shadow-[0_28px_50px_-30px_rgba(115,103,240,.65)]" />
+        <span className="pointer-events-none absolute inset-x-0 top-0 aspect-[1/1.3] rounded-xl bg-gradient-to-t from-black/50 via-black/5 to-transparent opacity-0 transition-all duration-300 group-focus-within:opacity-100 group-hover:-translate-y-1 group-hover:opacity-100" />
       </Link>
+      {/* Hover (or keyboard focus): Edit and Delete as round icon buttons, centred at the foot of
+          the page. Outside the card link, so Delete never opens the editor. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex aspect-[1/1.3] items-end justify-center gap-2.5 pb-4 opacity-0 transition-all duration-300 group-focus-within:opacity-100 group-hover:-translate-y-1 group-hover:opacity-100">
+        <Link
+          href={href}
+          title="Edit"
+          aria-label={`Edit ${r.title}`}
+          className="pointer-events-auto grid size-10 translate-y-1 place-items-center rounded-full bg-white/95 text-slate-800 shadow-[0_8px_20px_-6px_rgba(15,23,42,.45)] ring-1 ring-black/5 backdrop-blur transition-all duration-200 hover:scale-105 hover:bg-primary hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary group-hover:translate-y-0"
+        >
+          <PenLine className="h-[17px] w-[17px]" />
+        </Link>
+        <button
+          type="button"
+          onClick={onDelete}
+          disabled={busy}
+          title="Delete"
+          aria-label={`Delete ${r.title}`}
+          className="pointer-events-auto grid size-10 translate-y-1 place-items-center rounded-full bg-white/95 text-rose-600 shadow-[0_8px_20px_-6px_rgba(15,23,42,.45)] ring-1 ring-black/5 backdrop-blur transition-all delay-[40ms] duration-200 hover:scale-105 hover:bg-rose-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-60 group-hover:translate-y-0"
+        >
+          {busy ? <Loader2 className="h-[17px] w-[17px] animate-spin" /> : <Trash2 className="h-[17px] w-[17px]" />}
+        </button>
+      </div>
       {(r.isDefault || r.pdfS3Key) && (
         <div className="pointer-events-none absolute left-2.5 top-2.5 flex gap-1.5">
           {r.isDefault && <span className="inline-flex items-center gap-1 rounded-lg bg-white/95 px-2 py-1 text-[10.5px] font-semibold text-amber-600 shadow-sm"><Star className="h-3 w-3 fill-current" />Default</span>}
@@ -700,7 +766,7 @@ function ResumeCard({
               <Menu.Item asChild className={item}><Link href={href}><PenLine className="h-4 w-4 text-muted-foreground" />Open editor</Link></Menu.Item>
               <Menu.Item className={item} onSelect={onDownload}><Download className="h-4 w-4 text-muted-foreground" />Download PDF</Menu.Item>
               <Menu.Item className={item} onSelect={onChrome}><ChromeIcon className="h-4 w-4" />Send to Chrome</Menu.Item>
-              <Menu.Item className={item} onSelect={onDuplicate}><Copy className="h-4 w-4 text-muted-foreground" />Duplicate</Menu.Item>
+              {onDuplicate && <Menu.Item className={item} onSelect={onDuplicate}><Copy className="h-4 w-4 text-muted-foreground" />Duplicate</Menu.Item>}
               <Menu.Separator className="my-1 h-px bg-border" />
               <Menu.Item className={cn(item, "text-rose-600 data-[highlighted]:bg-rose-500/10")} onSelect={onDelete}><Trash2 className="h-4 w-4" />Delete</Menu.Item>
             </Menu.Content>

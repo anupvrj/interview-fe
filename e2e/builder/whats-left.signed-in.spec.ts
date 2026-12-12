@@ -28,6 +28,8 @@ test.describe("what's left for you", () => {
     content.experience[0].description = `<ul><li>${SLOT_LINE}</li><li>${EVIDENCE_LINE}</li></ul>`;
     created = await api.create(`E2E whats left ${Date.now()}`, content);
     await api.update(created.resumeId, {
+      // "The job asks for …" shows only on a resume with a job.
+      atsScoringContext: { lastJobDescription: "Marketing Manager. You will own search, social and events, run the yearly budget and keep the pipeline in Salesforce." },
       aiBuildMeta: {
         slots: [{ path: "experience.0.description.0", text: SLOT_LINE }],
         evidence: [{ path: "experience.0.description.1", text: EVIDENCE_LINE, sources: ["Owned the yearly marketing budget (Rs 1.2 Cr)"] }],
@@ -48,6 +50,7 @@ test.describe("what's left for you", () => {
     test.setTimeout(180_000);
     const card = page.getByTestId("whats-left");
     await expect(card).toBeVisible();
+    await card.getByRole("button", { name: "Show" }).click();
     await expect(card.getByText("Add your LinkedIn profile")).toBeVisible();
     await shot(page, info, "whats-left-card");
 
@@ -78,7 +81,8 @@ test.describe("what's left for you", () => {
 
     // The ATS panel splits the score into plain parts.
     await page.getByRole("button", { name: "ATS score" }).first().click();
-    await expect(page.getByTestId("score-breakdown")).toBeVisible({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Score details" }).click({ timeout: 60_000 });
+    await expect(page.getByTestId("score-breakdown")).toBeVisible();
     await expect(page.getByTestId("score-breakdown")).toContainText("Readable by ATS");
     await shot(page, info, "score-breakdown");
 
@@ -97,22 +101,22 @@ test.describe("what's left for you", () => {
     test.setTimeout(120_000);
     const bullet = page.locator(".resume-page [data-rx-rich] li", { hasText: "annual budget" }).filter({ visible: true }).first();
     await bullet.click();
-    await page.getByRole("toolbar", { name: "Text style" }).getByRole("button", { name: "Reword with AI" }).click();
+    await page.getByRole("toolbar", { name: "Text style" }).getByRole("button", { name: "Refine with AI" }).click();
     const basedOn = page.getByTestId("ai-coach-based-on");
     await expect(basedOn).toBeVisible({ timeout: 20_000 });
     await basedOn.locator("summary").click();
     await expect(basedOn.getByText("Owned the yearly marketing budget")).toBeVisible();
     await shot(page, info, "ai-coach-based-on");
 
-    // "Practice defending this line" (@real-ai): three interview follow-ups for the line.
-    await page.getByRole("button", { name: "Practice defending this line" }).click();
+    // "Practise defending this line" (@real-ai): three interview follow-ups for the line.
+    await page.getByRole("button", { name: "Show interview questions" }).click();
     const defend = page.getByTestId("ai-coach-defend");
     await expect(defend.locator("li")).toHaveCount(3, { timeout: 60_000 });
     await expect(defend).toContainText("A strong answer shows");
     await shot(page, info, "ai-coach-defend");
 
     // …and carry the line into a mock interview: the setup page shows it will be asked first.
-    await page.getByRole("button", { name: "Practice it in a mock interview" }).click();
+    await page.getByRole("button", { name: "Practise in a mock interview" }).click();
     await page.waitForURL(/\/dashboard\/interviews\/new/, { timeout: 30_000 });
     await expect(page.getByTestId("mock-focus-lines")).toContainText("annual budget", { timeout: 30_000 });
     await shot(page, info, "mock-focus-lines");

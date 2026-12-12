@@ -34,10 +34,17 @@ export type ChecklistInput = {
   atsTarget: number | null;
   explored: string[];
   milestones: string[];
+  /** False when the ATS score tab is switched off: its items are left out. */
+  atsAvailable?: boolean;
 };
 
 /** The "Resume setup" items. Hackathon resumes get the short path to a submission. */
 export function buildChecklist(input: ChecklistInput): ChecklistItem[] {
+  const items = buildAllItems(input);
+  return input.atsAvailable === false ? items.filter((i) => i.id !== "ats" && i.id !== "fix") : items;
+}
+
+function buildAllItems(input: ChecklistInput): ChecklistItem[] {
   const ats = input.atsChecked || input.explored.includes("fix");
   const exported = input.milestones.includes("exported");
   if (input.hackathon) {

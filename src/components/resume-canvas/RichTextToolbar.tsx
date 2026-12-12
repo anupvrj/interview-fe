@@ -13,8 +13,12 @@ import {
   Link2Off,
   List,
   ListOrdered,
+  MoreHorizontal,
   Sparkles,
   Underline,
+  X,
+  AArrowDown,
+  AArrowUp,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -48,8 +52,14 @@ export const RICH_ACTIONS: Array<{ cmd: RichCommand; label: string; icon: React.
   { cmd: "justifyRight", label: "Align right", icon: AlignRight },
   { cmd: "justifyFull", label: "Justify", icon: AlignJustify },
 ];
-/** Toolbar groups start at these positions (a divider goes before each). */
-const GROUP_STARTS = new Set([3, 5]);
+/** Shown on the bar: B / I / U, then the lists. Alignment sits under "⋯" with link and clear. */
+const MAIN_ACTIONS = RICH_ACTIONS.slice(0, 5);
+const ALIGN_ACTIONS = RICH_ACTIONS.slice(5);
+/** Body text size range for A−/A+ (same bounds as Style → Body). */
+export const TEXT_SIZE_MIN = 8;
+export const TEXT_SIZE_MAX = 24;
+/** A divider goes before this position on the bar. */
+const LIST_START = 3;
 
 /** The rich field the caret is in (inside `root`), if any. */
 export function activeRichField(root: HTMLElement | null): HTMLElement | null {
@@ -110,9 +120,9 @@ export function normaliseUrl(raw: string): string | null {
   return null;
 }
 
-const insideLink = () => {
+const linkAtCaret = () => {
   const node = window.getSelection()?.anchorNode ?? null;
-  return !!(node instanceof Element ? node : node?.parentElement)?.closest("a");
+  return (node instanceof Element ? node : node?.parentElement)?.closest("a") ?? null;
 };
 
 type Box = { top: number; left: number; width: number; height: number };
@@ -123,8 +133,16 @@ const AI_BUTTON = "bg-gradient-to-r from-primary to-violet-500 font-semibold tex
 export function RichTextToolbar({
   rootRef,
   onAskAi,
+  hidden = false,
+  textSize,
+  onTextSize,
 }: Readonly<{
   rootRef: React.RefObject<HTMLElement | null>;
+  /** Body text size (pt), shown between A− and A+. */
+  textSize?: number;
+  onTextSize?: (delta: 1 | -1) => void;
+  /** Another card (item menu, skills, dates…) is open: stay out of its way. */
+  hidden?: boolean;
   /** Reword the line under the caret (or the selected words) with the AI Coach. */
   onAskAi?: () => void;
 }>) {
@@ -133,6 +151,7 @@ export function RichTextToolbar({
   const [onLink, setOnLink] = useState(false);
   const [linkDraft, setLinkDraft] = useState<string | null>(null);
   const [linkError, setLinkError] = useState(false);
+  const [more, setMore] = useState(false);
   const fieldRef = useRef<HTMLElement | null>(null);
   const offsetsRef = useRef<{ start: number; end: number } | null>(null);
   const linkInputRef = useRef<HTMLInputElement>(null);
@@ -144,6 +163,7 @@ export function RichTextToolbar({
     fieldRef.current = field;
     if (!root || !field) {
       setBox(null);
+      setMore(false);
       return;
     }
     const o = root.getBoundingClientRect();
@@ -161,7 +181,7 @@ export function RichTextToolbar({
       }
     }
     setState(next);
-    setOnLink(insideLink());
+    setOnLink(!!linkAtCaret());
   }, [rootRef, linkDraft]);
 
   useEffect(() => {
@@ -188,12 +208,17 @@ export function RichTextToolbar({
   const startLink = () => {
     const field = fieldRef.current;
     if (!field) return;
-    if (insideLink()) {
+    const link = linkAtCaret();
+    if (link) {
+      // "unlink" does nothing for a bare caret: select the link's words for it.
+      const sel = window.getSelection();
+      if (sel?.isCollapsed) sel.selectAllChildren(link);
       document.execCommand("unlink");
       refresh();
       return;
     }
     offsetsRef.current = saveOffsets(field);
+    setMore(false);
     setLinkError(false);
     setLinkDraft("");
     requestAnimationFrame(() => linkInputRef.current?.focus());
@@ -227,7 +252,7 @@ export function RichTextToolbar({
     refresh();
   };
 
-  if (!box && linkDraft === null) return null;
+  if (hidden || (!box && linkDraft === null)) return null;
   const pos = box ?? { top: 0, left: 0, width: 0, height: 0 };
 
   return (
@@ -263,17 +288,23 @@ export function RichTextToolbar({
                 finishLink(false);
               }
             }}
-            placeholder="Paste a link (github.com/you/project)"
+            placeholder="github.com/you/project"
             className={cn(
               "h-7 w-64 rounded-md bg-white/10 px-2 text-xs text-white placeholder:text-white/50 outline-none focus:ring-1",
               linkError ? "ring-1 ring-rose-400" : "focus:ring-white/40",
             )}
           />
-          <button type="submit" className="h-7 rounded-md px-2 text-xs font-semibold hover:bg-white/15">
-            Add
+          <button type="submit" className="flex h-7 items-center gap-1 rounded-md bg-white/15 px-2 text-xs font-semibold hover:bg-white/25">
+            <Link2 className="h-3.5 w-3.5" /> Add link
           </button>
-          <button type="button" onClick={() => finishLink(false)} className="h-7 rounded-md px-2 text-xs text-white/70 hover:bg-white/15">
-            Cancel
+          <button
+            type="button"
+            aria-label="Cancel"
+            title="Cancel"
+            onClick={() => finishLink(false)}
+            className="flex h-7 w-7 items-center justify-center rounded-md text-white/70 hover:bg-white/15"
+          >
+            <X className="h-3.5 w-3.5" />
           </button>
         </form>
       ) : (
@@ -282,22 +313,22 @@ export function RichTextToolbar({
             <>
               <button
                 type="button"
-                title="Reword with AI Coach"
-                aria-label="Reword with AI"
+                title="Refine with AI Coach"
+                aria-label="Refine with AI"
                 data-rx-ai-button
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={onAskAi}
                 className={cn("flex h-7 items-center gap-1 rounded-md px-2 text-xs", AI_BUTTON)}
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                AI
+                Refine
               </button>
               <span className="mx-0.5 h-4 w-px bg-white/20" aria-hidden />
             </>
           ) : null}
-          {RICH_ACTIONS.map((a, i) => (
+          {MAIN_ACTIONS.map((a, i) => (
             <span key={a.cmd} className="contents">
-              {GROUP_STARTS.has(i) ? <span className="mx-0.5 h-4 w-px bg-white/20" aria-hidden /> : null}
+              {i === LIST_START ? <span className="mx-0.5 h-4 w-px bg-white/20" aria-hidden /> : null}
               <button
                 type="button"
                 title={a.keys ? `${a.label} (${a.keys})` : a.label}
@@ -311,27 +342,88 @@ export function RichTextToolbar({
               </button>
             </span>
           ))}
+          {onTextSize ? (
+            <>
+              <span className="mx-0.5 h-4 w-px bg-white/20" aria-hidden />
+              <button
+                type="button"
+                title="Smaller text"
+                aria-label="Smaller text"
+                disabled={textSize !== undefined && textSize <= TEXT_SIZE_MIN}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onTextSize(-1)}
+                className="flex h-7 w-8 items-center justify-center rounded-md hover:bg-white/15 disabled:opacity-40"
+              >
+                <AArrowDown className="h-4 w-4" />
+              </button>
+              {textSize !== undefined ? (
+                <span className="min-w-[2.25rem] text-center text-[11px] tabular-nums text-white/80" aria-live="polite" title="Body text size (pt)">
+                  {textSize}
+                </span>
+              ) : null}
+              <button
+                type="button"
+                title="Bigger text"
+                aria-label="Bigger text"
+                disabled={textSize !== undefined && textSize >= TEXT_SIZE_MAX}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onTextSize(1)}
+                className="flex h-7 w-8 items-center justify-center rounded-md hover:bg-white/15 disabled:opacity-40"
+              >
+                <AArrowUp className="h-4 w-4" />
+              </button>
+            </>
+          ) : null}
           <span className="mx-0.5 h-4 w-px bg-white/20" aria-hidden />
           <button
             type="button"
-            title={onLink ? "Remove link" : "Add link"}
-            aria-label={onLink ? "Remove link" : "Add link"}
+            title="More text options"
+            aria-label="More text options"
+            aria-expanded={more}
             onMouseDown={(e) => e.preventDefault()}
-            onClick={startLink}
-            className="flex h-7 w-8 items-center justify-center rounded-md hover:bg-white/15"
+            onClick={() => setMore((v) => !v)}
+            className={cn("flex h-7 w-8 items-center justify-center rounded-md hover:bg-white/15", (more || onLink) && "bg-white/20")}
           >
-            {onLink ? <Link2Off className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+            <MoreHorizontal className="h-3.5 w-3.5" />
           </button>
-          <button
-            type="button"
-            title="Clear formatting"
-            aria-label="Clear formatting"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={clear}
-            className="flex h-7 w-8 items-center justify-center rounded-md hover:bg-white/15"
-          >
-            <Eraser className="h-3.5 w-3.5" />
-          </button>
+          {more ? (
+            // Buttons, not a focus-taking menu: the caret has to stay in the text being styled.
+            <div className="absolute right-0 top-full mt-1 flex w-48 flex-col rounded-lg bg-slate-900 p-1 shadow-xl">
+              {ALIGN_ACTIONS.map((a) => (
+                <button
+                  key={a.cmd}
+                  type="button"
+                  aria-pressed={!!state[a.cmd]}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => run(a.cmd)}
+                  className={cn("flex h-7 items-center gap-2 rounded-md px-2 text-xs hover:bg-white/15", state[a.cmd] && "bg-white/20")}
+                >
+                  <a.icon className="h-3.5 w-3.5" /> {a.label}
+                </button>
+              ))}
+              <span className="my-1 h-px bg-white/15" aria-hidden />
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={startLink}
+                className="flex h-7 items-center gap-2 rounded-md px-2 text-xs hover:bg-white/15"
+              >
+                {onLink ? <Link2Off className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+                {onLink ? "Remove link" : "Add link"}
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  clear();
+                  setMore(false);
+                }}
+                className="flex h-7 items-center gap-2 rounded-md px-2 text-xs hover:bg-white/15"
+              >
+                <Eraser className="h-3.5 w-3.5" /> Clear formatting
+              </button>
+            </div>
+          ) : null}
         </>
       )}
     </div>
@@ -385,7 +477,7 @@ export function RichFieldAiChip({
       type="button"
       data-rx-overlay
       data-rx-ai-button
-      aria-label="Reword with AI"
+      aria-label="Refine with AI"
       onPointerDown={(e) => e.preventDefault()}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {

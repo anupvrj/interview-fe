@@ -15,6 +15,8 @@ import { dash2026Scope, Eyebrow } from "@/components/dashboard-2026/ui";
 import { cn } from "@/lib/utils";
 import {
   PDF_RESUME_MAX_BYTES,
+  PDF_RESUME_MAX_LABEL,
+  pdfRejectionMessage,
   pdfResumeDropzoneAccept,
   pdfResumeFileValidator,
 } from "@/lib/pdf-dropzone";
@@ -63,7 +65,7 @@ export function ATSUploadHero({
     if (fileRejections.length > 0) {
       const err = fileRejections[0].errors[0];
       if (err.code === "file-too-large") {
-        setLocalError("File size must be less than 2 MB");
+        setLocalError(pdfRejectionMessage(err.code));
       } else {
         setLocalError(err.message || "Only PDF files are allowed");
       }
@@ -107,7 +109,7 @@ export function ATSUploadHero({
         </Button>
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Lock className="h-3 w-3 shrink-0" />
-          PDF only · Max 2MB · Privacy guaranteed
+          PDF only · Max {PDF_RESUME_MAX_LABEL} · Privacy guaranteed
         </p>
         {showSignInHint && (
           <p className="text-sm text-muted-foreground">
@@ -139,7 +141,7 @@ export function ATSUploadHero({
               <input {...getInputProps()} />
               <Upload className="mx-auto mb-4 h-10 w-10 text-primary" />
               <p className="mb-1 font-semibold text-foreground">Drop your resume here or choose a file</p>
-              <p className="text-sm text-muted-foreground">PDF only. Max 2MB.</p>
+              <p className="text-sm text-muted-foreground">PDF only. Max {PDF_RESUME_MAX_LABEL}.</p>
               <p className="mt-4 flex items-center justify-center gap-1 text-xs text-muted-foreground">
                 <Lock className="h-3 w-3" /> Privacy guaranteed
               </p>

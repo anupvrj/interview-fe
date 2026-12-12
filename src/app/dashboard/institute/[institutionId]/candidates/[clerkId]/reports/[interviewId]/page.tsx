@@ -6,7 +6,8 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Loader2, ArrowLeft } from "lucide-react";
-import { userApi, adminApi, type InterviewReport } from "@/lib/api";
+import { userApi, type InterviewReport } from "@/lib/api";
+import { studentProfileApi } from "@/lib/b2b/api";
 import { canViewInstitutePage } from "@/lib/institute-access";
 import { InterviewReportAnalysis } from "@/components/institution/InterviewReportAnalysis";
 import { ReportSectionTabs } from "@/components/reports/ReportSectionTabs";
@@ -65,23 +66,19 @@ export default function InstitutionInterviewReportPage() {
     setLoading(true);
     setError(null);
     try {
-      const list = await adminApi.getUserInterviews(clerkId);
-      const inv = list.find((i: any) => i.interviewId === interviewId) ?? null;
-      setInterviewMeta(inv);
-      const data = await adminApi.getInterviewReport(interviewId);
-      setReport(data as InterviewReport);
+      const data = await studentProfileApi.interviewReport(institutionId, clerkId, interviewId);
+      setInterviewMeta({ metadata: { role: data.interview.role }, createdAt: data.interview.completedAt ?? data.interview.createdAt });
+      setReport(data.report as InterviewReport);
     } catch (e: any) {
-      setError(e?.response?.data?.message || "Failed to load report");
+      setError(e?.response?.data?.message || e?.message || "Failed to load report");
       setReport(null);
     } finally {
       setLoading(false);
     }
   };
 
-  const listHref = `/dashboard/institute/${institutionId}/candidates/${clerkId}/reports?${new URLSearchParams({
-    ...(nameQ && { name: nameQ }),
-    ...(emailQ && { email: emailQ }),
-  }).toString()}`;
+  // Back to the student's page, Interviews tab (where these reports are listed).
+  const listHref = `/dashboard/institute/${institutionId}/candidates/${clerkId}?tab=interviews`;
 
   if (!profile) {
     return (

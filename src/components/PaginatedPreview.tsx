@@ -103,8 +103,6 @@ export const PaginatedPreview: React.FC<PaginatedPreviewProps> = ({
   // Most a later page's top margin can add (its own top padding already counts towards it).
   const continuationTargetPx = OWN_CONTINUATION_SPACING.has(template.id) ? 0 : CONTINUATION_TOP_MM * PX_PER_MM;
   const laterPageTopReservePx = Math.max(0, continuationTargetPx - paddingMm.top * PX_PER_MM);
-  // Mercury's header band runs up into the top padding on page 1, so page 1 has that much more room.
-  const firstPageExtraPx = template.id === "mercury" ? paddingMm.top * PX_PER_MM : 0;
 
   const typographyKey = useMemo(() => {
     const fs = currentLayout.fontSize as
@@ -114,7 +112,7 @@ export const PaginatedPreview: React.FC<PaginatedPreviewProps> = ({
     // Date style changes text width ("March 2024" vs "03/2024"), so it re-paginates too.
     // A section's design (skills as a table, as commas…) changes its height too.
     const designs = JSON.stringify((currentLayout as { sectionDesigns?: unknown }).sectionDesigns ?? {});
-    return [fs?.heading ?? "", fs?.subheading ?? "", fs?.body ?? "", fs?.small ?? "", fs?.sectionHeader ?? "", currentLayout.fontFamily ?? "", dateFormat, designs].join("|");
+    return [fs?.heading ?? "", fs?.subheading ?? "", fs?.body ?? "", fs?.small ?? "", fs?.sectionHeader ?? "", currentLayout.fontFamily ?? "", dateFormat, designs, currentLayout.columnWidths?.left ?? ""].join("|");
   }, [currentLayout]);
 
   const contentMeasureKey = useMemo(() => buildResumeContentMeasureKey(resume), [resume]);
@@ -124,8 +122,8 @@ export const PaginatedPreview: React.FC<PaginatedPreviewProps> = ({
   );
   const rendererKey = useMemo(() => {
     const padKey = `${paddingMm.top}-${paddingMm.bottom}-${paddingMm.left}-${paddingMm.right}`;
-    return `${sectionOrderKey}-${template.id}-${currentLayout.type}-${padKey}-${typographyKey}-${contentMeasureKey}-r${Math.round(laterPageTopReservePx)}-f${Math.round(firstPageExtraPx)}`;
-  }, [sectionOrderKey, template.id, currentLayout.type, paddingMm, typographyKey, contentMeasureKey, laterPageTopReservePx, firstPageExtraPx]);
+    return `${sectionOrderKey}-${template.id}-${currentLayout.type}-${padKey}-${typographyKey}-${contentMeasureKey}-r${Math.round(laterPageTopReservePx)}`;
+  }, [sectionOrderKey, template.id, currentLayout.type, paddingMm, typographyKey, contentMeasureKey, laterPageTopReservePx]);
 
   const { pages, pageUnits, pagesKey, isPaginating, measuringRef, allUnitIds } =
     useResumePagination({
@@ -133,7 +131,7 @@ export const PaginatedPreview: React.FC<PaginatedPreviewProps> = ({
       sections: sections || [],
       pageHeightLimit,
       laterPageTopReservePx,
-      firstPageExtraPx,
+      pageTopPx: paddingMm.top * PX_PER_MM,
       measureKey: rendererKey,
     });
 

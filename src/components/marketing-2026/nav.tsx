@@ -106,13 +106,14 @@ export function Nav() {
         ref={bar}
         style={scrolled ? { backgroundColor: tint } : undefined}
         className={cn(
-          "mx-auto flex h-16 max-w-[1180px] min-w-0 items-center gap-2 rounded-2xl border px-3 transition-all sm:gap-6 sm:px-4 xl:gap-8",
+          // Desktop: three columns (logo · links centred · account), like justify-between with a true centre.
+          "mx-auto flex h-16 max-w-[1180px] min-w-0 items-center gap-2 rounded-2xl border px-3 transition-all sm:gap-6 sm:px-4 lg:grid lg:grid-cols-[1fr_auto_1fr] xl:gap-8",
           scrolled ? "border-border bg-white/85 shadow-[0_8px_30px_-12px_rgba(47,43,61,.25)] backdrop-blur-xl" : "border-transparent bg-transparent",
         )}
       >
         {/* phones and tablets get the production drawer: hamburger on the left, menu slides in from the left */}
         <div className="shrink-0 lg:hidden"><PublicMobileNav mockItems={mockItems} /></div>
-        <Link href={MK26_ROUTES.home} className="shrink-0">
+        <Link href={MK26_ROUTES.home} className="shrink-0 lg:justify-self-start">
           <Image src={mk26Path("/shots/interviewtrix-logo.png")} alt="InterviewTrix" width={1067} height={234} priority className="h-7 w-auto min-[400px]:h-8 sm:h-9" />
         </Link>
         <ul className="hidden items-center gap-4 whitespace-nowrap text-[14px] font-semibold text-foreground/80 lg:flex xl:gap-6 xl:text-[14.5px]">
@@ -127,7 +128,7 @@ export function Nav() {
           <li><Link href={navLinkLeaderboard.href} className={linkCls(navLinkLeaderboard.match(pathname))}>{navLinkLeaderboard.label}</Link></li>
           <li><Link href={navLinkPricing.href} className={linkCls(navLinkPricing.match(pathname))}>{navLinkPricing.label}</Link></li>
         </ul>
-        <div className="ml-auto flex shrink-0 items-center gap-2 pl-2 sm:gap-3 sm:pl-0">
+        <div className="ml-auto flex shrink-0 items-center gap-2 pl-2 sm:gap-3 sm:pl-0 lg:ml-0 lg:justify-self-end">
           {hydrated && <SignedOut>
             <Link className="hidden whitespace-nowrap py-2.5 text-[14.5px] font-semibold text-foreground/80 hover:text-foreground sm:block" href={MK26_ROUTES.signIn}>Sign in</Link>
             <Button asChild className="h-10 rounded-xl px-3.5 hover:bg-primary/90 sm:px-4">

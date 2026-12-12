@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState, Suspense } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { useUser } from "@clerk/nextjs";
 import { useRouter, useSearchParams } from "next/navigation";
 import { atsGuestApi, isATSReportV3, resumeApi, userApi, type AtsHistoryEntry } from "@/lib/api";
 import { applyPersistedJobMatchScore } from "@/lib/atsReportNormalize";
 import { insightsFromAtsReport } from "@/lib/ats-insights";
 import { useEntitlements } from "@/hooks/useEntitlements";
+import { useResumeAnalysisConfig } from "@/hooks/useResumeAnalysisConfig";
 import { TrialUpsellDialog } from "@/components/upsell/TrialUpsellDialog";
 import { UpgradeUpsellDialog } from "@/components/upsell/UpgradeUpsellDialog";
 import { useUpsellState } from "@/components/upsell/useUpsellState";
@@ -28,10 +29,12 @@ import { ATSDashboardUploadView } from "@/components/ats-checker/ATSDashboardUpl
 import { ATSImproveTemplatePicker } from "@/components/ats-checker/ATSImproveTemplatePicker";
 import { renderPdfPages, snapshotPdfFirstPage, type PdfPage, type PdfSnapshot } from "@/lib/pdf-snapshot";
 import type { ScanFacts } from "@/lib/atsScanFacts";
-import type { ATSCheckResult, ATSIssue, ATSReportV3 } from "@/types/atsReport";
+import { UNFINISHED_CHECK_MESSAGE, type ATSCheckResult, type ATSIssue, type ATSReportV3 } from "@/types/atsReport";
 import { isAxiosError } from "axios";
 import { forgetGuestCheck, rememberGuestCheck } from "@/lib/atsGuestState";
 import { scoreBucket, track } from "@/lib/analytics/productEvents";
+import { resumeRefusalFrom, useResumePolicyGuard } from "@/components/b2b/student/ResumePolicyGuard";
+import { ResumeFeatureOffNotice } from "@/components/b2b/student/ResumePolicyNotice";
 
 /** A claim that failed for a reason other than "expired" (network, deploy) is tried again. */
 const CLAIM_ATTEMPTS = 3;
@@ -63,6 +66,9 @@ function DashboardATSCheckerContent() {
   const [rerunning, setRerunning] = useState(false);
   const [processingStep, setProcessingStep] = useState(0);
   const [report, setReport] = useState<ATSReportV3 | null>(null);
+  const { applyToReport } = useResumeAnalysisConfig();
+  // Checks Super Admin switched off are hidden, even in a report saved before the switch.
+  const shownReport = useMemo(() => (report ? applyToReport(report) : null), [report, applyToReport]);
   const [resumeId, setResumeId] = useState<string | null>(null);
   const [jobDescription, setJobDescription] = useState("");
   const [fileName, setFileName] = useState<string | undefined>();
@@ -96,8 +102,11 @@ function DashboardATSCheckerContent() {
   const [upgradeUpsellOpen, setUpgradeUpsellOpen] = useState(false);
   const { canUse } = useEntitlements();
   const { needsTrial, getUpgradeTarget, data: entitlements } = useUpsellState();
-  const globalOptimizerEnabled = canUse("oneClickResumeOptimizer");
+  // Until the plan has loaded, no lock: the server decides.
+  const globalOptimizerEnabled = !entitlements || canUse("oneClickResumeOptimizer");
   const upgradeTarget = getUpgradeTarget("oneClickResumeOptimizer");
+  // Institute workspace: the institute decides; no trial or upgrade offers.
+  const resumePolicy = useResumePolicyGuard();
 
   const loadExistingReport = useCallback(async (id: string) => {
     try {
@@ -181,7 +190,7 @@ function DashboardATSCheckerContent() {
         });
       } catch (err: unknown) {
         const message =
-          err instanceof Error ? err.message : "Failed to process resume.";
+          resumeRefusalFrom(err)?.message ?? (err instanceof Error ? err.message : "Failed to process resume.");
         const status = isAxiosError(err) ? err.response?.status : undefined;
         track("ats_analysis_failed", {
           signed_in: true,
@@ -224,13 +233,15 @@ function DashboardATSCheckerContent() {
               track("ats_claim_failed", { reason: "expired" });
               break;
             }
-            if (attempt >= CLAIM_ATTEMPTS) {
+            // Still being put together from before a refresh: keep waiting, it isn't a failure.
+            const busy = isAxiosError(err) && err.response?.status === 409 && Date.now() - startedAt < 180_000;
+            if (attempt >= CLAIM_ATTEMPTS && !busy) {
               track("ats_claim_failed", { reason: "error" });
               // Keep the token and the PDF: "Try again" (or a refresh) picks up from here.
               setClaimFailed(true);
               return;
             }
-            await new Promise((r) => setTimeout(r, 1500 * attempt));
+            await new Promise((r) => setTimeout(r, 1500 * Math.min(attempt, 3)));
           }
         }
         // Expired: the PDF, when we still have it, is simply checked again. No re-upload.
@@ -262,6 +273,8 @@ function DashboardATSCheckerContent() {
       );
       return;
     }
+    // Institute workspace: wait for the plan; without the ATS check nothing is loaded, run or claimed.
+    if (!resumePolicy.ready || resumePolicy.featureOff.atsCheck) return;
 
     if (queryResumeId) {
       loadExistingReport(queryResumeId);
@@ -297,6 +310,8 @@ function DashboardATSCheckerContent() {
     loadExistingReport,
     executeAnalysis,
     claimGuestCheck,
+    resumePolicy.ready,
+    resumePolicy.featureOff.atsCheck,
   ]);
 
   const handleStartAnalysis = async (file: File, jd: string) => {
@@ -315,14 +330,14 @@ function DashboardATSCheckerContent() {
     }, 900);
 
     try {
-      const updated = await rerunATSAnalysis(resumeId, jobDescription);
+      const updated = await rerunATSAnalysis(resumeId, jobDescription.trim() || undefined);
       track("ats_score_recalculated", { surface: "dashboard", score_bucket: scoreBucket(updated.score), delta: report ? updated.score - report.score : 0 });
       setReport(updated);
       setProcessingStep(3);
       setStep("results");
     } catch (err: unknown) {
       const message =
-        err instanceof Error ? err.message : "Failed to re-run ATS check.";
+        resumeRefusalFrom(err)?.message ?? (err instanceof Error ? err.message : "Failed to re-run ATS check.");
       setError(message);
       setStep("results");
     } finally {
@@ -334,12 +349,15 @@ function DashboardATSCheckerContent() {
   const handleImproveScore = async () => {
     if (!resumeId || improving) return;
 
-    if (!globalOptimizerEnabled) {
+    const showUpsell = () => {
       if (needsTrial) {
         setTrialUpsellOpen(true);
       } else {
         setUpgradeUpsellOpen(true);
       }
+    };
+    if (!globalOptimizerEnabled) {
+      showUpsell();
       return;
     }
 
@@ -374,10 +392,15 @@ function DashboardATSCheckerContent() {
       setImproveStep(ATS_IMPROVE_STEPS.length - 1);
       setStep("template");
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : "Failed to improve resume.";
-      setError(message);
       setStep("results");
+      const res = (err as { response?: { status?: number; data?: { upgradePlan?: string } } }).response;
+      if (res?.status === 403 && res.data?.upgradePlan && !resumePolicy.institute) {
+        showUpsell();
+        return;
+      }
+      const message =
+        resumeRefusalFrom(err)?.message ?? (err instanceof Error ? err.message : "Failed to improve resume.");
+      setError(message);
     } finally {
       window.clearInterval(stepTimer);
       setImproving(false);
@@ -441,7 +464,7 @@ function DashboardATSCheckerContent() {
       setStep("results");
     } catch (err: unknown) {
       const message =
-        err instanceof Error ? err.message : "Failed to run Job Match analysis.";
+        resumeRefusalFrom(err)?.message ?? (err instanceof Error ? err.message : "Failed to run Job Match analysis.");
       setError(message);
       setStep("results");
       throw err instanceof Error ? err : new Error(message);
@@ -462,12 +485,17 @@ function DashboardATSCheckerContent() {
     router.replace("/dashboard/ats-checker", { scroll: false });
   };
 
-  if (!isLoaded || !user) {
+  if (!isLoaded || !user || !resumePolicy.ready) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
       </div>
     );
+  }
+
+  // Institute plan without the ATS check: no upload, report, re-run or claim here.
+  if (resumePolicy.featureOff.atsCheck) {
+    return <ResumeFeatureOffNotice feature="atsCheck" className="mx-auto mt-6 max-w-2xl" />;
   }
 
   return (
@@ -536,11 +564,11 @@ function DashboardATSCheckerContent() {
 
       {step === "results" && report && resumeId && (
         <ATSReportWorkspace
-          report={report}
+          report={shownReport ?? report}
           resumeId={resumeId}
           resumeTitle={resumeTitle}
           templateName={TEMPLATES_CATALOG.find((t) => t.id === currentTemplateId)?.name}
-          error={error}
+          error={error ?? (report.analysisIncomplete ? UNFINISHED_CHECK_MESSAGE : null)}
           improveUnlocked={globalOptimizerEnabled}
           improving={improving}
           rerunning={rerunning}
@@ -558,7 +586,7 @@ function DashboardATSCheckerContent() {
       )}
 
       <TrialUpsellDialog
-        open={trialUpsellOpen}
+        open={trialUpsellOpen && !resumePolicy.institute}
         onOpenChange={setTrialUpsellOpen}
         variant="feature_locked"
         hasPurchasedTrial={
@@ -566,7 +594,7 @@ function DashboardATSCheckerContent() {
         }
       />
       <UpgradeUpsellDialog
-        open={upgradeUpsellOpen}
+        open={upgradeUpsellOpen && !resumePolicy.institute}
         onOpenChange={setUpgradeUpsellOpen}
         title="One-click optimizer"
         description="Apply AI fixes to your entire resume in one click. Included in trial and paid plans."

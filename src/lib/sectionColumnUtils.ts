@@ -63,44 +63,6 @@ export function resolveSectionColumn(
   return "left";
 }
 
-export function assignSectionColumnOnReorder<T extends SectionWithColumn>(
-  sections: T[],
-  draggedId: string,
-  targetId: string,
-  options: {
-    layoutType?: "single" | "double";
-    template?: ResumeTemplate | null;
-  },
-): T[] {
-  const draggedIndex = sections.findIndex((section) => section.id === draggedId);
-  const targetIndex = sections.findIndex((section) => section.id === targetId);
-  if (draggedIndex === -1 || targetIndex === -1) return sections;
-
-  const targetSection = sections[targetIndex];
-  const newSections = sections.map((section) => ({ ...section }));
-  const [removed] = newSections.splice(draggedIndex, 1);
-
-  const insertIndex =
-    draggedIndex < targetIndex ? targetIndex - 1 : targetIndex;
-
-  if (
-    options.layoutType === "double" &&
-    targetSection.type !== "personalInfo"
-  ) {
-    const targetColumn = resolveSectionColumn(targetSection, {
-      layoutType: options.layoutType,
-      template: options.template,
-      visibleSections: sections.filter((section) => section.visible),
-    });
-    if (targetColumn) {
-      removed.column = targetColumn;
-    }
-  }
-
-  newSections.splice(insertIndex, 0, removed);
-  return newSections;
-}
-
 export function toSectionOrderPayload(
   sections: SectionWithColumn[],
 ): NonNullable<Resume["sectionOrder"]> {

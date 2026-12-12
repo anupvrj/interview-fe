@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   resumePdfFilenameFromResume,
+  resumeTitleFromDownload,
   sanitizeDownloadFilename,
   sanitizePdfFilename,
 } from "../download-pdf";
@@ -53,6 +54,36 @@ describe("resumePdfFilenameFromResume", () => {
       "Data Scientist.pdf",
     );
     expect(resumePdfFilenameFromResume({ title: "My Resume", content: { personalInfo: {} } })).toBe("resume.pdf");
+  });
+});
+
+describe("resumeTitleFromDownload", () => {
+  const content = { personalInfo: { fullName: "Asha Rao", portfolio: "Data Analyst" } };
+  const after = (title: string, file?: string) => {
+    const resume = { title, content };
+    return resumeTitleFromDownload(resume, file ?? resumePdfFilenameFromResume(resume));
+  };
+
+  it("gives 'My Resume' the name of the file", () => {
+    expect(after("My Resume")).toBe("Asha Rao - Data Analyst");
+    expect(after("Untitled")).toBe("Asha Rao - Data Analyst");
+    expect(after("My Resume", "Asha for Razorpay.docx")).toBe("Asha for Razorpay");
+  });
+
+  it("keeps a name they chose, unless they typed another one for the file", () => {
+    expect(after("Razorpay version 2")).toBeNull();
+    expect(after("Data Analyst · Razorpay")).toBeNull();
+    expect(after("Razorpay version 2", "Asha final")).toBe("Asha final");
+  });
+
+  it("updates the name an earlier download gave it", () => {
+    expect(after("Asha Rao - Data Anlyst")).toBe("Asha Rao - Data Analyst");
+    expect(after("Asha Rao")).toBe("Asha Rao - Data Analyst");
+    expect(after("Asha Rao - Data Analyst")).toBeNull();
+  });
+
+  it("never takes a name that says nothing", () => {
+    expect(resumeTitleFromDownload({ title: "My Resume", content: { personalInfo: {} } }, "resume.pdf")).toBeNull();
   });
 });
 

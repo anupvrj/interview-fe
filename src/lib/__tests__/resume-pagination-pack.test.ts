@@ -64,6 +64,14 @@ describe("packUnitsIntoPages", () => {
     expect(ids(packUnitsIntoPages(units, 1000))).toEqual([["i1", "i2"]]);
   });
 
+  it("only blank space after the last line runs over: no new page", () => {
+    const units: MeasuredUnit[] = [
+      unit({ id: "i1", kind: "item", top: 0, bottom: 500, height: 500 }),
+      unit({ id: "i2", kind: "item", top: 500, bottom: 1010, height: 510, spaceAfter: 20 }),
+    ];
+    expect(ids(packUnitsIntoPages(units, 1000))).toEqual([["i1", "i2"]]);
+  });
+
   it("pages after the first get their own (smaller) budget for a top margin", () => {
     const units: MeasuredUnit[] = [
       unit({ id: "a", kind: "item", top: 0, bottom: 900, height: 900 }),

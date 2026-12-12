@@ -36,4 +36,26 @@ describe("an uploaded resume in Condensed Rule", () => {
       expect(text.toUpperCase()).toContain(expected.toUpperCase());
     }
   });
+
+  it("lists certificates one per line with expiry, ID and link, and gives years of experience a unit", async () => {
+    const config = await TemplateLoader.loadCodeTemplate("condensed-rule");
+    const template = { ...config.template, id: "condensed-rule", previewOverrides: null } as unknown as ResumeTemplate;
+    const certContent = {
+      personalInfo: { fullName: "Nisha Verma", email: "n@x.co", yearsOfExperience: "3" },
+      certificates: [
+        { id: "c1", title: "CFA Level I", issuer: "CFA Institute", issueDate: "2025-02", certificateId: "CFA-123", link: "https://cfa.org" },
+        { id: "c2", title: "Power BI Associate", issuer: "Microsoft", issueDate: "2024-01", expiryDate: "2026-01" },
+      ],
+    };
+    const sectionOrder = buildSectionOrderForExtractedContent(getExtendedTemplate(template), certContent, "single");
+    const resume = { resumeId: "r", userId: "u", title: "t", templateId: "condensed-rule", content: certContent, sectionOrder } as unknown as Resume;
+
+    const view = render(<ResumeRenderer resume={resume} template={template} sections={sectionOrder} />);
+    const list = view.container.querySelector(".condensed-rule-inline-list--stacked");
+    expect(list?.children.length).toBe(2);
+    expect(list?.children[0].textContent).toContain("ID: CFA-123");
+    expect(list?.children[0].textContent).toContain("https://cfa.org");
+    expect(list?.children[1].textContent).toContain("Expires 01/2026");
+    expect(view.container.textContent).toContain("Experience: 3 years");
+  });
 });

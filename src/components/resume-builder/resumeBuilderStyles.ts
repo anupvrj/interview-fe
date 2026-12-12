@@ -40,19 +40,6 @@ export const resumeBuilderDropzone = cn(
 
 export const resumeBuilderDropzoneActive = "border-primary bg-primary/[0.06] shadow-[0_0_0_4px_rgba(115,103,240,0.12)]";
 
-export const resumeBuilderFilterPill =
-  "inline-flex h-9 items-center rounded-lg px-3.5 text-[13.5px] font-medium text-muted-foreground transition-colors hover:text-foreground";
-
-export const resumeBuilderFilterPillActive =
-  "inline-flex h-9 items-center rounded-lg bg-primary px-3.5 text-[13.5px] font-medium text-white shadow-[0_6px_16px_-8px_rgba(115,103,240,.8)]";
-
-export const resumeBuilderTemplateCard = cn(
-  "group relative flex h-full min-h-0 cursor-pointer flex-col rounded-[18px] border border-border bg-card p-3 transition-all duration-300",
-  "hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-[0_24px_50px_-30px_rgba(115,103,240,.6)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
-);
-
-export const resumeBuilderTemplateCardSelected = "border-primary shadow-[0_0_0_4px_rgba(115,103,240,0.14),0_24px_50px_-30px_rgba(115,103,240,.6)]";
-
 export const resumeBuilderSelectedBanner = cn(resumeBuilderCard, "p-4");
 
 export const resumeBuilderFooterActions =

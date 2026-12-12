@@ -12,6 +12,7 @@ import {
   loadPendingJobHandoffPath,
   parsePendingJobCapture,
   savePendingJobCapture,
+  tailoredCopyTitle,
   tailoredResumeTitle,
 } from "@/lib/extension-job-handoff";
 
@@ -239,5 +240,13 @@ describe("pending job capture storage", () => {
       capturedAt: "",
     });
     expect(loadPendingJobCapture()).toBeNull();
+  });
+
+  it("numbers a second tailored copy", () => {
+    expect(tailoredCopyTitle("My Resume", [])).toBe("My Resume — tailored");
+    expect(tailoredCopyTitle("My Resume", ["My Resume", "My Resume — tailored"])).toBe("My Resume — tailored 2");
+    // A copy of a copy too.
+    expect(tailoredCopyTitle("My Resume — tailored 2", ["My Resume — tailored", "My Resume — tailored 2"])).toBe("My Resume — tailored 3");
+    expect(tailoredCopyTitle(" ", [])).toBe("Resume — tailored");
   });
 });

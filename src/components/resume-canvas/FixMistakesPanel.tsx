@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, CheckCircle2, ChevronDown, Loader2, Plus, RefreshCw, Sparkles, Target } from "lucide-react";
+import { Check, CheckCircle2, ChevronDown, Copy, EyeOff, Info, Loader2, Lock, RefreshCw, Sparkles } from "lucide-react";
 import { resumeApi } from "@/lib/api";
-import type { ATSCheckId, ATSCheckResult, ATSIssue, ATSReportV3 } from "@/types/atsReport";
+import { resumeRefusalFrom } from "@/components/b2b/student/ResumePolicyGuard";
+import type { ATSCheckId, ATSCheckResult, ATSIgnoredIssue, ATSIssue, ATSReportV3 } from "@/types/atsReport";
 import { countSetAsideIssues } from "@/types/atsReport";
 import { SetAsideLink } from "@/components/ats-checker/SetAsideLink";
 import type { SuggestionAt } from "@/lib/suggestionApply";
@@ -14,10 +15,16 @@ import { SkillPlacementBox, orphanSkillsFrom, type SkillPlacementApi } from "./S
 import { ScoreBreakdown } from "./ScoreBreakdown";
 import type { AtsParseResult } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { ProBadge } from "@/components/ui/badge";
+import { Chip } from "@/components/ui/chip";
 import { cn } from "@/lib/utils";
 import { ScoreRing, scoreBand } from "./CanvasChrome";
 import type { CanvasMark } from "./CanvasInteractionLayer";
+import { isSampleLine } from "@/lib/sampleText";
 import { keywordOnResume } from "./jobKeywords";
+import { BetaBadge } from "@/components/ui/beta-badge";
+import { findingGoal, findingMinWords, findingNeedsDetails } from "./findingRewrite";
+import type { ResumeEditorFeatureId } from "@/lib/api";
 
 /** Our own check: "{XX%}"-style blanks left by suggestions, which would print as-is. */
 const PLACEHOLDER_CHECK = "placeholderValues" as ATSCheckId;
@@ -45,7 +52,7 @@ export function placeholderIssues(text: string): ATSIssue[] {
   }
   for (const raw of text.split(/\n/)) {
     const line = raw.trim().replace(/\s+/g, " ");
-    if (!SAMPLE_RE.test(line)) continue;
+    if (!isSampleLine(line)) continue;
     issues.push({
       title: "Replace the sample text",
       description: `“${line.length > 140 ? `${line.slice(0, 137)}…` : line}” is sample text from a new entry — write your own or delete the entry.`,
@@ -56,10 +63,7 @@ export function placeholderIssues(text: string): ATSIssue[] {
   return issues;
 }
 
-/** Labels and lines the editor puts in new entries ("Sample Project", "Sample — describe …"). */
-const SAMPLE_RE = /^Sample(?: [A-Z][a-z]+){0,2}$|^Sample(?: [a-z]+)? — /;
-const isSampleText = (excerpt: string) =>
-  excerpt.split(/\n/).some((line) => SAMPLE_RE.test(line.trim().replace(/\s+/g, " ")));
+const isSampleText = (excerpt: string) => excerpt.split(/\n/).some(isSampleLine);
 
 /** Words only: punctuation and line breaks differ between the quote and the page (lists, tags). */
 const squash = (text: string) =>
@@ -79,7 +83,7 @@ const GROUPS: Array<{ title: string; checks: ATSCheckId[]; tone: CanvasMark["ton
   { title: "Fit for the job", checks: ["mustHaveSkillsMatch", "hardSkillsMatch", "softSkillsMatch", "titleMatch", "experienceMatch", "preferredSkillsMatch", "educationMatch", "certificationMatch", "responsibilitiesMatch"], tone: "weak" },
   { title: "Seniority & skills", checks: ["careerProgression", "leadershipSignals", "skillEvidence", "peerBenchmarking"], tone: "weak" },
   { title: "Bias risks", checks: ["ageismDateBias", "employmentGaps"], tone: "weak" },
-  { title: "Impact (optional)", checks: ["quantifyingImpact"], tone: "weak" },
+  { title: "Impact", checks: ["quantifyingImpact"], tone: "weak" },
 ];
 
 /** "Skills not shown in your work" (ours, or the AI's wording of it). */
@@ -225,6 +229,30 @@ export function placeholderFindingsToIssues(found: Array<{ field: string; messag
   }) as ATSIssue);
 }
 
+/** Sample text the user set aside (Done / Not relevant). The key is "title|excerpt" (see the server's issueDedupe). */
+function setAsidePlaceholders(ignored: ATSIgnoredIssue[]): Set<string> {
+  return new Set(
+    ignored
+      .filter((i) => i.checkId === PLACEHOLDER_CHECK && i.issueKey.includes("|"))
+      .map((i) => i.issueKey.slice(i.issueKey.indexOf("|") + 1).trim().toLowerCase()),
+  );
+}
+
+export function withoutSetAside(issues: ATSIssue[], ignored: ATSIgnoredIssue[] = []): ATSIssue[] {
+  const setAside = setAsidePlaceholders(ignored);
+  return issues.filter((issue) => !setAside.has((issue.excerpt ?? issue.title).trim().toLowerCase()));
+}
+
+/** What a finding is about, so its card keeps its id: the check, its title and its quote. */
+function findingKey(issue: ATSIssue): string {
+  // The orphan-skills finding's list shrinks as skills get added: keyed by its title, it stays
+  // the same card (its suggestions aren't worked out again).
+  if (isOrphanSkillsFinding(issue)) return issue.title!;
+  // "5 times: used" is the same finding once it's "4 times: used".
+  const title = (issue.title ?? "").replace(/^\d+ times:\s*/i, "");
+  return `${title}|${issue.excerpt ?? ""}`;
+}
+
 export function buildFixItems(
   report: ATSReportV3 | null,
   liveText?: string,
@@ -238,6 +266,8 @@ export function buildFixItems(
    * counts in the score, so its card stays.
    */
   reportText?: string,
+  /** Findings the user set aside: sample text found live must stay off the list too. */
+  ignored: ATSIgnoredIssue[] = [],
 ): Array<{ title: string; items: FixItem[] }> {
   if (!report && !liveText) return [];
   const checks = report ? checksById(report) : new Map<ATSCheckId, ATSCheckResult>();
@@ -245,7 +275,7 @@ export function buildFixItems(
     // Live blanks/sample lines (update as you type) plus what the server also counts —
     // placeholder headings and contact details — so the list matches the score.
     const fromReport = checks.get(PLACEHOLDER_CHECK)?.issues ?? [];
-    const seenExcerpts = new Set<string>();
+    const seenExcerpts = setAsidePlaceholders(ignored);
     const issues = [...placeholderIssues(liveText), ...serverPlaceholders, ...fromReport].filter((issue) => {
       const key = (issue.excerpt ?? issue.title).trim().toLowerCase();
       if (seenExcerpts.has(key)) return false;
@@ -263,6 +293,7 @@ export function buildFixItems(
     } as unknown as ATSCheckResult);
   }
   const live = liveText ? squash(liveText) : null;
+  const wordOnPage = (word: string) => ` ${live} `.includes(` ${squash(word)} `);
   const onPageThen = reportText !== undefined ? squash(reportText) : null;
   return GROUPS.map((group) => ({
     title: group.title,
@@ -270,7 +301,7 @@ export function buildFixItems(
       const check = checks.get(id);
       if (!check || check.status === "skipped") return [];
       // Content-based ids (ignoring an issue re-sends the report, so indexes would shift);
-      // repeats of the same text get #2, #3…
+      // only identical findings get #2, #3…
       const seen = new Map<string, number>();
       const current = check.issues.filter(
         (issue) =>
@@ -279,16 +310,15 @@ export function buildFixItems(
           (id === PLACEHOLDER_CHECK || !quoteOf(id, issue) || !isSampleText(quoteOf(id, issue))) &&
           // Quoted text the user has since changed: the card no longer applies.
           (!live ||
-            isWordFix(issue) ||
             !quoteOf(id, issue) ||
-            live.includes(squash(quoteOf(id, issue))) ||
-            !!keepQuotes?.has(squash(quoteOf(id, issue))) ||
-            (onPageThen !== null && !onPageThen.includes(squash(quoteOf(id, issue))))),
+            (isWordFix(issue)
+              ? wordOnPage(quoteOf(id, issue))
+              : live.includes(squash(quoteOf(id, issue))) ||
+                !!keepQuotes?.has(squash(quoteOf(id, issue))) ||
+                (onPageThen !== null && !onPageThen.includes(squash(quoteOf(id, issue)))))),
       );
-      return current.map((issue, i) => {
-        // The orphan-skills finding's list shrinks as skills get added: keyed by its title, it stays
-        // the same card (its suggestions aren't worked out again).
-        const key = (isOrphanSkillsFinding(issue) ? issue.title! : issue.excerpt || issue.title || String(i)).slice(0, 80);
+      return current.map((issue) => {
+        const key = findingKey(issue);
         const typo = id === "spellingGrammar" && !isWordFix(issue) ? typoWord(issue) : null;
         const wordFix = isWordFix(issue) || !!typo;
         const n = (seen.get(key) ?? 0) + 1;
@@ -308,6 +338,25 @@ export function buildFixItems(
   }));
 }
 
+/** Can AI reword the line this finding quotes? (Not a typo's word, a blank, or a date / section finding.) */
+function canRewriteFinding({ check, quote, wordFix }: FixItem): boolean {
+  return !wordFix && check.id !== PLACEHOLDER_CHECK && !STRUCTURE_CHECKS.has(check.id) && quote.split(/\s+/).length >= 4 && !/^(sample|your)\b/i.test(quote);
+}
+
+/** The open findings about this text that a rewrite of it can fix, the picked card's first. */
+export function findingsOnText(groups: Array<{ items: FixItem[] }>, resolved: Set<string>, lines: string[], activeId?: string | null): FixItem[] {
+  const texts = lines.map(squash).filter((t) => t.split(" ").length >= 4);
+  const titles = new Set<string>();
+  return groups
+    .flatMap((g) => g.items)
+    .filter((i) => !i.incomplete && !resolved.has(i.id) && canRewriteFinding(i) && !isOrphanSkillsFinding(i.issue))
+    // The quote is (part of) the line, or the line is part of the quote.
+    .filter((i) => texts.some((t) => t.includes(squash(i.quote)) || squash(i.quote).includes(t)))
+    .sort((a, b) => Number(b.id === activeId) - Number(a.id === activeId))
+    .filter((i) => !titles.has(i.issue.title) && titles.add(i.issue.title))
+    .slice(0, 3);
+}
+
 /**
  * Highlights for the page: the exact text each open finding is about (red boxes by
  * default). Findings without a quote carry their section, outlined when picked.
@@ -322,13 +371,28 @@ export function fixMarks(groups: Array<{ items: FixItem[] }>, resolved: Set<stri
         text: item.quote,
         tone: item.tone,
         wholeWord: item.wordFix,
+        // A typo's word is marked inside the phrase it was quoted in.
+        phrase: item.wordFix && item.issue.excerpt !== item.quote ? item.issue.excerpt : undefined,
         section: CHECK_SECTION[item.check.id],
+        // Shown on hover so a highlight says why it's marked before you click it.
+        label: item.issue.title,
       })),
   );
 }
 
+/**
+ * Why the number is low while sample text is left (`cap`: where the last check held it, if it did).
+ * The score only moves on a check, so sample text found since then hasn't lowered it yet.
+ */
+export function sampleCapText(cap: number | undefined, score?: number | null): string {
+  if (typeof cap === "number" && typeof score === "number" && score > cap) {
+    return `Your next check will hold the score at ${cap} until sample text is replaced.`;
+  }
+  return typeof cap === "number" ? `Held at ${cap} until sample text is replaced.` : "Sample text holds your score down until it's replaced.";
+}
+
 /** Cards shown first: things to change in the text right now. */
-const TOP_GROUPS = new Set(["Fill in", "Typos", "Clarity", "Impact (optional)"]);
+const TOP_GROUPS = new Set(["Fill in", "Typos", "Clarity", "Impact"]);
 
 /** Every other check is a score row (expand for its findings), grouped the way a reader judges a resume. */
 const ROW_SECTIONS: Array<{ title: string; checks: ATSCheckId[]; handled?: boolean; cardsAbove?: boolean }> = [
@@ -359,7 +423,7 @@ const ROW_LABEL: Partial<Record<ATSCheckId, string>> = {
   spellingGrammar: "Spelling & grammar",
   repetition: "Repeated words",
   bulletsConsistency: "Bullet style",
-  quantifyingImpact: "Numbers & impact (optional)",
+  quantifyingImpact: "Numbers & impact",
   mustHaveSkillsMatch: "Must-have skills",
   hardSkillsMatch: "Technical skills",
   softSkillsMatch: "Soft skills",
@@ -392,6 +456,7 @@ function CheckRow({
   onShowAbove,
   items,
   activeId,
+  activeIds,
   renderCard,
   onAddSkill,
   liveText,
@@ -403,13 +468,15 @@ function CheckRow({
   onShowAbove?: (item: FixItem) => void;
   items: FixItem[];
   activeId: string | null;
+  activeIds?: string[];
   renderCard: (item: FixItem) => React.ReactNode;
   onAddSkill?: (skill: string) => void;
   liveText?: string;
 }) {
   const open = items.filter((i) => !i.incomplete);
   const incomplete = items.some((i) => i.incomplete);
-  const holdsActive = !cardsAbove && open.some((i) => i.id === activeId);
+  const selected = activeIds?.length ? activeIds : activeId ? [activeId] : [];
+  const holdsActive = !cardsAbove && open.some((i) => selected.includes(i.id));
   const [expanded, setExpanded] = useState(false);
   const isOpen = expanded || holdsActive;
   const score = handled && check.status === "pass" ? 100 : check.score;
@@ -446,7 +513,10 @@ function CheckRow({
         aria-expanded={isOpen}
         className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-muted/40"
       >
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{ROW_LABEL[check.id] ?? check.label}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="truncate text-sm font-medium text-foreground">{ROW_LABEL[check.id] ?? check.label}</span>
+          {check.beta ? <BetaBadge /> : null}
+        </span>
         {toFix ? <span className="text-[11px] text-muted-foreground">{toFix} to fix</span> : null}
         <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", incomplete ? "bg-muted text-muted-foreground" : band.className)}>
           {incomplete ? "not checked" : `${score}% · ${handled && check.status === "pass" ? "handled" : band.label}`}
@@ -457,7 +527,7 @@ function CheckRow({
         <div className="space-y-2.5 px-3 pb-3">
           {headline ? <p className="text-xs text-muted-foreground">{headline}</p> : null}
           {handled && check.status === "pass" ? (
-            <p className="text-xs text-muted-foreground">Our exporter produces a clean, text-based PDF, so there is nothing to do here.</p>
+            <p className="text-xs text-muted-foreground">Our PDF export already handles this.</p>
           ) : null}
           {check.id === "peerBenchmarking" && skills.length ? (
             <div className="rounded-lg border border-border p-2.5">
@@ -473,16 +543,9 @@ function CheckRow({
               {missingSkills.length && onAddSkill ? (
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
                   {missingSkills.map((sk) => (
-                    <button
-                      key={sk.name}
-                      type="button"
-                      title="I have this — add it to Skills"
-                      onClick={() => onAddSkill(sk.name)}
-                      className="inline-flex items-center gap-1 rounded-full border border-primary/40 px-2.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/10"
-                    >
-                      <Plus className="h-3 w-3" />
+                    <Chip key={sk.name} add title="I have this — add it to Skills" onClick={() => onAddSkill(sk.name)}>
                       {sk.name}
-                    </button>
+                    </Chip>
                   ))}
                 </div>
               ) : null}
@@ -493,16 +556,9 @@ function CheckRow({
               <p className="text-[11px] font-semibold text-muted-foreground">Have any of these? Add them to Skills</p>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {jobSkills.map((sk) => (
-                  <button
-                    key={sk}
-                    type="button"
-                    title="I have this — add it to Skills"
-                    onClick={() => onAddSkill(sk)}
-                    className="inline-flex items-center gap-1 rounded-full border border-primary/40 px-2.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/10"
-                  >
-                    <Plus className="h-3 w-3" />
+                  <Chip key={sk} add title="I have this — add it to Skills" onClick={() => onAddSkill(sk)}>
                     {sk}
-                  </button>
+                  </Chip>
                 ))}
               </div>
             </div>
@@ -520,28 +576,91 @@ function CheckRow({
           ) : null}
           {open.length && cardsAbove ? (
             <button type="button" onClick={() => onShowAbove?.(open[0])} className="text-xs font-semibold text-primary hover:underline">
-              Show the {open.length} to fix in the list above
+              Show {open.length === 1 ? "it" : `the ${open.length}`} above
             </button>
           ) : open.length && !(check.id === "peerBenchmarking" && skills.length) ? (
             <div className="space-y-2">{open.map((item) => renderCard(item))}</div>
           ) : !handled && !incomplete && !(check.id === "peerBenchmarking" && missingSkills.length) ? (
             score < 80 && check.issues.some((i) => !POSITIVE.has(i.kind ?? "")) ? (
               // Its findings were about text that has changed since — the score is from before.
-              <p className="text-xs text-muted-foreground">
-                The findings here were about text you&apos;ve since changed. Run the check again to update this score.
-              </p>
+              <p className="text-xs text-muted-foreground">You&apos;ve changed these lines. Re-check to update.</p>
             ) : score < 80 ? (
               // Scored low without pointing at any line: say so rather than suggest the user changed something.
-              <p className="text-xs text-muted-foreground">No specific line was flagged for this check.</p>
+              <p className="text-xs text-muted-foreground">No specific line flagged.</p>
             ) : (
               <p className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300">
-                <CheckCircle2 className="h-4 w-4" /> Nothing to change here.
+                <CheckCircle2 className="h-4 w-4" /> All good.
               </p>
             )
           ) : null}
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** One row of chips instead of on/off switches: All, or just the kinds of tips you pick. */
+function FilterChips({
+  groups,
+  hidden,
+  onChange,
+  count,
+}: {
+  groups: Array<{ title: string; items: FixItem[] }>;
+  hidden?: Set<string>;
+  onChange: (next: Set<string>) => void;
+  count: (item: FixItem) => boolean;
+}) {
+  const kinds = [...TOP_GROUPS].map((title) => ({
+    title,
+    n: (groups.find((g) => g.title === title)?.items ?? []).filter(count).length,
+    on: !hidden?.has(title),
+  }));
+  const all = kinds.every((k) => k.on);
+  const total = kinds.filter((k) => k.on).reduce((n, k) => n + k.n, 0);
+  const pick = (title: string) => {
+    // From "All", a chip shows just that kind; after that, chips add or remove kinds.
+    const shown = new Set(all ? [title] : kinds.filter((k) => k.on !== (k.title === title)).map((k) => k.title));
+    onChange(shown.size === 0 || shown.size === kinds.length ? new Set() : new Set(kinds.map((k) => k.title).filter((t) => !shown.has(t))));
+  };
+  return (
+    <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Show tips for">
+      <Chip selected={all} onClick={() => onChange(new Set())}>
+        All {all ? total : ""}
+      </Chip>
+      {kinds
+        .filter((k) => k.n > 0 || (!all && k.on))
+        .map((k) => (
+          <Chip key={k.title} selected={!all && k.on} onClick={() => pick(k.title)}>
+            {k.title} {k.n}
+          </Chip>
+        ))}
+    </div>
+  );
+}
+
+/** Pencil with a spark: "rewrite with AI" in one glyph. */
+function AiPencilIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L5.84 14.17a2 2 0 0 0-.5.83l-1.32 4.36a.5.5 0 0 0 .62.62l4.36-1.32a2 2 0 0 0 .83-.5z" />
+      <path d="m15 5 4 4" />
+      <path d="M6 1.8l.9 2.3 2.3.9-2.3.9L6 8.2l-.9-2.3L2.8 5l2.3-.9z" fill="currentColor" strokeWidth={1} />
+    </svg>
+  );
+}
+
+function TipIconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&_svg]:h-3.5 [&_svg]:w-3.5"
+    >
+      {children}
+    </button>
   );
 }
 
@@ -559,20 +678,23 @@ function IssueCard({
   skillPlacement,
   roleOf,
   onAddRoleLine,
+  aiOff = false,
 }: {
+  /** No AI rewrites here (institute plan without the AI writer). */
+  aiOff?: boolean;
   roleOf?: (quote: string) => RoleRef | null;
   onAddRoleLine?: (role: RoleRef, text: string) => boolean;
   /** Orphan skills: find where each belongs and add it there (not a replacement). */
   skillPlacement?: SkillPlacementApi;
   item: FixItem;
   active: boolean;
-  onLocate: () => void;
+  onLocate: (opts?: { toggle?: boolean }) => void;
   onApply: (improved: string) => boolean;
   /**
    * Put a reworded sentence in (edited or not). `previous`: what this card last put in and
    * where, so applying another option replaces it. Returns where it went, or null.
    */
-  onApplyRewrite?: (text: string, previous: { at: SuggestionAt; text: string } | null) => SuggestionAt | null;
+  onApplyRewrite?: (text: string, previous: { at: SuggestionAt; text: string } | null, fixed: boolean) => SuggestionAt | null;
   onUndo?: () => void;
   onIgnore: () => void;
   /** "I've handled it": hides the card until the next check (doesn't change the score). */
@@ -582,7 +704,8 @@ function IssueCard({
   lineOf?: (quote: string) => string | null;
 }) {
   const { issue, check } = item;
-  const [ai, setAi] = useState<{ loading: boolean; options: string[]; error?: string }>({ loading: false, options: [] });
+  const [ai, setAi] = useState<{ loading: boolean; options: string[]; needsDetails?: boolean; error?: string }>({ loading: false, options: [] });
+  const [copied, setCopied] = useState(false);
   /** What this card last put in the resume, and where (applying again replaces it). */
   /** What went in from this card, oldest first (Undo steps back one). */
   const [appliedStack, setAppliedStack] = useState<Array<{ at: SuggestionAt; text: string }>>([]);
@@ -605,9 +728,10 @@ function IssueCard({
     !!excerpt && !isWord && !isBlank && !!issue.rewriteSuggestion && issue.rewriteSuggestion.trim() !== excerpt;
   // A finding about a role as a whole (it quotes the role's heading): add a line there instead.
   const role = excerpt && roleOf && onAddRoleLine && !isWord && !isBlank ? roleOf(excerpt) : null;
-  const canAskAi =
-    !role && !!excerpt && !isWord && !isBlank && !STRUCTURE_CHECKS.has(check.id) && excerpt.split(/\s+/).length >= 4 && !/^(sample|your)\b/i.test(excerpt);
+  const canAskAi = !aiOff && !role && canRewriteFinding(item);
   const howToFix = issue.fixBody || issue.suggestion;
+  /** Generic / vague lines: coach suggestions are starters — user must add real details. */
+  const needsDetails = !isWord && !isBlank && (findingNeedsDetails(issue) || !!ai.needsDetails);
   // Skills listed but never shown in the work: these need adding in the right place, not replacing.
   const orphanSkills =
     check.id === "skillEvidence" && skillPlacement && /orphan|not (evidenced|shown|backed|mentioned)|listed but/i.test(`${issue.title} ${issue.description}`)
@@ -639,139 +763,111 @@ function IssueCard({
     setAi({ loading: true, options: [] });
     if (role) {
       try {
-        const goal = [issue.title, issue.description, howToFix].filter(Boolean).join(" — ");
-        const options = await resumeApi.aiRewrite({ text: role.lines.join("\n") || role.title, kind: "newBullet", role: role.title, company: role.company, targetRole, goal });
+        const goal = findingGoal(issue);
+        const { options } = await resumeApi.aiRewrite({ text: role.lines.join("\n") || role.title, kind: "newBullet", role: role.title, company: role.company, targetRole, goal });
         setAi({ loading: false, options, error: options.length ? undefined : "Couldn't write a new line from what this role already says. Add one yourself on the page." });
-      } catch {
-        setAi({ loading: false, options: [], error: "Couldn't reach AI. Try again." });
+      } catch (e) {
+        setAi({ loading: false, options: [], error: resumeRefusalFrom(e)?.message ?? "Couldn't reach AI. Try again." });
       }
       return;
     }
     try {
-      const goal = [issue.title, issue.description, howToFix].filter(Boolean).join(" — ");
-      // "Too short" findings say the floor ("recommended: 10–35"); options below it wouldn't fix anything.
-      const floor = /too short/i.test(issue.title ?? "") ? Number(issue.description?.match(/recommended:?\s*(\d+)/i)?.[1]) || 10 : undefined;
       // Options replace the whole bullet, so the AI rewrites the whole bullet (keeping all of it),
       // not just the part the finding quotes.
       const line = lineOf?.(excerpt) ?? excerpt;
       const focus = line !== excerpt ? ` — the problem is in: “${excerpt}”` : "";
-      const options = await resumeApi.aiRewrite({ text: line, kind: "bullet", targetRole, goal: `${goal}${focus}`, minWords: floor });
-      setAi({ loading: false, options, error: options.length ? undefined : "No better wording found." });
-    } catch {
-      setAi({ loading: false, options: [], error: "Couldn't reach AI. Try again." });
+      const { options, needsDetails } = await resumeApi.aiRewrite({ text: line, kind: "bullet", targetRole, goal: `${findingGoal(issue)}${focus}`, minWords: findingMinWords(issue) });
+      setAi({ loading: false, options, needsDetails, error: options.length ? undefined : "No better wording found." });
+    } catch (e) {
+      setAi({ loading: false, options: [], error: resumeRefusalFrom(e)?.message ?? "Couldn't reach AI. Try again." });
     }
   };
+
+  // One line of guidance: the fix if there is one, else what's wrong (the heading already names it).
+  const guidance = isWord || isBlank ? (isBlank ? issue.description : "") : howToFix || issue.description;
+  const suggestions = [...(canTapRewrite ? [issue.rewriteSuggestion!] : []), ...ai.options].filter((o, i, all) => all.indexOf(o) === i);
+  const showPicker = !role && !!onApplyRewrite && !orphanSkills.length && suggestions.length > 0;
+  // One main action: AI writes options only while there are none to pick from (the picker
+  // then offers "New options" itself).
+  const showAiButton = (role && !ai.options.length) || (canAskAi && !orphanSkills.length && !showPicker && !(!onApplyRewrite && ai.options.length));
 
   return (
     <div
       ref={cardRef}
       role={locatable ? "button" : undefined}
       tabIndex={locatable ? 0 : undefined}
-      onClick={locatable ? onLocate : undefined}
+      onClick={
+        locatable
+          ? (e) => onLocate({ toggle: e.metaKey || e.ctrlKey || e.shiftKey })
+          : undefined
+      }
       onKeyDown={(e) => {
-        if (locatable && e.key === "Enter") onLocate();
+        // On the card itself: Return in a text box or on a button inside it is theirs.
+        if (locatable && e.key === "Enter" && e.target === e.currentTarget) onLocate({ toggle: e.metaKey || e.ctrlKey || e.shiftKey });
       }}
       data-guide="ats-finding"
       data-active={active || undefined}
+      title={locatable ? "Click to highlight · Cmd/Ctrl+click to select several" : undefined}
       className={cn(
         "rounded-[14px] border bg-card p-3 text-left transition-shadow",
         locatable && "cursor-pointer",
         active ? "border-primary shadow-md" : "border-border hover:shadow-sm",
       )}
     >
-      <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-        <span className={cn("h-1.5 w-1.5 rounded-full", item.tone === "error" ? "bg-red-500" : "bg-sky-500")} />
-        {label}
-      </p>
-      <p className="mt-1.5 text-sm font-medium text-foreground">{heading}</p>
+      <div className="flex items-start gap-1.5">
+        <span className={cn("mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full", item.tone === "error" ? "bg-red-500" : "bg-amber-500")} title={label} />
+        <p className="min-w-0 flex-1 text-sm font-medium leading-snug text-foreground">{heading}</p>
+      </div>
       {excerpt && !isBlank ? (
         <p
           className={cn(
             "mt-1 text-xs",
-            isWord ? "font-mono text-rose-700 dark:text-rose-300" : "line-clamp-3 text-muted-foreground",
-            applied && "line-through opacity-70",
+            isWord && !applied ? "font-mono text-rose-700 dark:text-rose-300" : "line-clamp-3 text-muted-foreground",
           )}
         >
-          {isWord ? excerpt : `“${excerpt}”`}
+          {applied ? `“${applied.text}”` : isWord ? excerpt : `“${excerpt}”`}
         </p>
       ) : null}
-      {applied ? (
-        <p className="mt-1 rounded-md bg-emerald-50 px-2 py-1 text-xs text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
-          <span className="font-semibold">Now in your resume: </span>“{applied.text}”
-        </p>
+      {jobQuote ? <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">Job ad: {jobQuote}</p> : null}
+      {!applied && guidance ? <p className="mt-1.5 text-xs leading-relaxed text-foreground/75">{guidance}</p> : null}
+      {!applied && issue.interviewQuestion ? (
+        <p className="mt-1 text-xs italic text-muted-foreground">They may ask: “{issue.interviewQuestion}”</p>
       ) : null}
-      {jobQuote ? (
-        <p className="mt-1 text-xs text-muted-foreground">
-          <span className="font-semibold">From the job ad: </span>
-          {jobQuote}
-        </p>
+      {needsDetails && !showPicker && !applied ? (
+        <p className="mt-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">Needs more detail — add what you did, the tools and a result.</p>
       ) : null}
-      {!isWord && issue.description ? <p className="mt-1 text-xs text-muted-foreground">{issue.description}</p> : null}
-      {issue.interviewQuestion ? (
-        <p className="mt-1.5 text-xs italic text-muted-foreground">A recruiter may ask: “{issue.interviewQuestion}”</p>
+      {chips.length || (canTapRewrite && !onApplyRewrite && !orphanSkills.length) ? (
+        <div className="mt-2 flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
+          {chips.map((chip) => (
+            <Chip key={chip} onClick={() => onApply(chip)} title="Swap it in" className="px-3 py-1 font-semibold">
+              {chip}
+            </Chip>
+          ))}
+          {canTapRewrite && !onApplyRewrite && !orphanSkills.length ? (
+            <button
+              type="button"
+              onClick={() => onApply(issue.rewriteSuggestion!)}
+              title="Use this wording"
+              className="w-full rounded-md border border-border px-2.5 py-1.5 text-left text-xs text-foreground hover:border-primary/60 hover:bg-primary/[0.04]"
+            >
+              {issue.rewriteSuggestion}
+            </button>
+          ) : null}
+        </div>
       ) : null}
-      {!isWord && !isBlank && howToFix && howToFix !== issue.description ? (
-        <p className="mt-1.5 text-xs text-foreground/80">
-          <span className="font-semibold">How to fix: </span>
-          {howToFix}
-        </p>
-      ) : null}
-      {chips.length ? <p className="mt-2 text-[11px] font-semibold text-muted-foreground">Replace with:</p> : null}
-      <div className="mt-2.5 flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
-        {chips.map((chip) => (
-          <button
-            key={chip}
-            type="button"
-            onClick={() => onApply(chip)}
-            className="rounded-full border border-primary/40 bg-background px-3 py-1 text-xs font-semibold text-primary hover:bg-primary hover:text-primary-foreground"
-          >
-            {chip}
-          </button>
-        ))}
-        {canTapRewrite && !onApplyRewrite && !orphanSkills.length ? (
-          <button
-            type="button"
-            onClick={() => onApply(issue.rewriteSuggestion!)}
-            className="w-full rounded-md border border-emerald-500/50 bg-emerald-50 px-2.5 py-1.5 text-left text-xs text-emerald-900 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-200 dark:hover:bg-emerald-950/40"
-          >
-            <span className="block font-semibold">Suggested wording · tap to use</span>
-            {issue.rewriteSuggestion}
-          </button>
-        ) : null}
-        {role ? (
-          <button
-            type="button"
-            onClick={() => void rewrite()}
-            disabled={ai.loading}
-            className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
-          >
-            {ai.loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-            Write a line for this role
-          </button>
-        ) : null}
-        {canAskAi && !orphanSkills.length ? (
-          <button
-            type="button"
-            onClick={() => void rewrite()}
-            disabled={ai.loading}
-            className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
-          >
-            {ai.loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
-            Ask AI Coach
-          </button>
-        ) : null}
-      </div>
       {orphanSkills.length && skillPlacement ? <SkillPlacementBox skills={orphanSkills} api={skillPlacement} /> : null}
       {role && ai.options.length ? (
         <div onClick={(e) => e.stopPropagation()}>
           <p className="mt-2 text-[11px] text-muted-foreground">
-            Adds a new bullet under <span className="font-semibold text-foreground">{role.title}</span> — the title stays as it is. Written only from what this role
-            already says; edit it to add what only you know (who for, how big, the result).
+            New bullet under <span className="font-semibold text-foreground">{role.title}</span>
           </p>
           <SuggestionPicker
             options={ai.options}
             applyLabel="Add this line"
+            needsDetails={needsDetails}
             onUndo={onUndo}
+            onRewrite={() => void rewrite()}
+            rewriting={ai.loading}
             onApply={(text) => {
               const ok = onAddRoleLine!(role, text);
               if (ok) onDone?.();
@@ -780,28 +876,28 @@ function IssueCard({
           />
         </div>
       ) : null}
-      {!role && onApplyRewrite && !orphanSkills.length && (canTapRewrite || ai.options.length) ? (
-        <>
-          {canTapRewrite && !ai.options.length ? (
-            <p className="mt-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Suggested wording — tap to edit and use</p>
-          ) : null}
-          <SuggestionPicker
-            options={[...(canTapRewrite ? [issue.rewriteSuggestion!] : []), ...ai.options].filter((o, i, all) => all.indexOf(o) === i)}
-            onUndo={
-              onUndo
-                ? () => {
-                    onUndo();
-                    setAppliedStack((stack) => stack.slice(0, -1));
-                  }
-                : undefined
-            }
-            onApply={(text) => {
-              const at = onApplyRewrite(text, applied);
-              if (at) setAppliedStack((stack) => [...stack, { at, text }]);
-              return !!at;
-            }}
-          />
-        </>
+      {showPicker ? (
+        <SuggestionPicker
+          options={suggestions}
+          fixesFinding
+          needsDetails={needsDetails}
+          applyLabel={needsDetails ? "Put in after editing" : "Put this in"}
+          onRewrite={canAskAi ? () => void rewrite() : undefined}
+          rewriting={ai.loading}
+          onUndo={
+            onUndo
+              ? () => {
+                  onUndo();
+                  setAppliedStack((stack) => stack.slice(0, -1));
+                }
+              : undefined
+          }
+          onApply={(text, fixed) => {
+            const at = onApplyRewrite!(text, applied, fixed);
+            if (at) setAppliedStack((stack) => [...stack, { at, text }]);
+            return !!at;
+          }}
+        />
       ) : null}
       {!role && !onApplyRewrite && ai.options.length ? (
         <ul className="mt-2 space-y-1.5" onClick={(e) => e.stopPropagation()}>
@@ -819,36 +915,69 @@ function IssueCard({
         </ul>
       ) : null}
       {ai.error ? <p className="mt-1.5 text-xs text-muted-foreground">{ai.error}</p> : null}
-      <div className="mt-2 flex justify-end gap-3" onClick={(e) => e.stopPropagation()}>
-        {onDone ? (
-          <button type="button" onClick={onDone} className="text-xs font-semibold text-primary hover:underline">
-            Mark done
+      <div className="mt-2.5 flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+        {showAiButton ? (
+          <button
+            type="button"
+            onClick={() => void rewrite()}
+            disabled={ai.loading}
+            aria-label={role ? undefined : "Rewrite with AI"}
+            title={role ? undefined : "Rewrite with AI"}
+            className="inline-flex h-7 items-center gap-1.5 rounded-md bg-primary px-2.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+          >
+            {ai.loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <AiPencilIcon />}
+            {role ? "Write a line for this role" : "Rewrite"}
           </button>
         ) : null}
-        <button type="button" onClick={onIgnore} className="text-xs font-semibold text-muted-foreground hover:text-foreground">
-          Dismiss
-        </button>
+        <div className="ml-auto flex items-center gap-0.5">
+          {onDone ? (
+            <TipIconButton label="Mark done" onClick={onDone}>
+              <Check />
+            </TipIconButton>
+          ) : null}
+          <TipIconButton label="Not relevant" onClick={onIgnore}>
+            <EyeOff />
+          </TipIconButton>
+          {excerpt && typeof navigator !== "undefined" && navigator.clipboard ? (
+            <TipIconButton
+              label={copied ? "Copied" : "Copy the line"}
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(excerpt)
+                  .then(() => {
+                    setCopied(true);
+                    window.setTimeout(() => setCopied(false), 1500);
+                  })
+                  .catch(() => {});
+              }}
+            >
+              {copied ? <Check className="text-emerald-500" /> : <Copy />}
+            </TipIconButton>
+          ) : null}
+        </div>
       </div>
     </div>
   );
 }
 
 export function FixMistakesPanel({
-  onReplayTour,
+  top,
   report,
   score,
   checking,
   edited,
   resolved,
   activeId,
+  activeIds,
   onLocate,
   onApply,
   onIgnore,
   onRecheck,
   onFixAll,
   fixingAll = false,
+  fixAllLocked = false,
   skillPlacement,
-  onTailor,
+  aiOff = false,
   onCheckAtsParse,
   targetRole,
   liveText,
@@ -866,20 +995,26 @@ export function FixMistakesPanel({
   roleOf,
   onAddRoleLine,
   extra,
+  betaTools,
+  ignoredIssues,
   children,
 }: {
+  /** Findings the user set aside (sample text found live stays off the list too). */
+  ignoredIssues?: ATSIgnoredIssue[];
+  /** Tools Super Admin marked Beta: shown with a "Beta" tag. */
+  betaTools?: ReadonlySet<ResumeEditorFeatureId>;
+  /** Sample-text notice and "What's left for you": shown under the score. */
+  top?: React.ReactNode;
   /** The score before the AI rewrite ("Improve with AI", or the rewrite kept at sign-up). */
   improvedFrom?: number;
   /** Brings back the findings they set aside (Ignore / Mark as fixed). */
   onRestoreSetAside?: () => Promise<void>;
-  /** Shows the ATS tour again. */
-  onReplayTour?: () => void;
   /** The whole bullet a quote is part of (AI Coach rewrites that, not just the quote). */
   lineOf?: (quote: string) => string | null;
   /** Live placeholder findings (sample text the report may not know about yet). */
   livePlaceholders?: ATSIssue[];
-  /** Put a (possibly edited) reworded sentence in; returns where it went, or null. */
-  onApplyRewrite?: (item: FixItem, text: string, previous: { at: SuggestionAt; text: string } | null) => SuggestionAt | null;
+  /** Put a (possibly edited) reworded sentence in (`fixed`: it answers the finding); returns where it went, or null. */
+  onApplyRewrite?: (item: FixItem, text: string, previous: { at: SuggestionAt; text: string } | null, fixed: boolean) => SuggestionAt | null;
   onUndo?: () => void;
   /** Suggestion types the user switched off (their cards and page marks are hidden). */
   hiddenGroups?: Set<string>;
@@ -894,19 +1029,29 @@ export function FixMistakesPanel({
   report: ATSReportV3 | null;
   score: number | null;
   checking: boolean;
-  /** The resume changed since the last check (grade may be out of date). */
+  /** Last full-check score is stale (edits since); findings may have refreshed without a new number. */
   edited: boolean;
   resolved: Set<string>;
   activeId: string | null;
-  onLocate: (id: string) => void;
+  /** Multi-selected finding ids (Cmd/Ctrl+click). Falls back to [activeId]. */
+  activeIds?: string[];
+  onLocate: (id: string, opts?: { toggle?: boolean }) => void;
   onApply: (item: FixItem, improved: string) => boolean;
   onIgnore: (item: FixItem) => void;
   onRecheck: () => void;
-  onTailor: () => void;
+  /** Absent: no "Match a job" button. */
+  onTailor?: () => void;
+  /**
+   * Institute plan without the AI writer: no AI rewrites on the cards (the page also leaves out
+   * Fix all, Match a job, new role lines and skill placement).
+   */
+  aiOff?: boolean;
   /** How ATS read the resume (builds the real PDF; run on demand). */
   onCheckAtsParse?: () => Promise<AtsParseResult>;
   /** "Fix all with AI": rewrite to fix every AI-fixable finding, then review each change. */
   onFixAll?: () => void;
+  /** Fix all is a paid feature this person doesn't have: show a lock (clicking still opens the upgrade). */
+  fixAllLocked?: boolean;
   /** Orphan skills: where each belongs on the resume, added on one click. */
   skillPlacement?: SkillPlacementApi;
   fixingAll?: boolean;
@@ -924,8 +1069,17 @@ export function FixMistakesPanel({
   const [keepQuotes, setKeepQuotes] = useState<Set<string>>(() => new Set());
   // …and survive the re-score after each save, which drops findings that are now fixed.
   const [pinned, setPinned] = useState<Map<string, FixItem>>(() => new Map());
+  // A new full check read the resume again: what was fixed or kept on show before it is history.
+  const appliedIds = useRef<Set<string>>(new Set());
+  const [checkedText, setCheckedText] = useState(report?.analyzedText);
+  if (report && report.analyzedText !== checkedText) {
+    setCheckedText(report.analyzedText);
+    setKeepQuotes(new Set());
+    setPinned(new Map());
+    appliedIds.current = new Set();
+  }
   const groups = useMemo(() => {
-    const built = buildFixItems(report, liveText, livePlaceholders, keepQuotes, reportText);
+    const built = buildFixItems(report, liveText, livePlaceholders, keepQuotes, reportText, ignoredIssues);
     if (!pinned.size) return built;
     // A fresh report can reuse a pinned card's id for another finding (the 2nd copy of a
     // repeated bullet becomes "#1" once the 1st is fixed): give that one its own id. The same
@@ -942,7 +1096,7 @@ export function FixMistakesPanel({
       const missing = [...pinned.values()].filter((i) => !shown.has(i.id) && (checks as readonly string[]).includes(i.check.id));
       return missing.length ? { ...group, items: [...group.items, ...missing] } : group;
     });
-  }, [report, liveText, livePlaceholders, keepQuotes, pinned, reportText]);
+  }, [report, liveText, livePlaceholders, keepQuotes, pinned, reportText, ignoredIssues]);
   // Adding a skill where it belongs can resolve the whole finding: the card stays (pinned) so the
   // box doesn't vanish under the cursor.
   const placementFor = (item: FixItem): SkillPlacementApi | undefined =>
@@ -961,8 +1115,8 @@ export function FixMistakesPanel({
     };
   const rewriteFor = (item: FixItem) =>
     onApplyRewrite
-      ? (text: string, previous: { at: SuggestionAt; text: string } | null) => {
-          const at = onApplyRewrite(item, text, previous);
+      ? (text: string, previous: { at: SuggestionAt; text: string } | null, fixed: boolean) => {
+          const at = onApplyRewrite(item, text, previous, fixed);
           if (at) {
             if (item.quote) setKeepQuotes((prev) => new Set(prev).add(squash(item.quote)));
             setPinned((prev) => (prev.has(item.id) ? prev : new Map(prev).set(item.id, item)));
@@ -979,13 +1133,11 @@ export function FixMistakesPanel({
   const liveWords = liveText ? squash(liveText) : null;
   const isApplied = (i: FixItem) =>
     !!i.quote && !!liveWords && keepQuotes.has(squash(i.quote)) && !liveWords.includes(squash(i.quote));
-  const open = groups.reduce(
-    (n, g) => (hiddenGroups?.has(g.title) ? n : n + g.items.filter((i) => !i.incomplete && !resolved.has(i.id) && !isApplied(i)).length),
-    0,
-  );
+  const isOpen = (i: FixItem) => !i.incomplete && !resolved.has(i.id) && !isApplied(i);
+  // Every finding counts, also the kinds filtered out of the list below.
+  const open = groups.reduce((n, g) => n + g.items.filter(isOpen).length, 0);
   // Fixed cards stay counted after the re-score drops their findings from the report, and stop
   // counting if the fix is undone (the card is open again).
-  const appliedIds = useRef<Set<string>>(new Set());
   for (const group of groups) {
     for (const i of group.items) {
       if (resolved.has(i.id)) appliedIds.current.delete(i.id);
@@ -999,79 +1151,104 @@ export function FixMistakesPanel({
     [groups],
   );
   const band = scoreBand(score);
+  const [showBreakdown, setShowBreakdown] = useState(false);
 
   return (
-    <div className="space-y-4 p-4">
-      <div data-guide="ats-score" className="flex items-center gap-4 rounded-2xl bg-gradient-to-br from-primary/10 via-background to-background p-4 ring-1 ring-border">
-        <ScoreRing score={score} size={64} busy={checking} />
-        <div className="min-w-0 flex-1">
-          <p className={cn("text-xs font-bold uppercase tracking-wide", band.text)}>{band.label}</p>
-          <p className="mt-0.5 text-sm font-semibold text-foreground">
-            {open > 0 ? `${open} thing${open === 1 ? "" : "s"} to improve` : "Nothing urgent to improve"}
+    <div className="relative space-y-4 p-4" aria-busy={checking}>
+      {/* While the check runs, only its button spins; the rest of the panel is veiled so nothing
+          is applied to a report that's about to be replaced. */}
+      {checking ? <div className="absolute inset-0 z-[5] cursor-progress rounded-none bg-background/60 backdrop-blur-[1px]" aria-hidden /> : null}
+      <div data-guide="ats-score" className="relative rounded-2xl bg-gradient-to-br from-primary/10 via-background to-background p-4 ring-1 ring-border">
+        <div className="flex items-center gap-4">
+          <div className={cn(edited && !checking && "opacity-70")} title={edited ? "Score from your last full check" : undefined}>
+            <ScoreRing score={score} size={64} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className={cn("text-xs font-bold uppercase tracking-wide", band.text)}>{band.label}</p>
+            <p className="mt-0.5 text-sm font-semibold text-foreground">
+              {open > 0 ? `${open} thing${open === 1 ? "" : "s"} to improve` : "Nothing urgent to improve"}
+            </p>
+            {!checking && !edited && fixedCount ? (
+              <p className="mt-0.5 text-xs text-emerald-700 dark:text-emerald-300">{fixedCount} fixed this session</p>
+            ) : null}
+          </div>
+        </div>
+        {edited && !checking ? (
+          <p className="mt-3 flex items-start gap-1.5 text-xs text-muted-foreground">
+            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+            Score is from your last check. Re-check to include your edits.
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {checking ? "Checking your resume again…" : edited ? "You've edited since the last check — re-run to update." : "Score out of 100 from our ATS check."}
+        ) : null}
+        {!edited && typeof improvedFrom === "number" && typeof score === "number" && score > improvedFrom ? (
+          <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">Up from {improvedFrom} after the AI rewrite.</p>
+        ) : null}
+        {sampleLeft > 0 && typeof improvedFrom === "number" ? (
+          <p className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
+            Fill in {sampleLeft} {"{XX%}"} spot{sampleLeft === 1 ? "" : "s"} with real numbers to lift your score.
           </p>
-          {!edited && typeof improvedFrom === "number" && typeof score === "number" && score > improvedFrom ? (
-            <p className="mt-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-              Up from {improvedFrom} after the AI rewrite.
-            </p>
-          ) : null}
-          {sampleLeft > 0 && typeof improvedFrom === "number" ? (
-            <p className="mt-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
-              The AI rewrite left {sampleLeft} spot{sampleLeft === 1 ? "" : "s"} like {"{XX%}"} for your real numbers. Fill
-              {sampleLeft === 1 ? " it" : " them"} in to lift your score.
-            </p>
-          ) : sampleLeft > 0 ? (
-            <p className="mt-1 text-xs font-semibold text-rose-600 dark:text-rose-400">
-              Held below 60 while sample text remains — replace it first.
-            </p>
+        ) : sampleLeft > 0 ? (
+          <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">{sampleCapText(report?.scoreCap, score)}</p>
+        ) : null}
+        {unfinished.length ? (
+          <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">
+            {unfinished.join(", ")} didn&apos;t finish. Re-check to complete the score.
+          </p>
+        ) : null}
+        {/* One row: the action on the left (filled once edits make the score out of date, so
+            it reads as the next step), the breakdown toggle as a quiet link on the right. */}
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={edited && !checking ? "default" : "outline"}
+            onClick={onRecheck}
+            disabled={checking}
+            title="Score the resume again with your latest edits"
+            className="relative z-10 h-8 gap-1.5 rounded-lg px-3 text-xs font-semibold"
+          >
+            {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            {checking ? "Checking…" : "Re-check"}
+          </Button>
+          {report ? (
+            <button
+              type="button"
+              aria-expanded={showBreakdown}
+              onClick={() => setShowBreakdown((v) => !v)}
+              className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Score details
+              <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", showBreakdown && "rotate-180")} aria-hidden />
+            </button>
           ) : null}
         </div>
+        {showBreakdown && report ? (
+          <div className="mt-3">
+            <ScoreBreakdown report={report} />
+          </div>
+        ) : null}
       </div>
+      {top}
       {onFixAll && report && report.issueCount > 0 ? (
         <div data-testid="fix-all" className="rounded-xl border border-primary/30 bg-primary/5 p-3">
-          <Button type="button" size="sm" className="w-full" onClick={onFixAll} disabled={fixingAll || checking}>
-            {fixingAll ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}
+          <p className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground">
+            <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden /> Fix all with AI
+            {betaTools?.has("fixAllWithAi") ? <BetaBadge /> : null}
+            {fixAllLocked ? <ProBadge className="bg-primary/15 text-primary" /> : null}
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            {fixingAll
+              ? "Rewriting now… about a minute. You can edit again when it's done."
+              : "Rewrites wording and structure, then re-checks. You can undo any line."}
+          </p>
+          <Button type="button" size="sm" className="mt-2.5 w-full" onClick={onFixAll} disabled={fixingAll || checking}>
+            {fixingAll ? (
+              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+            ) : fixAllLocked ? (
+              <Lock className="mr-1.5 h-3.5 w-3.5" />
+            ) : (
+              <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+            )}
             {fixingAll ? "Fixing with AI… (about a minute)" : "Fix all with AI"}
-          </Button>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
-            Rewrites wording, repetition and structure from what&apos;s already in your resume, then re-checks. You review every
-            change and can undo any line. Things only you know (real numbers, dates, skills) stay in your list.
-          </p>
-        </div>
-      ) : null}
-      <div className="flex gap-2">
-        <Button type="button" size="sm" variant="outline" className="flex-1" onClick={onRecheck} disabled={checking}>
-          {checking ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
-          {checking ? "Checking…" : "Run check again"}
-        </Button>
-        <Button type="button" size="sm" variant="outline" className="flex-1" onClick={onTailor}>
-          <Target className="mr-1.5 h-3.5 w-3.5" />
-          Match a job
-        </Button>
-      </div>
-
-      {extra}
-      {report ? <ScoreBreakdown report={report} /> : null}
-      {onCheckAtsParse ? <AtsParseCard onCheck={onCheckAtsParse} /> : null}
-      {onReplayTour ? (
-        <button type="button" onClick={onReplayTour} className="flex min-h-8 items-center text-xs font-medium text-muted-foreground hover:text-foreground">
-          How does this work?
-        </button>
-      ) : null}
-
-      {unfinished.length ? (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-          <p className="font-semibold">
-            {unfinished.length} check{unfinished.length === 1 ? "" : "s"} didn&apos;t finish
-          </p>
-          <p className="mt-1">
-            {unfinished.join(", ")} — these count as 0 in your score until they run. Running the check again usually fixes it.
-          </p>
-          <Button type="button" size="sm" variant="outline" className="mt-2" onClick={onRecheck} disabled={checking}>
-            {checking ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}
-            Check again
           </Button>
         </div>
       ) : null}
@@ -1081,23 +1258,32 @@ export function FixMistakesPanel({
         const visible = top
           .map((g) => ({ ...g, items: g.items.filter((i) => !i.incomplete && !resolved.has(i.id)) }))
           .filter((g) => g.items.length);
-        if (!visible.length) return null;
+        const filtering = !!hiddenGroups && [...TOP_GROUPS].some((t) => hiddenGroups.has(t));
+        if (!visible.length && !filtering) return null;
         return (
           <div className="space-y-4">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-primary">Fix these first</p>
+            <div>
+              <div className="flex items-baseline justify-between">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-primary">Fix these first</p>
+                <span className="text-[11px] tabular-nums text-muted-foreground">{visible.reduce((n, g) => n + g.items.filter(isOpen).length, 0)}</span>
+              </div>
+              {onHiddenGroupsChange ? (
+                <FilterChips groups={groups} hidden={hiddenGroups} onChange={onHiddenGroupsChange} count={isOpen} />
+              ) : null}
+            </div>
             {visible.map((group) => (
               <section key={group.title}>
                 <div className="mb-2 flex items-center justify-between">
                   <h4 className="text-sm font-semibold text-foreground">{group.title}</h4>
-                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">{group.items.length} to fix</span>
+                  <span className="text-[11px] tabular-nums text-muted-foreground">{group.items.filter(isOpen).length}</span>
                 </div>
                 <div className="space-y-2">
                   {group.items.map((item) => (
                     <IssueCard
                       key={item.id}
                       item={item}
-                      active={activeId === item.id}
-                      onLocate={() => onLocate(item.id.replace(/~next$/, ""))}
+                      active={(activeIds?.length ? activeIds : activeId ? [activeId] : []).includes(item.id) || activeId === item.id}
+                      onLocate={(opts) => onLocate(item.id.replace(/~next$/, ""), opts)}
                       onApply={(improved) => onApply(item, improved)}
                       onApplyRewrite={rewriteFor(item)}
                       onUndo={onUndo}
@@ -1108,6 +1294,7 @@ export function FixMistakesPanel({
                       skillPlacement={placementFor(item)}
                       roleOf={roleOf}
                       onAddRoleLine={onAddRoleLine}
+                      aiOff={aiOff}
                     />
                   ))}
                 </div>
@@ -1116,6 +1303,8 @@ export function FixMistakesPanel({
           </div>
         );
       })()}
+
+      {extra}
 
       {report ? (
         <div className="flex items-baseline justify-between border-t border-border pt-3">
@@ -1146,15 +1335,16 @@ export function FixMistakesPanel({
                       check={check}
                       handled={section.handled}
                       cardsAbove={section.cardsAbove}
-                      onShowAbove={(item) => onLocate(item.id.replace(/~next$/, ""))}
+                      onShowAbove={(item) => onLocate(item.id.replace(/~next$/, ""), undefined)}
                       items={groups.flatMap((g) => g.items).filter((i) => i.check.id === check.id && !resolved.has(i.id))}
                       activeId={activeId}
+                      activeIds={activeIds}
                       renderCard={(item) => (
                         <IssueCard
                           key={item.id}
                           item={item}
-                          active={activeId === item.id}
-                          onLocate={() => onLocate(item.id.replace(/~next$/, ""))}
+                          active={(activeIds?.length ? activeIds : activeId ? [activeId] : []).includes(item.id) || activeId === item.id}
+                          onLocate={(opts) => onLocate(item.id.replace(/~next$/, ""), opts)}
                           onApply={(improved) => onApply(item, improved)}
                           onApplyRewrite={rewriteFor(item)}
                           onUndo={onUndo}
@@ -1165,6 +1355,7 @@ export function FixMistakesPanel({
                           skillPlacement={placementFor(item)}
                           roleOf={roleOf}
                           onAddRoleLine={onAddRoleLine}
+                          aiOff={aiOff}
                         />
                       )}
                       onAddSkill={onAddSkill}
@@ -1177,63 +1368,9 @@ export function FixMistakesPanel({
           })
         : null}
 
-      {onRestoreSetAside ? <SetAsideLink count={countSetAsideIssues(report)} onRestore={onRestoreSetAside} /> : null}
+      {onCheckAtsParse ? <AtsParseCard onCheck={onCheckAtsParse} beta={betaTools?.has("atsParsePreview")} /> : null}
+      {onRestoreSetAside ? <SetAsideLink count={countSetAsideIssues(report, ignoredIssues ?? [])} onRestore={onRestoreSetAside} /> : null}
 
-      {onHiddenGroupsChange ? (
-        <section className="border-t border-border pt-3">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Show suggestions for</p>
-          {/* Buttons, not <label>: the editor sidebar styles every label as a small block caption. */}
-          <div className="mt-1.5 divide-y divide-border/60">
-            {[...TOP_GROUPS].map((title) => {
-              const on = !hiddenGroups?.has(title);
-              const count = (groups.find((g) => g.title === title)?.items ?? []).filter(
-                (i) => !i.incomplete && !resolved.has(i.id) && !isApplied(i),
-              ).length;
-              return (
-                <button
-                  key={title}
-                  type="button"
-                  role="switch"
-                  aria-checked={on}
-                  onClick={() => {
-                    const next = new Set(hiddenGroups ?? []);
-                    if (on) next.add(title);
-                    else next.delete(title);
-                    onHiddenGroupsChange(next);
-                  }}
-                  className="group flex w-full items-center gap-3 py-2 text-left focus-visible:outline-none"
-                >
-                  <span className={cn("min-w-0 flex-1 text-sm", on ? "text-foreground" : "text-muted-foreground")}>{title}</span>
-                  {count ? (
-                    <span className={cn("rounded-full px-1.5 text-[11px] font-semibold tabular-nums", on ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
-                      {count}
-                    </span>
-                  ) : null}
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors group-focus-visible:ring-2 group-focus-visible:ring-primary/40",
-                      on ? "bg-primary" : "bg-muted-foreground/30",
-                    )}
-                  >
-                    <span className={cn("h-4 w-4 rounded-full bg-white shadow transition-transform", on ? "translate-x-[18px]" : "translate-x-0.5")} />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          {hiddenGroups && [...TOP_GROUPS].some((t) => hiddenGroups.has(t)) ? (
-            <p className="mt-1 text-[11px] text-muted-foreground">Switched-off suggestions are hidden from this list and the page. Your score still counts them.</p>
-          ) : null}
-        </section>
-      ) : null}
-
-      {fixedCount ? (
-        <p className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300">
-          <Check className="h-3.5 w-3.5" />
-          {fixedCount} fixed this session
-        </p>
-      ) : null}
     </div>
   );
 }

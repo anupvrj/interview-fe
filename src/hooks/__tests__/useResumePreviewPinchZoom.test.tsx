@@ -52,7 +52,9 @@ describe("pinch zoom on the resume preview", () => {
       return 0;
     });
 
-    touch(scroller, "touchstart", [[150, 300], [210, 300]]); // 60px apart, midpoint (180, 300)
+    expect(touch(scroller, "touchstart", [[150, 300]]).defaultPrevented).toBe(false); // one finger still scrolls
+    const start = touch(scroller, "touchstart", [[150, 300], [210, 300]]); // 60px apart, midpoint (180, 300)
+    expect(start.defaultPrevented).toBe(true); // Android would scroll with two fingers and end the pinch
     const move = touch(scroller, "touchmove", [[120, 300], [240, 300]]); // 120px apart → 2×
     expect(move.defaultPrevented).toBe(true); // the browser's own page zoom is blocked
     expect(content.style.transform).toContain("scale(2)");

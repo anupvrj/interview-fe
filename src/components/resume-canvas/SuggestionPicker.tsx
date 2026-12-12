@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { ArrowLeft, Check, Pencil, RefreshCw, Undo2 } from "lucide-react";
+import { ArrowLeft, Check, Pencil, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
-
-/** "{X}", "{XX%}", "{N}" or "[X%]", "[N users]" — a number the AI left for the user to fill in. */
-const BLANK_RE = /\{[^{}\n]{0,15}\}|\[(?:X%?|N|\$X|X [a-z]+|N [a-z]+)\]/;
+import { DoneRow } from "./DoneRow";
+import { BLANK_RE, stillMissing } from "./findingRewrite";
 
 type View = "choose" | "edit" | "done";
 
@@ -21,13 +20,20 @@ export function SuggestionPicker({
   options,
   onApply,
   onUndo,
-  applyLabel = "Put this in",
+  applyLabel,
   onRewrite,
   rewriting = false,
+  needsDetails = false,
+  fixesFinding = false,
 }: Readonly<{
   options: string[];
-  /** Put the text in the resume; false when it couldn't (the box stays as it is). */
-  onApply: (text: string) => boolean;
+  /**
+   * Put the text in the resume; false when it couldn't (the box stays as it is). `fixed`: it has
+   * the number or details the options asked for, if they did.
+   */
+  onApply: (text: string, fixed: boolean) => boolean;
+  /** The options were written to fix an ATS finding: the last step says whether it is. */
+  fixesFinding?: boolean;
   /** Undo the last change in the editor. */
   onUndo?: () => void;
   applyLabel?: string;
@@ -35,14 +41,17 @@ export function SuggestionPicker({
   onRewrite?: () => void;
   /** New options are on their way. */
   rewriting?: boolean;
+  /** Vague resume lines: suggestions are starters — user must add real details. */
+  needsDetails?: boolean;
 }>) {
+  const putInLabel = applyLabel ?? (needsDetails ? "Put in after editing" : "Put this in");
   const unique = options.filter((o, i) => options.indexOf(o) === i);
   const [view, setView] = useState<View>("choose");
   /** The picked option (by its text, so it survives more options arriving). */
   const [selected, setSelected] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   /** What this picker put in, oldest first (Undo steps back one). */
-  const [appliedStack, setAppliedStack] = useState<string[]>([]);
+  const [appliedStack, setAppliedStack] = useState<Array<{ text: string; missing: ReturnType<typeof stillMissing> }>>([]);
   const applied = appliedStack.length ? appliedStack[appliedStack.length - 1] : null;
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const boxId = useId();
@@ -96,8 +105,9 @@ export function SuggestionPicker({
   const apply = () => {
     const text = draft.trim();
     if (!text || hasBlank) return;
-    if (onApply(text)) {
-      setAppliedStack((stack) => [...stack, text]);
+    const missing = stillMissing(selected ?? text, text, needsDetails);
+    if (onApply(text, !missing)) {
+      setAppliedStack((stack) => [...stack, { text, missing }]);
       setView("done");
     }
   };
@@ -122,29 +132,24 @@ export function SuggestionPicker({
 
   if (view === "done") {
     return (
-      <div
-        data-testid="suggestion-done"
-        role="status"
-        className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-50 px-2.5 py-2 dark:bg-emerald-950/30"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-emerald-500 text-white">
-          <Check className="h-3.5 w-3.5" aria-hidden />
-        </span>
-        <span className="min-w-0 flex-1 whitespace-nowrap text-[12.5px] font-semibold text-emerald-800 dark:text-emerald-200">In your resume</span>
-        <div className="flex items-center gap-1">
-          {onUndo ? (
-            <button type="button" onClick={undo} className={cn(smallBtn, "text-emerald-800 hover:bg-emerald-100 dark:text-emerald-200 dark:hover:bg-emerald-900/40")}>
-              <Undo2 className="h-3.5 w-3.5" aria-hidden /> Undo
-            </button>
-          ) : null}
-          {onRewrite || unique.length > 1 ? (
-            <button type="button" onClick={rewrite} className={cn(smallBtn, "text-emerald-800 hover:bg-emerald-100 dark:text-emerald-200 dark:hover:bg-emerald-900/40")}>
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden /> {onRewrite ? "Rewrite" : "Other options"}
-            </button>
-          ) : null}
-        </div>
-      </div>
+      <>
+        <DoneRow
+          testId="suggestion-done"
+          label={fixesFinding && applied && !applied.missing ? "Done · ATS point fixed" : "Done"}
+          className="mt-2"
+          onUndo={onUndo ? undo : undefined}
+          extra={
+            onRewrite || unique.length > 1
+              ? { label: onRewrite ? "Rewrite" : "Other options", icon: <RefreshCw className="h-3.5 w-3.5" aria-hidden />, onClick: rewrite }
+              : undefined
+          }
+        />
+        {fixesFinding && applied?.missing ? (
+          <p className="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+            {applied.missing === "number" ? "No number added" : "No details added"}, so the ATS check may still flag this line.
+          </p>
+        ) : null}
+      </>
     );
   }
 
@@ -154,9 +159,9 @@ export function SuggestionPicker({
       <div className="mt-2 rounded-lg border border-primary/50 bg-background p-2.5 ring-1 ring-primary/20" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between gap-2">
           <label htmlFor={boxId} className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Edit before it goes in
+            {needsDetails ? "Add your real details" : "Edit before it goes in"}
           </label>
-          {unique.length > 1 && n >= 0 ? <span className="text-[11px] tabular-nums text-muted-foreground">Option {n + 1} of {unique.length}</span> : null}
+          {unique.length > 1 && n >= 0 ? <span className="text-[11px] tabular-nums text-muted-foreground">{n + 1}/{unique.length}</span> : null}
         </div>
         <textarea
           id={boxId}
@@ -177,22 +182,28 @@ export function SuggestionPicker({
         />
         {hasBlank ? (
           <p className="mt-1 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-            Replace {draft.match(BLANK_RE)?.[0]} with your real number first — it would print as written.
+            Replace {draft.match(BLANK_RE)?.[0]} with your real number first.
           </p>
         ) : null}
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <button type="button" onClick={() => setView("choose")} className={cn(smallBtn, "text-muted-foreground hover:bg-muted hover:text-foreground")}>
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Back to options
+        <div className="mt-2.5 flex items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => setView("choose")}
+            aria-label="Back to options"
+            className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Back
           </button>
           <button
             type="button"
             onClick={apply}
             disabled={!draft.trim() || hasBlank}
-            title="⌘/Ctrl + Enter"
-            className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-[12px] font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            aria-label={applied ? "Replace" : putInLabel}
+            title={`${applied ? "Replace" : putInLabel} · ⌘/Ctrl + Enter`}
+            className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md bg-primary px-3.5 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-50"
           >
             <Check className="h-3.5 w-3.5" aria-hidden />
-            {applied ? "Replace" : applyLabel}
+            {applied ? "Replace" : "Use this"}
           </button>
         </div>
       </div>
@@ -201,7 +212,9 @@ export function SuggestionPicker({
 
   return (
     <div className="mt-2" onClick={(e) => e.stopPropagation()}>
-      {applied ? <p className="mb-1.5 text-[11px] text-muted-foreground">Picking one replaces the line you put in.</p> : null}
+      {needsDetails ? (
+        <p className="mb-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">Needs more detail — use these as a start and add your real details.</p>
+      ) : null}
       {rewriting ? (
         <ul className="space-y-1.5" aria-busy="true" aria-label="Writing new options">
           {[0, 1, 2].map((i) => (
@@ -213,7 +226,7 @@ export function SuggestionPicker({
         </ul>
       ) : (
         <ul className="space-y-1.5" aria-label="Suggested wordings">
-          {unique.map((option, i) => (
+          {unique.map((option) => (
             <li key={option}>
               <button
                 type="button"
@@ -221,10 +234,9 @@ export function SuggestionPicker({
                 className="group w-full rounded-lg border border-border px-2.5 py-2 text-left text-[12.5px] leading-relaxed text-foreground transition-colors hover:border-primary/60 hover:bg-primary/[0.04] focus-visible:border-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30"
               >
                 {drafts[option] ?? option}
-                <span className="mt-1 flex items-center justify-between text-[11px]">
-                  <span className="tabular-nums text-muted-foreground">{unique.length > 1 ? `${i + 1} of ${unique.length}` : ""}</span>
-                  <span className="inline-flex items-center gap-1 font-semibold text-primary opacity-80 group-hover:opacity-100">
-                    <Pencil className="h-3 w-3" aria-hidden /> Use &amp; edit
+                <span className="mt-1 flex justify-end text-[11px]">
+                  <span className="inline-flex items-center gap-1 font-semibold text-primary opacity-70 group-hover:opacity-100">
+                    <Pencil className="h-3 w-3" aria-hidden /> {needsDetails ? "Edit with your details" : "Use & edit"}
                   </span>
                 </span>
               </button>

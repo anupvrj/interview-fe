@@ -119,11 +119,10 @@ export function SetupChecklist({
           aria-label="Resume setup checklist"
         >
           <div className="flex items-center justify-between">
-            <p className="text-[15px] font-semibold text-foreground">{allDone ? "All done! 🎉" : "Resume setup"}</p>
+            <p className="text-[15px] font-semibold text-foreground">
+              {allDone ? "All done! 🎉" : `Resume setup · ${doneCount} of ${items.length}`}
+            </p>
             <div className="flex items-center gap-1">
-              <span className="text-xs font-medium text-muted-foreground">
-                {doneCount} of {items.length} done
-              </span>
               {allDone ? null : (
                 <button type="button" aria-label="Collapse checklist" className="rounded-full p-1 text-muted-foreground hover:text-foreground" onClick={() => setOpen(false)}>
                   <ChevronDown className="h-4 w-4" />
@@ -132,7 +131,7 @@ export function SetupChecklist({
             </div>
           </div>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-            <div className="eg-bar h-full rounded-full bg-gradient-to-r from-[#7c5cf6] to-[#9b7bff]" style={{ width: `${(doneCount / items.length) * 100}%` }} />
+            <div className="eg-bar h-full rounded-full bg-primary" style={{ width: `${(doneCount / items.length) * 100}%` }} />
           </div>
           <ul className="mt-2.5 space-y-0.5">
             {items.map((item) => {
@@ -149,14 +148,14 @@ export function SetupChecklist({
                     className={`flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition-colors ${isNext ? "bg-primary/5" : ""} ${item.done ? "cursor-default" : "hover:bg-muted"}`}
                   >
                     <span
-                      className={`eg-check grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full border-2 transition-colors ${item.done ? "eg-done border-[#7c5cf6] bg-[#7c5cf6]" : "border-muted-foreground/30"} ${justDone === item.id ? "eg-pop-now" : ""}`}
+                      className={`eg-check grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full border-2 transition-colors ${item.done ? "eg-done border-primary bg-primary" : "border-muted-foreground/30"} ${justDone === item.id ? "eg-pop-now" : ""}`}
                     >
                       <svg viewBox="0 0 14 14" className="h-3 w-3" aria-hidden>
                         <path d="M2.5 7.5l3 3 6-7" fill="none" stroke="#fff" strokeWidth={3} />
                       </svg>
                     </span>
                     <span className={`flex-1 text-sm ${item.done ? "text-muted-foreground line-through" : "font-medium text-foreground"}`}>{item.label}</span>
-                    {isNext ? <span className="eg-nudge text-xs font-semibold text-primary">Show me →</span> : null}
+                    {isNext ? <span className="eg-nudge rounded-md bg-primary px-2 py-1 text-xs font-semibold text-primary-foreground">Show me</span> : null}
                   </button>
                 </li>
               );
@@ -184,7 +183,7 @@ export function SetupChecklist({
           <span className="relative grid h-8 w-8 place-items-center">
             <svg viewBox="0 0 36 36" className="absolute inset-0 -rotate-90" aria-hidden>
               <circle cx="18" cy="18" r="15" fill="none" className="stroke-muted" strokeWidth="4" />
-              <circle cx="18" cy="18" r="15" fill="none" stroke="#7c5cf6" strokeWidth="4" strokeLinecap="round" className="eg-prog" strokeDasharray={`${(doneCount / items.length) * RING} ${RING}`} />
+              <circle cx="18" cy="18" r="15" fill="none" strokeWidth="4" strokeLinecap="round" className="eg-prog stroke-primary" strokeDasharray={`${(doneCount / items.length) * RING} ${RING}`} />
             </svg>
             <span className="text-[10px]">{doneCount}/{items.length}</span>
           </span>

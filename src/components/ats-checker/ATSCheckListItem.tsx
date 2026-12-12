@@ -2,6 +2,7 @@
 
 import { Check, X, AlertTriangle, Lock } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { BetaBadge } from "@/components/ui/beta-badge";
 import type { ATSCheckResult, ATSCheckStatus } from "@/types/atsReport";
 import { isAdvisoryCheck } from "@/types/atsReport";
 
@@ -38,7 +39,10 @@ export function ATSCheckListItem({
       )}
     >
       <StatusIcon status={check.status} />
-      <span className="min-w-0 flex-1 break-words text-left">{check.label}</span>
+      <span className="min-w-0 flex-1 break-words text-left">
+        {check.label}
+        {check.beta ? <BetaBadge className="ml-1.5 align-middle" /> : null}
+      </span>
       {check.locked ? (
         <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
           <Lock className="h-3 w-3" />

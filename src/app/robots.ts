@@ -18,12 +18,12 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/dashboard/*", "/api/*", "/onboarding", "/(auth)/*", "/render/*"],
+        disallow: ["/dashboard/*", "/api/*", "/onboarding", "/(auth)/*", "/render/*", "/invite/*", "/choose-context", "/change-password"],
       },
       {
         userAgent: "Googlebot",
         allow: "/",
-        disallow: ["/dashboard/*", "/api/*", "/onboarding", "/(auth)/*", "/render/*"],
+        disallow: ["/dashboard/*", "/api/*", "/onboarding", "/(auth)/*", "/render/*", "/invite/*", "/choose-context", "/change-password"],
       },
     ],
     sitemap: [

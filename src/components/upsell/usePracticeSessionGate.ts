@@ -58,6 +58,20 @@ export function usePracticeSessionGate() {
       options?: { path?: string; onProceed?: () => void },
     ) => {
       const feature = FEATURE_BY_TYPE[type];
+      const proceed = () => {
+        if (options?.onProceed) {
+          options.onProceed();
+        } else if (options?.path) {
+          router.push(options.path);
+        }
+      };
+
+      // Institute workspace: the institute pays. No trial, upgrade or personal-renewal prompts;
+      // the setup page shows the institute's own limits.
+      if (data?.workspace) {
+        proceed();
+        return;
+      }
 
       if (showTrialUpsell) {
         setBlockedType(type);
@@ -74,15 +88,9 @@ export function usePracticeSessionGate() {
         return;
       }
 
-      void guardSessionStart(() => {
-        if (options?.onProceed) {
-          options.onProceed();
-        } else if (options?.path) {
-          router.push(options.path);
-        }
-      });
+      void guardSessionStart(proceed);
     },
-    [canUse, guardSessionStart, router, showTrialUpsell],
+    [canUse, data?.workspace, guardSessionStart, router, showTrialUpsell],
   );
 
   const dismissUpgrade = useCallback(() => {

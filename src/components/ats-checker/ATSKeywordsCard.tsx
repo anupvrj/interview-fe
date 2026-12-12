@@ -96,7 +96,8 @@ export function ATSKeywordsCard({
 
   const run = async () => {
     const text = jd.trim();
-    if (text.length < MIN_JD_CHARS) {
+    // Emptied on purpose: stop comparing with that job.
+    if (text.length < MIN_JD_CHARS && !(groups && !text)) {
       setError(`Paste at least ${MIN_JD_CHARS} characters of the job description.`);
       return;
     }
@@ -124,7 +125,7 @@ export function ATSKeywordsCard({
       {error && <p className="text-[12.5px] text-destructive">{error}</p>}
       <Button type="button" onClick={() => void run()} disabled={running || !onRunJobMatch} className="h-10 rounded-xl px-4">
         {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Target className="h-4 w-4" />}
-        {running ? "Checking…" : "Check against this job"}
+        {running ? "Checking…" : groups && !jd.trim() ? "Remove this job" : "Check against this job"}
       </Button>
     </div>
   );

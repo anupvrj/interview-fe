@@ -25,7 +25,6 @@ export type EditorGuideHandle = {
 const BEACONS: Array<{ panel: CanvasPanel; label: string }> = [
   { panel: "fix", label: "ATS score" },
   { panel: "tailor", label: "Job match" },
-  { panel: "ai", label: "AI Coach" },
 ];
 
 /** After this many "Later"s the welcome stops asking (Replay is still there). */
@@ -55,6 +54,8 @@ export const EditorGuide = forwardRef<EditorGuideHandle, {
   /** Hackathon: the event's ATS goal, when known. */
   atsTarget?: number | null;
   openPanel: CanvasPanel | null;
+  /** Tabs switched off for this account: no beacon, no checklist item for them. */
+  hiddenPanels?: CanvasPanel[];
   /** The ATS panel is showing a report. */
   atsPanelReady?: boolean;
   onOpenPanel: (panel: CanvasPanel) => void;
@@ -226,8 +227,9 @@ export const EditorGuide = forwardRef<EditorGuideHandle, {
         atsTarget: props.atsTarget ?? null,
         explored: state?.explored ?? [],
         milestones: state?.milestones ?? [],
+        atsAvailable: !props.hiddenPanels?.includes("fix"),
       }),
-    [state, props.hasContact, props.hasContent, props.atsChecked, props.hasSample, props.atsTarget, hackathon],
+    [state, props.hasContact, props.hasContent, props.atsChecked, props.hasSample, props.atsTarget, hackathon, props.hiddenPanels],
   );
 
   const lastDone = useRef<string>("");

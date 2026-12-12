@@ -3,6 +3,66 @@
 import React, { useCallback } from "react";
 import type { CanvasEditApi } from "./CanvasEditContext";
 import { plainFieldText, sanitizeRichHtml } from "./canvasOps";
+import { pastedToHtml } from "@/lib/aiFormat";
+import { plainText } from "@/lib/plainText";
+
+/**
+ * Paste into a rich field, keeping lists, paragraphs, bold, italic and links (Word, Google Docs,
+ * web pages, PDF text) in the editor's own markup; fonts, colours and sizes are dropped.
+ * Inside a bullet list each pasted line or item becomes its own bullet.
+ */
+function pasteRich(field: HTMLElement, html: string, text: string): void {
+  const converted = pastedToHtml(html, text);
+  const clean = converted ? sanitizeRichHtml(converted) : "";
+  if (!clean) {
+    document.execCommand("insertText", false, text);
+    return;
+  }
+  const sel = window.getSelection();
+  // What's selected is replaced.
+  if (sel && !sel.isCollapsed) document.execCommand("delete");
+  const anchor = sel?.anchorNode ?? null;
+  const inItem = !!anchor && field.contains(anchor) && !!(anchor instanceof Element ? anchor : anchor.parentElement)?.closest("li");
+  const tpl = document.createElement("template");
+  tpl.innerHTML = clean;
+  // Each item's own line: a bullet with bullets under it is a line too.
+  const blocks = Array.from(tpl.content.querySelectorAll("li, p"), (b) => {
+    const line = b.cloneNode(true) as HTMLElement;
+    line.querySelectorAll("ul, ol, p").forEach((inner) => inner.remove());
+    return line;
+  }).filter((line) => line.textContent?.trim());
+  if (inItem && blocks.length) {
+    // A list inside a bullet would nest: each pasted item becomes a sibling bullet instead.
+    const li = (anchor instanceof Element ? anchor : anchor!.parentElement)!.closest("li")!;
+    const range = sel!.getRangeAt(0);
+    const after = document.createRange();
+    after.selectNodeContents(li);
+    after.setStart(range.endContainer, range.endOffset);
+    // Caret at the end of a line that has text: the paste starts on a new bullet; otherwise the
+    // first item goes in at the caret. The rest are new bullets right after (built directly, so
+    // one item's bold never carries on to the next the way Enter + insert would).
+    // (One pasted phrase just goes in at the caret.)
+    const startNew = blocks.length > 1 && !!li.textContent?.trim() && !after.toString().trim();
+    const rest = startNew ? blocks : blocks.slice(1);
+    if (!startNew) document.execCommand("insertHTML", false, blocks[0].innerHTML);
+    let prev: Element = li;
+    for (const b of rest) {
+      const item = document.createElement("li");
+      item.innerHTML = b.innerHTML;
+      prev.after(item);
+      prev = item;
+    }
+    if (prev !== li) {
+      const end = document.createRange();
+      end.selectNodeContents(prev);
+      end.collapse(false);
+      sel!.removeAllRanges();
+      sel!.addRange(end);
+    }
+    return;
+  }
+  document.execCommand("insertHTML", false, clean);
+}
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -36,11 +96,15 @@ const FIELD_HINTS: Record<string, string> = {
   institution: "School or university",
   degree: "Degree",
   field: "Field of study",
-  gpa: "GPA",
+  gpa: "e.g. 8.5/10",
+  percentage: "e.g. 85%",
   title: "Title",
   issuer: "Issued by",
   date: "Date",
   issueDate: "Date",
+  certificateId: "Certificate ID",
+  email: "Email",
+  phone: "Phone",
   technologies: "Tools & technologies",
   link: "Link",
   publisher: "Publisher",
@@ -99,6 +163,20 @@ function startBulletList(el: HTMLElement) {
 /** Text the field had when it gained focus, so Escape can revert and blur can skip no-op commits. */
 const ORIGINAL = "data-rx-original";
 
+/**
+ * Nothing typed into this page field since it got focus. Ctrl/⌘ Z then belongs to the
+ * editor's own undo (e.g. the item just added), not to the browser's undo inside the field.
+ */
+export function fieldUnchangedSinceFocus(el: HTMLElement): boolean {
+  const original = el.getAttribute(ORIGINAL);
+  if (original === null) return true;
+  if (el.hasAttribute("data-rx-rich")) {
+    // An empty bullet field gets a starter "•" list on focus: still nothing typed.
+    return original === el.innerHTML || (!original.trim() && !(el.textContent ?? "").trim());
+  }
+  return original === (el.textContent ?? "");
+}
+
 function selectAllIn(el: HTMLElement) {
   const range = document.createRange();
   range.selectNodeContents(el);
@@ -140,7 +218,7 @@ export function EdText({
   /** Display in capitals (CSS only) while keeping the stored text as typed. */
   uppercase?: boolean;
 }) {
-  const text = value ?? "";
+  const text = plainText(value ?? "");
   const onFocus = useCallback(
     (e: React.FocusEvent<HTMLSpanElement>) => {
       const el = e.currentTarget;
@@ -173,6 +251,9 @@ export function EdText({
       } else if (e.key === "Enter" && !(multiline && e.shiftKey)) {
         e.preventDefault();
         el.blur();
+      } else if ((e.ctrlKey || e.metaKey) && /^[biu]$/i.test(e.key)) {
+        // The field is saved as plain words.
+        e.preventDefault();
       }
     },
     [text, multiline],
@@ -254,7 +335,7 @@ export function richEditProps(
     },
     onPaste: (e: React.ClipboardEvent<HTMLElement>) => {
       e.preventDefault();
-      document.execCommand("insertText", false, e.clipboardData.getData("text/plain"));
+      pasteRich(e.currentTarget, e.clipboardData.getData("text/html"), e.clipboardData.getData("text/plain"));
     },
   };
 }

@@ -31,7 +31,7 @@ test("tailor a copy; the master stays as it was @real-ai", async ({ page }, info
     await expect(choice).toBeVisible();
     await page.screenshot({ path: path.join(info.outputDir, "tailor-choice.png") });
     if (process.env.E2E_SHOT_DIR) await page.screenshot({ path: path.join(process.env.E2E_SHOT_DIR, "tailor-choice.png") });
-    await choice.getByRole("button", { name: "Make a tailored copy" }).click();
+    await choice.getByRole("button", { name: "Make the copy" }).click();
 
     await page.waitForURL((url) => /\/dashboard\/resumes\/[^/]+\/edit/.test(url.pathname) && !url.pathname.includes(master.resumeId), { timeout: 180_000 });
     copyId = page.url().split("/dashboard/resumes/")[1].split("/")[0];
@@ -63,7 +63,8 @@ test("update in place: each change says why, and one can be undone @real-ai", as
     await page.getByPlaceholder("Paste the full job description here…").fill(JD);
     await page.getByRole("button", { name: "Compare with my resume" }).click();
     await page.getByRole("button", { name: "Rewrite for this job" }).click({ timeout: 90_000 });
-    await page.getByTestId("tailor-choice").getByRole("button", { name: "Update this resume instead" }).click();
+    await page.getByTestId("tailor-choice").getByRole("radio", { name: /Change this resume/ }).click();
+    await page.getByTestId("tailor-choice").getByRole("button", { name: "Change this resume" }).click();
 
     await page.getByRole("button", { name: "See changes" }).click({ timeout: 300_000 });
     const list = page.getByTestId("ai-review-changes");

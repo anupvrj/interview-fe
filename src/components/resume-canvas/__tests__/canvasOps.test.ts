@@ -4,10 +4,12 @@ import {
   blankEntry,
   deleteEntry,
   duplicateEntry,
+  entryNames,
   getAtPath,
   moveEntry,
   plainFieldText,
   setAtPath,
+  withEntryNames,
 } from "../canvasOps";
 
 const content = {
@@ -98,5 +100,31 @@ describe("changedTextLines", () => {
   it("decodes entities and ignores ids", async () => {
     const { changedTextLines } = await import("../canvasOps");
     expect(changedTextLines({ a: "R&amp;D" }, { a: "<p>R&amp;D</p>", id: "x9" })).toEqual([]);
+  });
+});
+
+describe("a list of entries edited as tags", () => {
+  const listed = {
+    certificates: [{ id: "c1", title: "AWS", issuer: "Amazon" }, { id: "c2", title: "", issuer: "No name yet" }, { id: "c3", title: "GCP" }],
+    languages: [{ name: "Hindi", level: 4 }],
+  };
+
+  it("shows their names", () => {
+    expect(entryNames(listed, "certificates")).toEqual(["AWS", "GCP"]);
+    expect(entryNames(listed, "languages")).toEqual(["Hindi"]);
+    expect(entryNames({}, "awards")).toEqual([]);
+  });
+
+  it("adds, removes and reorders without touching the rest of an entry", () => {
+    expect(withEntryNames(listed, "certificates", ["GCP", "AWS", "Azure"]).certificates).toEqual([
+      { id: "c3", title: "GCP" },
+      { id: "c1", title: "AWS", issuer: "Amazon" },
+      { id: expect.any(String), title: "Azure" },
+      { id: "c2", title: "", issuer: "No name yet" }, // can't be seen as a tag, so never removed by one
+    ]);
+    expect(withEntryNames(listed, "languages", ["Tamil", "Hindi"]).languages).toEqual([
+      { id: expect.any(String), name: "Tamil" },
+      { name: "Hindi", level: 4 },
+    ]);
   });
 });

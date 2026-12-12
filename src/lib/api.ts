@@ -1,3 +1,9 @@
+import { readContextCookie } from "@/lib/b2b/context";
+import {
+  MANAGED_BY_INSTITUTE_TOAST_ID,
+  isManagedByInstituteError,
+  managedByInstituteErrorMessage,
+} from "@/lib/b2b/managedByInstitute";
 import { atsDeviceId } from "@/lib/atsGuestState";
 import axios, {
   AxiosInstance,
@@ -104,7 +110,7 @@ export async function getAuthToken(): Promise<string | null> {
   return tokenGetter();
 }
 
-// Request interceptor to add auth token and userId
+// Request interceptor to add the auth token
 apiClient.interceptors.request.use(
   async (config) => {
     // Signed-out ATS checks are limited per browser as well as per IP (shared phone IPs).
@@ -112,13 +118,14 @@ apiClient.interceptors.request.use(
       const device = atsDeviceId();
       if (device) config.headers.set("x-ats-device", device);
     }
+    // Remembered workspace (personal / institute); the server re-checks it every time.
+    if (typeof window !== "undefined") {
+      const ctx = readContextCookie();
+      if (ctx) config.headers.set("x-ix-context", ctx);
+    }
     if (typeof window !== "undefined") {
       try {
-        const userId = localStorage.getItem("clerk-user-id");
-        if (userId) {
-          config.headers["x-user-id"] = userId;
-        }
-        // Add JWT for backend verification when available
+        // The backend only trusts a verified Clerk token (the old x-user-id header is ignored).
         if (tokenGetter) {
           const token = await tokenGetter();
           if (token) {
@@ -158,7 +165,13 @@ export function resumeRevisionFor(resumeId: string): number | null {
 
 function rememberFromWrite(payload: unknown) {
   const data = (payload as { data?: unknown } | undefined)?.data;
-  if (data && typeof data === "object" && !Array.isArray(data)) rememberResumeRevision(data as Resume);
+  if (!data || typeof data !== "object" || Array.isArray(data)) return;
+  const { resumeId, revision } = data as Resume;
+  // A slow request (an ATS check) can answer after a newer save: going back to its older
+  // revision would make the next save look like another tab's.
+  const known = resumeId ? resumeRevisions.get(resumeId) : undefined;
+  if (known !== undefined && typeof revision === "number" && revision < known) return;
+  rememberResumeRevision(data as Resume);
 }
 
 /**
@@ -168,6 +181,15 @@ function rememberFromWrite(payload: unknown) {
  * first recover quietly — fresh token, re-link the account — and retry the request once.
  */
 export const AUTH_LOST_EVENT = "auth:lost";
+/** 403 code the backend sends while the signed-in user still has to replace a temporary password. */
+export const PASSWORD_CHANGE_REQUIRED = "PASSWORD_CHANGE_REQUIRED";
+
+/** Where to send the browser for a response, or null: /change-password for PASSWORD_CHANGE_REQUIRED. */
+export function passwordChangeRedirect(status: number | undefined, data: unknown, pathname: string): string | null {
+  if (status !== 403) return null;
+  if ((data as { code?: string } | null | undefined)?.code !== PASSWORD_CHANGE_REQUIRED) return null;
+  return pathname.startsWith("/change-password") ? null : "/change-password";
+}
 let authRecovery: Promise<boolean> | null = null;
 
 function recoverAuth(needsAccount: boolean): Promise<boolean> {
@@ -251,6 +273,18 @@ apiClient.interceptors.response.use(
         new CustomEvent<ResumeConflictDetail>(RESUME_CONFLICT_EVENT, { detail: { resumeId, latest: conflict.data ?? null } }),
       );
     }
+    // Institute workspace: payments and trials are the institute's. One plain toast, wherever it came from.
+    if (typeof window !== "undefined" && isManagedByInstituteError(error)) {
+      const message = managedByInstituteErrorMessage(error);
+      void import("sonner")
+        .then(({ toast }) => toast.error(message, { id: MANAGED_BY_INSTITUTE_TOAST_ID }))
+        .catch(() => undefined);
+    }
+    // A temporary password must be changed first (the backend refuses everything else).
+    if (typeof window !== "undefined") {
+      const target = passwordChangeRedirect(error.response?.status, error.response?.data, window.location.pathname);
+      if (target) window.location.assign(target);
+    }
     if (error.response?.status === 401) {
       if (typeof window !== "undefined") {
         const returnPath = `${window.location.pathname}${window.location.search}`;
@@ -273,9 +307,38 @@ apiClient.interceptors.response.use(
 );
 
 // API Types
-export type AccessRole = "super_admin" | "institution_admin" | "user";
+/** Stored platform role. The three institution_* values are institute staff (head, coordinator, faculty). */
+export type AccessRole =
+  | "super_admin"
+  | "institution_admin"
+  | "institution_interview_manager"
+  | "institution_moderator"
+  | "user";
+
+export type B2BMembership = {
+  institutionId: string;
+  role: "student" | "institution_admin" | "institution_interview_manager" | "institution_moderator";
+  status: "invited" | "active" | "suspended" | "removed";
+  batchIds: string[];
+  primaryBatchId: string | null;
+  linkedExistingAccount: boolean;
+};
+
+export type B2BInstituteSummary = {
+  id: string;
+  name: string;
+  mode: "demo" | "live";
+  accountStatus: "active" | "suspended" | "archived";
+  suspensionReason: string | null;
+};
 
 export interface User {
+  /** B2B: one institute membership (personal account is separate). */
+  membership?: B2BMembership | null;
+  institute?: B2BInstituteSummary | null;
+  activeContext?: "personal" | "institute";
+  needsContextChoice?: boolean;
+  mustChangePassword?: boolean;
   _id: string;
   clerkId: string;
   email: string;
@@ -1803,6 +1866,20 @@ export type ResolvedEntitlements = {
   hasActiveTrial: boolean;
   canPurchaseTrial: boolean;
   showTrialUpsell: boolean;
+  /**
+   * Set when the request runs in the institute workspace: the institute's contract decides access
+   * (students) and no trial or upgrade is offered (everyone). Null in personal context.
+   */
+  workspace?: InstituteWorkspace | null;
+};
+
+export type InstituteWorkspace = {
+  context: "institute";
+  role: "student" | "staff";
+  institution: { id: string; name: string };
+  products: { aiMockInterview: boolean; codingRound: boolean; systemDesign: boolean } | null;
+  /** Students only: personal-account menu items this institute shows (null for staff). */
+  studentMenu: Record<import("@/lib/b2b/studentMenu").StudentMenuKey, boolean> | null;
 };
 
 export const entitlementApi = {
@@ -1894,6 +1971,10 @@ export interface Resume {
       location?: string;
       linkedin?: string;
       github?: string;
+      /** Link text shown on the page ("GitHub"); linkedin / github / website keep the URL. */
+      linkedinLabel?: string;
+      githubLabel?: string;
+      websiteLabel?: string;
       portfolio?: string;
       yearsOfExperience?: string; // Years of experience (e.g., "5 years", "3+ years")
       profilePicture?: string; // S3 key for profile picture
@@ -2043,8 +2124,12 @@ export interface Resume {
     dateFormat?: string;
     /** Per-section designs picked on the page ({ skills: "columns-3" }); see resume-section-designs. */
     sectionDesigns?: Record<string, string>;
+    /** The column widths are the person's own (Style panel), not the design's. */
+    columnWidthsSet?: boolean;
   };
   atsScore?: number;
+  /** GET one resume: false when it has been edited since its last full ATS check. */
+  atsScoreCurrent?: boolean;
   atsFeedback?: ATSReportV3 | LegacyATSFeedback;
   jobMatchScore?: number;
   jobMatchFeedback?: {
@@ -2215,6 +2300,8 @@ export type AtsHistoryEntry = {
   createdAt: string;
 };
 
+export type SectionAiResult = { entries: Array<{ index: number; lines: string[] }>; dropped: number };
+
 export const resumeApi = {
   /**
    * Get All Templates
@@ -2343,15 +2430,17 @@ export const resumeApi = {
     jobDescription?: string;
     /** The finding the rewrite should fix, e.g. "Bullet too short: only 8 words". */
     goal?: string;
+    /** How the person wants it ("more concise"); facts are still never invented. */
+    instruction?: string;
     /** Options shorter than this are dropped. */
     minWords?: number;
     /** Job keywords the resume doesn't have; options that claim them are dropped. */
     avoidTerms?: string[];
-  }): Promise<string[]> => {
-    const response = await apiClient.post<{ data: { suggestions: string[] } }>("/resumes/ai-rewrite", body, {
+  }): Promise<{ options: string[]; /** The finding asks for facts only the person has. */ needsDetails: boolean }> => {
+    const response = await apiClient.post<{ data: { suggestions: string[]; needsDetails?: boolean } }>("/resumes/ai-rewrite", body, {
       timeout: 60000,
     });
-    return response.data.data.suggestions ?? [];
+    return { options: response.data.data.suggestions ?? [], needsDetails: !!response.data.data.needsDetails };
   },
 
   /** A cover letter from the resume (and the job post): facts only. */
@@ -2371,9 +2460,15 @@ export const resumeApi = {
     seniority?: string;
     industry?: string;
     resumeText?: string;
-  }): Promise<{ entries: Array<{ index: number; lines: string[] }>; dropped: number }> => {
-    const response = await apiClient.post<{ data: { entries: Array<{ index: number; lines: string[] }>; dropped: number } }>("/resumes/ai-section", body, { timeout: 90000 });
-    return response.data.data;
+    /** Up to 3 versions to choose from. */
+    variants?: number;
+    /** One line back for each line sent, in the same order (selected bullets). */
+    keepLines?: boolean;
+  }): Promise<SectionAiResult & { options: SectionAiResult[] }> => {
+    const response = await apiClient.post<{ data: SectionAiResult & { options?: SectionAiResult[] } }>("/resumes/ai-section", body, { timeout: 90000 });
+    const data = response.data.data;
+    // An older server sends one version only.
+    return { ...data, options: data.options?.length ? data.options : [{ entries: data.entries, dropped: data.dropped }] };
   },
 
   /** Orphan skills: where each one honestly belongs on the resume (the user confirms each). */
@@ -2634,9 +2729,9 @@ export const resumeApi = {
   },
 
   /**
-   * Update the ATS report after an edit without the AI: rule checks re-run, fixed
-   * findings drop, score recomputed by the formula. null = no report yet, or a newer
-   * edit/check got there first.
+   * Update ATS findings after an edit without the AI (fixed findings drop). The
+   * returned atsScore is the last full-check score — rescore does not change it.
+   * null = no report yet, or a newer edit/check got there first.
    */
   rescoreATS: async (
     resumeId: string,
@@ -2887,7 +2982,8 @@ export type SkillPlacement = {
 
 /** What the AI build left for the user (Resume Writer v2); saved on the resume as aiBuildMeta. */
 export type AiBuildMeta = {
-  slots?: { path: string; text: string }[];
+  /** `text` has the blank to fill in; `line` is the line as it is on the resume, without it. */
+  slots?: { path: string; text: string; line?: string }[];
   evidence?: { path: string; text: string; sources: string[] }[];
   suggestions?: { roleIndex: number; role: string; text: string }[];
   lengthSuggestions?: { path: string; text: string; reason: string }[];
@@ -3113,6 +3209,7 @@ export const resumeDataExtractionApi = {
           ? trimJobDescriptionForSend(options.jobDescription)
           : undefined,
         jdRequirements: options.jdRequirements || undefined,
+        enhance: options.enhance,
       },
       {
         timeout: 180000,
@@ -3293,6 +3390,48 @@ export type AdminAiStageRow = {
   current: AiStageConfig & { source: "admin" | "env" | "default" };
   override: AiStageOverride | null;
 };
+/** Same statuses as Super Admin → Features: disabled = Super Admin only, enabled = admins + testers, live / beta = everyone. */
+export type AnalysisItemStatus = "disabled" | "enabled" | "live" | "beta";
+export type AdminAnalysisCheckRow = {
+  id: string;
+  label: string;
+  status: AnalysisItemStatus;
+  source: "rule" | "ai" | "both";
+  needsJobDescription: boolean;
+};
+/** Editor tools Super Admin controls. Keep in step with resumeEditorFeatures.ts in core. */
+export type ResumeEditorFeatureId =
+  | "fixAllWithAi"
+  | "aiRewritesOnTips"
+  | "peerSkills"
+  | "skillPlacement"
+  | "atsParsePreview"
+  | "rewriteForJob"
+  | "jobMatchAiSummary"
+  | "tailorSummary";
+export type AdminEditorFeatureRow = {
+  id: ResumeEditorFeatureId;
+  tab: "ats" | "jobMatch";
+  label: string;
+  description: string;
+  usesAi: boolean;
+  status: AnalysisItemStatus;
+};
+export type AdminResumeAnalysisSettings = {
+  ats: Array<{ id: string; label: string; weightStandalone: number; weightWithJob: number; checks: AdminAnalysisCheckRow[] }>;
+  jobMatch: Array<AdminAnalysisCheckRow & { weight: number }>;
+  features: AdminEditorFeatureRow[];
+  /** Clerk ids or emails that also get Enabled items. */
+  testers: string[];
+};
+export type AnalysisItemKind = "atsCheck" | "jobMatchCheck" | "feature";
+export type ResumeAnalysisSettingsPatch =
+  | { kind: AnalysisItemKind; id: string; status: AnalysisItemStatus }
+  | { testers: string[] };
+type AnalysisItemLists = { atsChecks: string[]; jobMatchChecks: string[]; features: ResumeEditorFeatureId[] };
+/** For the signed-in person: items to hide, and items to tag "Beta". */
+export type ResumeAnalysisConfig = { off: AnalysisItemLists; beta: AnalysisItemLists };
+
 export type AdminAiModelSettings = { stages: AdminAiStageRow[]; build: AiBuildSettings; models: AiModelInfo[] };
 
 export const adminApi = {
@@ -3747,20 +3886,7 @@ export const adminApi = {
     return response.data.data;
   },
 
-  getBatchReport: async (batchId: string): Promise<any> => {
-    const response = await apiClient.get<{ success: boolean; data: any }>(
-      `/admin/batches/${batchId}/report`,
-    );
-    return response.data.data;
-  },
 
-  exportBatchCandidatesCsv: async (batchId: string): Promise<string> => {
-    const response = await apiClient.get<string>(
-      `/admin/batches/${batchId}/export/candidates.csv`,
-      { responseType: "text" as "json" },
-    );
-    return response.data as unknown as string;
-  },
 
   updateBatchScheduleRun: async (
     batchId: string,
@@ -3792,38 +3918,6 @@ export const adminApi = {
     return response.data.data;
   },
 
-  /** Scores & leaderboard for interviews tied to this batch (bulk-scheduled runs). */
-  getBatchPerformance: async (batchId: string): Promise<{
-    memberCount: number;
-    schedulesWithBatchTag: number;
-    interviewsStarted: number;
-    reportsCompleted: number;
-    totalPassed: number;
-    totalFailed: number;
-    gradedWithThreshold: number;
-    averageScore: number | null;
-    highestScore: number | null;
-    topPerformers: Array<{
-      rank: number;
-      clerkId: string;
-      name: string | null;
-      email: string | null;
-      overallScore: number;
-      interviewId: string;
-      scheduledAt: string;
-    }>;
-    inProgress: Array<{
-      clerkId: string;
-      name: string | null;
-      email: string | null;
-      interviewId: string;
-    }>;
-  }> => {
-    const response = await apiClient.get<{ success: boolean; data: any }>(
-      `/admin/batches/${batchId}/performance`
-    );
-    return response.data.data;
-  },
 
   listInstitutionBatchScheduleRuns: async (
     institutionId: string,
@@ -4042,16 +4136,6 @@ export const adminApi = {
     return response.data.data;
   },
 
-  getInstitutionAnalytics: async (
-    institutionId: string,
-    days = 14,
-  ): Promise<import("@/lib/institute-analytics").InstituteAnalyticsData> => {
-    const response = await apiClient.get<{ success: boolean; data: any }>(
-      `/admin/institutions/${institutionId}/analytics`,
-      { params: { days } },
-    );
-    return response.data.data;
-  },
 
   /** Payments from the institution admin account (plans/credits), not candidate subscriptions. */
   getInstitutionPayments: async (
@@ -4172,6 +4256,16 @@ export const adminApi = {
 
   deletePlatformFeature: async (key: string): Promise<void> => {
     await apiClient.delete(`/admin/features/${encodeURIComponent(key)}`);
+  },
+
+  /** Super Admin → ATS & Job match checks: switch single checks on or off. */
+  getResumeAnalysisSettings: async (): Promise<AdminResumeAnalysisSettings> => {
+    const response = await apiClient.get<{ data: AdminResumeAnalysisSettings }>("/admin/resume-analysis-checks");
+    return response.data.data;
+  },
+  updateResumeAnalysisSettings: async (patch: ResumeAnalysisSettingsPatch): Promise<AdminResumeAnalysisSettings> => {
+    const response = await apiClient.patch<{ data: AdminResumeAnalysisSettings }>("/admin/resume-analysis-checks", patch);
+    return response.data.data;
   },
 
   /** Super Admin → AI models: model per resume-AI stage, and build-wide switches. */
@@ -4506,10 +4600,40 @@ export const adminApi = {
   },
 };
 
+/** One scheduled interview as the candidate sees it (GET /interview-schedules/me). */
+export interface CandidateInterviewSchedule {
+  _id: string;
+  scheduledAt: string;
+  /** Last moment to start; older rows may not have one. */
+  expiresAt?: string | null;
+  role: string;
+  experience?: number;
+  language?: "en" | "hi";
+  targetCompany?: string | null;
+  interviewDuration?: number;
+  notes?: string | null;
+  roundType?: import("@/lib/institute-schedule-round").InstituteScheduleRoundType;
+  status: "scheduled" | "started" | "completed" | "missed" | "cancelled";
+  interviewId?: string | null;
+  systemDesignSessionId?: string | null;
+  // Phase 7 fields. Optional: older servers and older rows don't send them.
+  assignmentId?: string | null;
+  title?: string | null;
+  interviewType?: import("@/lib/b2b/api").InterviewTypeKey;
+  interviewTypeLabel?: string;
+  displayStatus?: import("@/lib/b2b/api").ScheduleDisplayStatus;
+  opensAt?: string;
+  closesAt?: string | null;
+  durationMinutes?: number;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  missedAt?: string | null;
+}
+
 /** Scheduled interviews (candidate: list mine, start). */
 export const interviewScheduleApi = {
-  listMine: async (): Promise<any[]> => {
-    const response = await apiClient.get<{ success: boolean; data: any[] }>(
+  listMine: async (): Promise<CandidateInterviewSchedule[]> => {
+    const response = await apiClient.get<{ success: boolean; data: CandidateInterviewSchedule[] }>(
       "/interview-schedules/me"
     );
     return response.data.data;
@@ -6756,6 +6880,18 @@ export const marketingApi = {
 };
 
 export const configApi = {
+  getResumeAnalysisConfig: async (): Promise<ResumeAnalysisConfig> => {
+    const response = await apiClient.get<{ success: boolean; data: Partial<ResumeAnalysisConfig> }>(
+      "/config/resume-analysis",
+    );
+    const lists = (raw?: Partial<AnalysisItemLists>): AnalysisItemLists => ({
+      atsChecks: raw?.atsChecks ?? [],
+      jobMatchChecks: raw?.jobMatchChecks ?? [],
+      features: raw?.features ?? [],
+    });
+    return { off: lists(response.data.data?.off), beta: lists(response.data.data?.beta) };
+  },
+
   getClientCacheVersion: async (): Promise<{
     version: number;
     updatedAt: string;

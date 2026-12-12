@@ -46,7 +46,7 @@ export function packUnitsIntoPages(
     while (i < units.length) {
       let chainEnd = i;
       while (chainEnd < units.length - 1 && units[chainEnd].keepWithNext) chainEnd++;
-      const spanOnPage = units[chainEnd].bottom - firstTop;
+      const spanOnPage = units[chainEnd].bottom - (units[chainEnd].spaceAfter ?? 0) - firstTop;
       if (pageIds.length > 0 && spanOnPage > budget) break;
       for (let k = i; k <= chainEnd; k++) pageIds.push(units[k].id);
       i = chainEnd + 1;

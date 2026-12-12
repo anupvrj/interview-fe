@@ -1,5 +1,17 @@
 import type { Resume } from "@/lib/api";
 import type { TemplateStyleConfig } from "@/configs/resume-templates/template-types";
+import { formatLanguageLevel } from "@/lib/languageLevel";
+import { plainText } from "@/lib/plainText";
+import {
+  coerceResumeDate,
+  formatAwardDate,
+  formatEducationDateRange,
+  formatExperienceDateRange,
+  formatResumeDateForDisplay,
+  resumeDateStyle,
+  setResumeDateFormat,
+} from "@/lib/resume-date-utils";
+import { listItemsFrom } from "@/lib/resume-section-designs";
 import { visibleResumeContent, type SectionVisibility } from "@/lib/resume-visible-content";
 
 /**
@@ -118,14 +130,14 @@ const DEFAULT_TITLES: Record<string, string> = {
 
 const DEFAULT_ORDER = ["profileSummary", "experience", "education", "skills", "projects", "certificates", "awards", "achievements", "languages", "publications", "interests"];
 
-const str = (v: unknown) => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
+const str = (v: unknown) => (typeof v === "string" ? plainText(v).trim() : typeof v === "number" ? String(v) : "");
 
 /** HTML (or plain text) from the editor → paragraphs and bullets, keeping bold and italics. */
 export function htmlToLines(html: unknown): DocLine[] {
-  const source = Array.isArray(html) ? html.filter((x) => typeof x === "string").join("") : str(html);
+  const source = Array.isArray(html) ? html.filter((x) => typeof x === "string").join("\n") : typeof html === "string" ? html.trim() : "";
   if (!source) return [];
   if (!/<[a-z][\s\S]*>/i.test(source)) {
-    return source.split(/\n+/).map((t) => t.trim()).filter(Boolean).map((t) => ({ kind: "para", runs: [{ text: t }] }));
+    return source.split(/\n+/).map(str).filter(Boolean).map((t) => ({ kind: "para", runs: [{ text: t }] }));
   }
   const doc = new DOMParser().parseFromString(`<div>${source}</div>`, "text/html");
   const lines: DocLine[] = [];
@@ -177,21 +189,19 @@ export function htmlToLines(html: unknown): DocLine[] {
   return lines;
 }
 
-const dateRange = (item: AnyRecord) => {
-  const start = str(item.startDate);
-  const end = item.current ? "Present" : str(item.endDate);
-  return [start, end].filter(Boolean).join(" – ");
-};
+const date = (v: unknown) => formatResumeDateForDisplay(coerceResumeDate(v));
 
 const joinParts = (...parts: unknown[]) => parts.map(str).filter(Boolean).join(", ");
 
 function skillLines(skills: unknown): DocLine[] {
   if (Array.isArray(skills)) {
     const names = skills
-      .map((s) => (typeof s === "string" ? s : s && typeof s === "object" ? str((s as AnyRecord).name ?? (s as AnyRecord).title) : ""))
+      .map((s) => (typeof s === "string" ? str(s) : s && typeof s === "object" ? str((s as AnyRecord).name ?? (s as AnyRecord).title) : ""))
       .filter(Boolean);
     return names.length ? [{ kind: "para", runs: [{ text: names.join(", ") }] }] : [];
   }
+  // Saved in groups ({ technical: [...], soft: [...] }).
+  if (skills && typeof skills === "object") return skillLines(listItemsFrom(skills));
   return htmlToLines(skills);
 }
 
@@ -199,37 +209,60 @@ function entryLines(type: string, item: AnyRecord): DocLine[] {
   const lines: DocLine[] = [];
   switch (type) {
     case "experience":
-      lines.push({ kind: "entry", left: [str(item.position), str(item.company)].filter(Boolean).join(" — "), right: dateRange(item) });
+      lines.push({ kind: "entry", left: [str(item.position), str(item.company)].filter(Boolean).join(" — "), right: formatExperienceDateRange(item) });
       if (str(item.location)) lines.push({ kind: "sub", text: str(item.location) });
       lines.push(...htmlToLines(item.description));
       break;
     case "education":
-      lines.push({ kind: "entry", left: [joinParts(item.degree, item.field), str(item.institution)].filter(Boolean).join(" — "), right: dateRange(item) });
+      lines.push({ kind: "entry", left: [joinParts(item.degree, item.field), str(item.institution)].filter(Boolean).join(" — "), right: formatEducationDateRange(item) });
       if (str(item.gpa) || str(item.percentage) || str(item.location)) {
         lines.push({ kind: "sub", text: joinParts(item.location, item.gpa ? `GPA ${str(item.gpa)}` : "", item.percentage ? `${str(item.percentage)}` : "") });
       }
       lines.push(...htmlToLines(item.description));
       break;
     case "projects": {
-      lines.push({ kind: "entry", left: str(item.name), right: dateRange(item) });
+      lines.push({ kind: "entry", left: str(item.name), right: formatExperienceDateRange(item) });
       const tech = Array.isArray(item.technologies) ? item.technologies.join(", ") : str(item.technologies);
       if (tech) lines.push({ kind: "sub", text: tech });
       lines.push(...htmlToLines(item.description));
-      if (str(item.link)) lines.push({ kind: "sub", text: str(item.link) });
+      for (const link of new Set([str(item.link), str(item.github)].filter(Boolean))) lines.push({ kind: "sub", text: link });
       break;
     }
-    case "certificates":
-      lines.push({ kind: "entry", left: [str(item.title ?? item.name), str(item.issuer)].filter(Boolean).join(" — "), right: str(item.issueDate ?? item.date) });
+    case "certificates": {
+      const [issued, expires] = [date(item.issueDate ?? item.date), date(item.expiryDate)];
+      lines.push({
+        kind: "entry",
+        left: [str(item.title || item.name), str(item.issuer)].filter(Boolean).join(" — "),
+        right: !issued && expires ? `Expires ${expires}` : [issued, expires].filter(Boolean).join(" - "),
+      });
+      if (joinParts(item.certificateId, item.link)) lines.push({ kind: "sub", text: joinParts(item.certificateId, item.link) });
       break;
-    default: {
-      // awards, achievements, publications, courses, languages, …: title + issuer/date + text
-      const title = str(item.title ?? item.name ?? item.language ?? item.degree);
-      const right = str(item.date ?? item.issueDate ?? item.level ?? item.proficiency);
-      if (title) lines.push({ kind: "entry", left: [title, str(item.issuer ?? item.publisher ?? item.institution)].filter(Boolean).join(" — "), right });
+    }
+    case "references":
+      lines.push({ kind: "entry", left: str(item.name), right: "" });
+      for (const text of [joinParts(item.position, item.company), joinParts(item.email, item.phone)]) if (text) lines.push({ kind: "sub", text });
+      break;
+    case "organisations":
+      lines.push({ kind: "entry", left: [str(item.role), str(item.name)].filter(Boolean).join(" — "), right: formatExperienceDateRange(item) });
       lines.push(...htmlToLines(item.description));
+      break;
+    case "languages": {
+      const name = str(item.name || item.language);
+      const level = item.level || item.proficiency;
+      if (name) lines.push({ kind: "entry", left: name, right: formatLanguageLevel(Number(level)) || (typeof level === "string" ? str(level) : "") });
+      break;
+    }
+    default: {
+      // awards, achievements, publications, courses, …: title + issuer/date + text
+      const title = str(item.title || item.name);
+      const right = type === "awards" ? formatAwardDate(item) : date(item.date ?? item.issueDate);
+      if (title) lines.push({ kind: "entry", left: [title, str(item.issuer || item.publisher || item.institution || item.provider)].filter(Boolean).join(" — "), right });
+      lines.push(...htmlToLines(item.description));
+      if (str(item.link)) lines.push({ kind: "sub", text: str(item.link) });
     }
   }
-  return lines;
+  // An entry with nothing typed in it prints nothing.
+  return lines.filter((l) => l.kind !== "entry" || l.left || l.right);
 }
 
 /** Mark the lines a section added with its column (two-column designs). */
@@ -241,14 +274,20 @@ function tagColumn(lines: DocLine[], from: number, section: { column?: "left" | 
   }
 }
 
+type DocxResume = Pick<Resume, "content" | "sectionOrder" | "templateId"> & Partial<Pick<Resume, "profileSummary" | "layout">>;
+
 /** The resume as document lines (pure; tested without the docx library). */
-export function resumeDocLines(resume: Pick<Resume, "content" | "sectionOrder" | "templateId">): DocLine[] {
+export function resumeDocLines(resume: DocxResume): DocLine[] {
   const sections = (resume.sectionOrder ?? []) as unknown as (SectionVisibility & { title?: string })[];
-  const content = visibleResumeContent(resume.content as unknown as AnyRecord, sections, resume.templateId);
+  // (No design: every one of them prints a degree's description.)
+  const content = visibleResumeContent(resume.content as unknown as AnyRecord, sections);
+  setResumeDateFormat(resumeDateStyle((resume.layout as { dateFormat?: string } | undefined)?.dateFormat, content, resume.templateId === "royal-indigo"));
   const info = (content.personalInfo ?? {}) as AnyRecord;
   const lines: DocLine[] = [];
   if (str(info.fullName)) lines.push({ kind: "name", text: str(info.fullName) });
-  const contact = [info.location, info.phone, info.email, info.linkedin, info.github, info.portfolio ?? info.website].map(str).filter(Boolean);
+  // (`portfolio` holds the job title.)
+  if (str(info.portfolio)) lines.push({ kind: "contact", text: str(info.portfolio) });
+  const contact = [info.location, info.phone, info.email, info.linkedin, info.github, info.website].map(str).filter(Boolean);
   if (contact.length) lines.push({ kind: "contact", text: contact.join("  ·  ") });
 
   const order = sections.length ? sections.filter((s) => s.visible !== false) : DEFAULT_ORDER.map((type) => ({ id: type, type }));
@@ -261,12 +300,12 @@ export function resumeDocLines(resume: Pick<Resume, "content" | "sectionOrder" |
     if (section.type === "custom") {
       const custom = customs.find((c) => c.id === section.id);
       const body = custom ? htmlToLines(custom.content) : [];
-      if (custom && body.length) lines.push({ kind: "heading", text: str(custom.title) || title }, ...body);
+      if (custom && body.length) lines.push({ kind: "heading", text: title || str(custom.title) }, ...body);
       done();
       continue;
     }
     if (section.type === "profileSummary") {
-      const body = htmlToLines(content.profileSummary);
+      const body = htmlToLines(resume.profileSummary || content.profileSummary);
       if (body.length) lines.push({ kind: "heading", text: title || "Summary" }, ...body);
       done();
       continue;
@@ -279,10 +318,14 @@ export function resumeDocLines(resume: Pick<Resume, "content" | "sectionOrder" |
     }
     const value = content[section.type];
     if (Array.isArray(value)) {
-      const body = (value as AnyRecord[]).flatMap((item) => (item && typeof item === "object" ? entryLines(section.type, item) : []));
+      const body = (value as unknown[]).flatMap((item) =>
+        // A plain word is an entry with only a name.
+        typeof item === "string" ? entryLines(section.type, { name: item }) : item && typeof item === "object" ? entryLines(section.type, item as AnyRecord) : [],
+      );
       if (body.length) lines.push({ kind: "heading", text: title || section.type }, ...body);
-    } else if (typeof value === "string" && value.trim()) {
-      lines.push({ kind: "heading", text: title || section.type }, ...htmlToLines(value));
+    } else if (typeof value === "string") {
+      const body = htmlToLines(value);
+      if (body.length) lines.push({ kind: "heading", text: title || section.type }, ...body);
     }
     done();
   }
@@ -291,7 +334,7 @@ export function resumeDocLines(resume: Pick<Resume, "content" | "sectionOrder" |
 
 /** The .docx file, styled like the chosen design (falls back to a plain ATS-safe look). */
 export async function buildResumeDocx(
-  resume: Pick<Resume, "content" | "sectionOrder" | "templateId">,
+  resume: DocxResume,
   look: DocxStyle = DEFAULT_DOCX_STYLE,
 ): Promise<Blob> {
   const { AlignmentType, BorderStyle, Document, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TabStopType, TextRun, WidthType } = await import("docx");

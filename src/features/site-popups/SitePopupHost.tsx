@@ -29,6 +29,7 @@ import {
   snoozePopup,
 } from "./rules";
 import type { PopupCta, PublicSitePopup } from "./types";
+import { useInstituteWorkspace } from "@/components/b2b/workspace/useInstituteWorkspace";
 
 function useIsMobile() {
   const [mobile, setMobile] = useState(false);
@@ -69,8 +70,11 @@ export function SitePopupHost() {
     enabled: mounted,
   });
 
+  // Institute workspace: no promo popups (no trial, plans or offers there).
+  const { inWorkspace } = useInstituteWorkspace();
+
   const popup = useMemo(() => {
-    if (!mounted || !isLoaded) return null;
+    if (!mounted || !isLoaded || inWorkspace) return null;
     return (
       (query.data ?? []).find(
         (p) =>
@@ -83,7 +87,7 @@ export function SitePopupHost() {
           !isPopupSnoozed(p._id),
       ) ?? null
     );
-  }, [skipped, isLoaded, isMobile, isSignedIn, mounted, pathname, query.data]);
+  }, [skipped, isLoaded, isMobile, isSignedIn, mounted, pathname, query.data, inWorkspace]);
 
   const skip = useCallback((id: string) => {
     setSkipped((prev) => (prev.has(id) ? prev : new Set(prev).add(id)));

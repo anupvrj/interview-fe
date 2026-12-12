@@ -5,9 +5,10 @@
  * survives a template switch.
  */
 
-export type ListDesignId = "columns-3" | "columns-2" | "bullets" | "comma" | "dot" | "tags";
+export type ListDesignId = "stacked" | "columns-3" | "columns-2" | "bullets" | "comma" | "dot" | "tags";
 
 export const LIST_DESIGNS: { id: ListDesignId; label: string; hint: string }[] = [
+  { id: "stacked", label: "One per line", hint: "Room for long entries" },
   { id: "columns-3", label: "Table, 3 columns", hint: "Neat rows, easy to scan" },
   { id: "columns-2", label: "Table, 2 columns", hint: "For longer items" },
   { id: "bullets", label: "Bullet list", hint: "Two columns of bullets" },
@@ -16,17 +17,30 @@ export const LIST_DESIGNS: { id: ListDesignId; label: string; hint: string }[] =
   { id: "tags", label: "Tags", hint: "Boxed labels" },
 ];
 
-/** Sections whose content is a plain list of words, so any list design fits them. */
-const LIST_SECTION_TYPES = new Set(["skills", "interests"]);
+/** Which designs each list-like section can take. Words fit any; awards are longer, so no tags. */
+const DESIGNS_BY_SECTION: Record<string, ListDesignId[]> = {
+  skills: ["columns-3", "columns-2", "bullets", "comma", "dot", "tags"],
+  interests: ["columns-3", "columns-2", "bullets", "comma", "dot", "tags"],
+  languages: ["stacked", "columns-3", "columns-2", "bullets", "comma", "dot", "tags"],
+  awards: ["stacked", "columns-2", "bullets", "dot"],
+};
+
+/** The designs offered for a section type (in picker order). */
+export function designsFor(sectionType: string): typeof LIST_DESIGNS {
+  const ids = DESIGNS_BY_SECTION[sectionType] ?? [];
+  return LIST_DESIGNS.filter((d) => ids.includes(d.id));
+}
 
 /** Templates whose block for this section also carries other sections (a design would drop them). */
 const COMBINED_BLOCKS: Record<string, Set<string>> = {
   skills: new Set(["royal-indigo"]),
   interests: new Set(["amber-edge", "meridian"]),
+  languages: new Set(["royal-indigo"]),
+  awards: new Set(["royal-indigo"]),
 };
 
 export function supportsListDesigns(sectionType: string, templateId?: string | null): boolean {
-  if (!LIST_SECTION_TYPES.has(sectionType)) return false;
+  if (!DESIGNS_BY_SECTION[sectionType]) return false;
   return !(templateId && COMBINED_BLOCKS[sectionType]?.has(templateId));
 }
 

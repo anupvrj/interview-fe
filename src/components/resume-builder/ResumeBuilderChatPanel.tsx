@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getApiErrorMessage } from "@/lib/api-error-message";
 import { ArrowLeft, Send } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -23,6 +24,10 @@ interface ResumeBuilderChatPanelProps {
   onReady: (profile: ChatCollectedProfile) => void;
   onBack: () => void;
   onSessionCreated?: (sessionId: string) => void;
+  /** The chat that was open before a refresh: carry on with it. */
+  resumeSessionId?: string | null;
+  /** On a page with its own title and Back: no second Back, and as tall as the screen has room for. */
+  inPage?: boolean;
 }
 
 export function ResumeBuilderChatPanel({
@@ -30,6 +35,8 @@ export function ResumeBuilderChatPanel({
   onReady,
   onBack,
   onSessionCreated,
+  resumeSessionId,
+  inPage = false,
 }: Readonly<ResumeBuilderChatPanelProps>) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ResumeBuilderChatMessage[]>([]);
@@ -61,7 +68,8 @@ export function ResumeBuilderChatPanel({
       try {
         setLoading(true);
         setStartError(null);
-        const session = await resumeBuilderChatApi.createSession(templateId);
+        const earlier = resumeSessionId ? await resumeBuilderChatApi.getSession(resumeSessionId).catch(() => null) : null;
+        const session = earlier?.status === "active" ? earlier : await resumeBuilderChatApi.createSession(templateId);
         if (cancelled) return;
         setSessionId(session.sessionId);
         setMessages(session.messages);
@@ -90,8 +98,8 @@ export function ResumeBuilderChatPanel({
     content: string,
     action?: "skip" | "skip_and_build",
   ) => {
-    if (!sessionId || sending) return;
-    if (!content.trim() && !action) return;
+    if (!sessionId || sending) return false;
+    if (!content.trim() && !action) return false;
 
     let sent = false;
     try {
@@ -109,15 +117,24 @@ export function ResumeBuilderChatPanel({
 
       if (response.status === "ready_for_build") {
         onReady(response.collectedProfile);
+        return false;
       }
+      return true;
     } catch (error: unknown) {
       console.error("Chat message failed:", error);
       setSendError(getApiErrorMessage(error, "Your message didn't go through. Please try again."));
+      return false;
     } finally {
       setSending(false);
-      // Keep what was typed when it didn't go through, so it can be sent again.
-      if (sent) setInput("");
+      // Keep what was typed when it didn't go through, or since it was sent (the next answer).
+      if (sent) setInput((now) => (now === content ? "" : now));
     }
+  };
+
+  /** "Skip & build now": an answer typed but not sent yet goes in first. */
+  const buildNow = async () => {
+    if (input.trim() && !(await sendMessage(input))) return;
+    await sendMessage("", "skip_and_build");
   };
 
   const handleSubmit = (event: React.FormEvent) => {
@@ -126,17 +143,19 @@ export function ResumeBuilderChatPanel({
   };
 
   return (
-    <div className="flex h-[600px] flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
+    <div className={cn("flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[0_8px_30px_rgba(15,23,42,0.06)]", inPage ? "h-[calc(100svh-184px)] max-h-[680px] min-h-[380px] md:h-[calc(100svh-282px)]" : "h-[600px]")}>
       {/* Header */}
       <div className="flex items-center gap-3 border-b border-border/60 bg-gradient-to-r from-[#7367F0]/[0.09] via-card to-transparent px-4 py-3">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Back"
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </button>
+        {inPage ? null : (
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+        )}
         <div className="relative">
           <AssistantAvatar className="h-9 w-9" />
           <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-card bg-emerald-500" />
@@ -238,7 +257,7 @@ export function ResumeBuilderChatPanel({
                   <QuickReply
                     variant="accent"
                     disabled={sending}
-                    onClick={() => void sendMessage("", "skip_and_build")}
+                    onClick={() => void buildNow()}
                   >
                     Skip &amp; build now
                   </QuickReply>

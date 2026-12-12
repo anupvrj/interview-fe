@@ -17,7 +17,8 @@ function type(value: string) {
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-const optionButtons = () => [...document.querySelectorAll("button")].filter((b) => /Use & edit/.test(b.textContent ?? ""));
+const optionButtons = () =>
+  [...document.querySelectorAll("button")].filter((b) => /Use & edit|Edit with your details/.test(b.textContent ?? ""));
 
 describe("SuggestionPicker", () => {
   it("picking an option shows only that one, editable; the edited text goes in and the card turns green", async () => {
@@ -29,12 +30,22 @@ describe("SuggestionPicker", () => {
     await flush();
     expect(optionButtons()).toHaveLength(0); // the others are hidden
     expect(box()!.value).toBe(A);
-    expect(text()).toContain("Option 1 of 2");
+    expect(text()).toContain("1/2");
     type("Led a 7-person team that shipped weekly releases.");
     click(button("Put this in"));
-    expect(onApply).toHaveBeenCalledWith("Led a 7-person team that shipped weekly releases.");
-    expect(text()).toContain("In your resume");
+    expect(onApply).toHaveBeenCalledWith("Led a 7-person team that shipped weekly releases.", true);
+    expect(text()).toContain("Done");
     expect(box()).toBeNull(); // the chosen text isn't repeated
+  });
+
+  it("vague findings tell the user to add real details, not just paste a rewrite", async () => {
+    render(<SuggestionPicker options={[A]} onApply={() => true} needsDetails />);
+    expect(text()).toMatch(/Needs more detail/i);
+    expect(optionButtons()[0].textContent).toMatch(/Edit with your details/);
+    click(button(A));
+    await flush();
+    expect(text()).toMatch(/Add your real details/i);
+    expect(button(/Put in after editing/)).toBeTruthy();
   });
 
   it("Back returns to all the options, keeping the edit", async () => {
@@ -53,11 +64,10 @@ describe("SuggestionPicker", () => {
     click(button(A));
     click(button("Put this in"));
     click(button("Other options"));
-    expect(text()).toContain("Picking one replaces the line you put in");
     click(button(B));
     await flush();
     click(button(/Replace/));
-    expect(onApply).toHaveBeenLastCalledWith(B);
+    expect(onApply).toHaveBeenLastCalledWith(B, true);
   });
 
   it("Rewrite asks for new options and shows them when they arrive", async () => {
@@ -73,7 +83,7 @@ describe("SuggestionPicker", () => {
     ui.rerender(<SuggestionPicker options={[C]} onApply={() => true} onRewrite={onRewrite} />);
     await flush();
     expect(text()).toContain(C);
-    expect(text()).not.toContain("In your resume");
+    expect(text()).not.toContain("Done");
   });
 
   it("a {X} left for a number blocks applying until it's filled in", async () => {
@@ -85,14 +95,14 @@ describe("SuggestionPicker", () => {
     expect((button("Put this in") as HTMLButtonElement).disabled).toBe(true);
     type("Cut costs by 18%.");
     click(button("Put this in"));
-    expect(onApply).toHaveBeenCalledWith("Cut costs by 18%.");
+    expect(onApply).toHaveBeenCalledWith("Cut costs by 18%.", true);
   });
 
   it("a failed apply leaves the box as it was", async () => {
     render(<SuggestionPicker options={[A]} onApply={() => false} />);
     click(button(A));
     click(button("Put this in"));
-    expect(text()).not.toContain("In your resume");
+    expect(text()).not.toContain("Done");
     expect(box()!.value).toBe(A);
   });
 
@@ -108,6 +118,23 @@ describe("SuggestionPicker", () => {
     expect((button("Put this in") as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("says the ATS point is fixed only when the number it asks for is given", () => {
+    const onApply = vi.fn(() => true);
+    render(<SuggestionPicker options={["Coached 5 engineers, with [N engineers] promoted."]} onApply={onApply} fixesFinding />);
+    click(button(/Use & edit/));
+    type("Coached 5 engineers.");
+    click(button("Put this in"));
+    expect(onApply).toHaveBeenCalledWith("Coached 5 engineers.", false);
+    expect(text()).not.toContain("ATS point fixed");
+    expect(text()).toContain("may still flag this line");
+    cleanup();
+    render(<SuggestionPicker options={["Coached 5 engineers, with [N engineers] promoted."]} onApply={onApply} fixesFinding />);
+    click(button(/Use & edit/));
+    type("Coached 5 engineers, with 2 promoted.");
+    click(button("Put this in"));
+    expect(text()).toContain("ATS point fixed");
+  });
+
   it("more options arriving while editing keep the pick and the edit", async () => {
     const onApply = vi.fn(() => true);
     const ui = render(<SuggestionPicker options={[A]} onApply={onApply} />);
@@ -118,6 +145,6 @@ describe("SuggestionPicker", () => {
     await flush();
     expect(box()!.value).toBe("Led a 9-person team.");
     click(button("Put this in"));
-    expect(onApply).toHaveBeenLastCalledWith("Led a 9-person team.");
+    expect(onApply).toHaveBeenLastCalledWith("Led a 9-person team.", true);
   });
 });

@@ -83,6 +83,8 @@ export function useResumePreviewPinchZoom({
 
     const onTouchStart = (event: TouchEvent) => {
       if (event.touches.length !== 2) return;
+      // Android would start a two-finger scroll, which can't be stopped later and ends the pinch.
+      if (event.cancelable) event.preventDefault();
       const rect = container.getBoundingClientRect();
       const mid = midpoint(event.touches);
       const startX = mid.x - rect.left;
@@ -155,7 +157,7 @@ export function useResumePreviewPinchZoom({
       if (event.touches.length < 2) endPinch();
     };
 
-    container.addEventListener("touchstart", onTouchStart, { passive: true });
+    container.addEventListener("touchstart", onTouchStart, { passive: false });
     container.addEventListener("touchmove", onTouchMove, { passive: false });
     container.addEventListener("touchend", onTouchEnd);
     container.addEventListener("touchcancel", onTouchEnd);

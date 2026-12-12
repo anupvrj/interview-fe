@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ArrowLeft, Loader2, Check, Coins, Zap } from "lucide-react";
 import { paymentApi } from "@/lib/api";
+import { InstituteManagedGate } from "@/components/b2b/workspace/ManagedByInstitute";
+import { isManagedByInstituteError } from "@/lib/b2b/managedByInstitute";
 
 declare global {
   interface Window {
@@ -46,7 +48,7 @@ const CREDIT_PACKAGES = [
   },
 ];
 
-export default function PurchaseCreditsPage() {
+function PurchaseCreditsContent() {
   const { user, isLoaded } = useUser();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
@@ -127,7 +129,8 @@ export default function PurchaseCreditsPage() {
       razorpay.open();
     } catch (error: any) {
       console.error("Error creating order:", error);
-      alert(error.message || "Failed to create order");
+      // Institute workspace refusal: the API layer already shows the managed toast.
+      if (!isManagedByInstituteError(error)) alert(error.message || "Failed to create order");
       setLoading(false);
       setSelectedAmount(null);
     }
@@ -291,5 +294,14 @@ export default function PurchaseCreditsPage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+/** Institute workspace: credits are covered by the institute, so nothing to buy here. */
+export default function PurchaseCreditsPage() {
+  return (
+    <InstituteManagedGate className="min-h-screen bg-background">
+      <PurchaseCreditsContent />
+    </InstituteManagedGate>
   );
 }

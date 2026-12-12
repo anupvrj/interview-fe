@@ -1,10 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Copy, Download, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
+import { OverflowMenu } from "@/components/ui/overflow-menu";
 import { resumeApi } from "@/lib/api";
+import { resumeRefusalFrom, useResumePolicyGuard } from "@/components/b2b/student/ResumePolicyGuard";
+import { ResumeFeatureOffNotice } from "@/components/b2b/student/ResumePolicyNotice";
 import { cn } from "@/lib/utils";
 
 const TONES = ["Warm and direct", "Formal", "Short and punchy"];
@@ -17,6 +21,7 @@ export function CoverLetterDialog({
   name,
   defaultJobDescription,
   defaultRole,
+  defaultCompany,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -24,13 +29,19 @@ export function CoverLetterDialog({
   name?: string;
   defaultJobDescription?: string;
   defaultRole?: string;
+  defaultCompany?: string;
 }) {
   const [jd, setJd] = useState(defaultJobDescription ?? "");
-  const [company, setCompany] = useState("");
+  // Matched with another job since: that one.
+  useEffect(() => setJd(defaultJobDescription ?? ""), [defaultJobDescription]);
+  const [company, setCompany] = useState(defaultCompany ?? "");
   const [role, setRole] = useState(defaultRole ?? "");
+  useEffect(() => setCompany(defaultCompany ?? ""), [defaultCompany]);
+  useEffect(() => setRole(defaultRole ?? ""), [defaultRole]);
   const [tone, setTone] = useState(TONES[0]);
   const [state, setState] = useState<{ loading: boolean; text?: string; dropped?: number; error?: string }>({ loading: false });
   const [copied, setCopied] = useState(false);
+  const { featureOff } = useResumePolicyGuard();
 
   const run = async () => {
     setState({ loading: true });
@@ -39,7 +50,7 @@ export function CoverLetterDialog({
       setState({ loading: false, text: r.text, dropped: r.dropped });
     } catch (e) {
       const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      setState({ loading: false, error: msg ?? "Couldn't write the cover letter right now. Try again." });
+      setState({ loading: false, error: resumeRefusalFrom(e)?.message ?? msg ?? "Couldn't write the cover letter right now. Try again." });
     }
   };
 
@@ -71,18 +82,23 @@ export function CoverLetterDialog({
           <DialogTitle>Cover letter</DialogTitle>
           <DialogDescription>Written from your resume — only your real experience and numbers. Add the job post for a letter aimed at that role.</DialogDescription>
         </DialogHeader>
-        {!state.text ? (
+        {featureOff.coverLetter ? (
+          <ResumeFeatureOffNotice feature="coverLetter" />
+        ) : state.text === undefined ? (
           <div className="space-y-3">
             <div className="grid gap-2 sm:grid-cols-2">
-              <input aria-label="Company" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Company (optional)" className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground" />
               <input aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Role (optional)" className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground" />
+              <input aria-label="Company" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Company (optional)" className="h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground" />
             </div>
             <textarea aria-label="Job post" value={jd} onChange={(e) => setJd(e.target.value)} rows={6} placeholder="Paste the job post (optional, recommended)" className="w-full resize-y rounded-lg border border-border bg-background p-3 text-sm text-foreground" />
-            <div className="flex flex-wrap gap-1.5">
+            <div role="group" aria-labelledby="cover-letter-tone" className="flex flex-wrap items-center gap-1.5">
+              <span id="cover-letter-tone" className="mr-1 text-xs font-semibold text-muted-foreground">
+                Tone
+              </span>
               {TONES.map((t) => (
-                <button key={t} type="button" aria-pressed={tone === t} onClick={() => setTone(t)} className={cn("rounded-full border px-3 py-1 text-xs font-medium", tone === t ? "border-primary bg-primary text-primary-foreground" : "border-border text-foreground hover:border-primary/60")}>
+                <Chip key={t} selected={tone === t} onClick={() => setTone(t)}>
                   {t}
-                </button>
+                </Chip>
               ))}
             </div>
             {state.error ? <p className="text-xs text-destructive">{state.error}</p> : null}
@@ -96,8 +112,8 @@ export function CoverLetterDialog({
           <div className="space-y-3">
             <textarea aria-label="Cover letter" value={state.text} onChange={(e) => setState((s) => ({ ...s, text: e.target.value }))} rows={16} className="w-full resize-y rounded-lg border border-border bg-background p-3 text-sm leading-relaxed text-foreground" data-testid="cover-letter-text" />
             {state.dropped ? <p className="text-[11px] text-muted-foreground">Left out {state.dropped} sentence{state.dropped === 1 ? "" : "s"} that added things not on your resume.</p> : null}
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="ghost" onClick={() => setState({ loading: false })}>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button variant="ghost" className="mr-auto" onClick={() => setState({ loading: false })}>
                 <RefreshCw className="mr-1.5 h-4 w-4" /> Start over
               </Button>
               <Button
@@ -110,12 +126,10 @@ export function CoverLetterDialog({
               >
                 <Copy className="mr-1.5 h-4 w-4" /> {copied ? "Copied" : "Copy"}
               </Button>
-              <Button variant="outline" onClick={() => void download("txt")}>
-                .txt
-              </Button>
               <Button onClick={() => void download("docx")}>
                 <Download className="mr-1.5 h-4 w-4" /> Word
               </Button>
+              <OverflowMenu label="More ways to save" className="h-9 w-9" groups={[[{ label: "Download as .txt", onSelect: () => void download("txt") }]]} />
             </div>
           </div>
         )}

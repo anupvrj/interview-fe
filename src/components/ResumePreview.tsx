@@ -6,7 +6,7 @@
 import { useState, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from "react";
 import { Resume, ResumeTemplate } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { ZoomIn, ZoomOut, RotateCcw, FileText, Eye } from "lucide-react";
+import { ZoomIn, ZoomOut, RotateCcw, FileText, Eye, Maximize2 } from "lucide-react";
 import { PaginatedPreview } from "./PaginatedPreview";
 import type { ResumePaginationSnapshot } from "./PaginatedPreview";
 import { debugResumePagination } from "@/lib/debug-resume-pagination";
@@ -362,16 +362,23 @@ export const ResumePreview = forwardRef<ResumePreviewHandle, ResumePreviewProps>
           >
             <ZoomIn className="w-4 h-4" />
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleRefreshPreview}
-            className="h-8 w-8 p-0"
-            title="Refresh preview"
-            aria-label="Refresh preview"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </Button>
+          {canvasMode ? (
+            // Canvas: fit the page back to the width (a refresh icon here read as "re-run").
+            <Button variant="ghost" size="sm" onClick={resetFitZoom} className="h-8 gap-1.5 px-2.5 text-xs" title="Fit to width">
+              <Maximize2 className="h-3.5 w-3.5" /> Fit to width
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRefreshPreview}
+              className="h-8 w-8 p-0"
+              title="Refresh preview"
+              aria-label="Refresh preview"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </Button>
+          )}
         </div>
         {canvasMode ? null : (
         <Button

@@ -19,15 +19,27 @@ export function flattenEducationFieldIntoDegree<T extends EducationDegreeField>(
   const field = (edu.field || "").trim();
   if (!field) return { ...edu, field: "" };
 
-  if (degree.toLowerCase().includes(field.toLowerCase())) {
+  // Same rule as the page: a field the degree already says (or CSE under "Computer
+  // Science") is dropped, not appended a second time.
+  if (!shouldAppendEducationField(degree, field)) {
     return { ...edu, degree, field: "" };
   }
 
   return {
     ...edu,
-    degree: degree ? `${degree} in ${field}` : field,
+    degree: `${degree}${educationFieldJoiner(degree)}${field}`,
     field: "",
   };
+}
+
+/**
+ * What goes between the degree and the field of study: "B.Tech" + " in " + "CSE", but a
+ * degree that already names its major gets a comma ("M.Tech in Computer Science, Cloud Computing").
+ */
+export function educationFieldJoiner(degree?: string): string {
+  const trimmed = (degree || "").trim();
+  if (!trimmed) return "";
+  return /\bin\s+\S/i.test(trimmed) ? ", " : " in ";
 }
 
 export function flattenEducationList<T extends EducationDegreeField>(
@@ -49,9 +61,10 @@ export function flattenEducationList<T extends EducationDegreeField>(
 }
 
 /**
- * Whether the preview should add "in {field}" after the degree.
- * Degree already containing a major (or CS when field is CSE/CS) must not
- * get a second hardcoded suffix like "in Computer Science in CSE".
+ * Whether the preview should add the field of study after the degree (joined by
+ * educationFieldJoiner). Not when the degree already contains it, or CS when the field is
+ * CSE/CS ("in Computer Science in CSE"). A different major is shown: "M.Tech in Computer
+ * Science, Cloud Computing" — it used to be hidden on the page and in the PDF.
  */
 export function shouldAppendEducationField(
   degree?: string,
@@ -67,7 +80,6 @@ export function shouldAppendEducationField(
   const fieldNorm = trimmedField.toLowerCase();
 
   if (degreeNorm.includes(fieldNorm)) return false;
-  if (/\bin\s+\S/i.test(trimmedDegree)) return false;
   if (CS_FIELD_RE.test(trimmedField) && CS_IN_DEGREE_RE.test(degreeNorm)) {
     return false;
   }

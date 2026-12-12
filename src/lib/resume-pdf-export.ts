@@ -1,4 +1,4 @@
-import { RESUME_SHARED_CSS } from "@/lib/resume-fonts";
+import { RESUME_PICKER_FONTS_CSS, RESUME_SHARED_CSS } from "@/lib/resume-fonts";
 /**
  * Server-side resume PDF (Puppeteer on interview-core) — same HTML/CSS as preview,
  * rendered with headless Chrome instead of html2canvas bitmaps.
@@ -42,6 +42,8 @@ const RICH_TEXT_PROSE_CSS = `
   .prose p { margin-top: 0.5rem; margin-bottom: 0.5rem; }
 `;
 
+const CSS_IMPORT = /@import\s+url\((['"]).*?\1\)\s*;/g;
+
 export async function fetchTemplateCssForPdf(templateId: string): Promise<string> {
   const origin =
     typeof window !== "undefined" ? window.location.origin : "";
@@ -80,7 +82,10 @@ export async function fetchTemplateCssForPdf(templateId: string): Promise<string
   }
 
   // Font twins + no text boosting, same as on screen (the PDF server lacks Calibri, Georgia…).
-  return `${RESUME_SHARED_CSS}\n${css}\n${RICH_TEXT_PROSE_CSS}`;
+  const all = `${RESUME_PICKER_FONTS_CSS}\n${RESUME_SHARED_CSS}\n${css}\n${RICH_TEXT_PROSE_CSS}`;
+  // An @import works only at the top of a stylesheet; anywhere else its font never loads.
+  const imports = all.match(CSS_IMPORT) ?? [];
+  return [...imports, all.replace(CSS_IMPORT, "")].join("\n");
 }
 
 /**
@@ -104,7 +109,7 @@ export function serializeResumePagesHtml(pages: HTMLElement[]): string {
 
 export interface GenerateResumePdfServerParams {
   resumeId: string;
-  templateId: string;
+  templateCSS: Promise<string>;
   pageElements: HTMLElement[];
   padding?: {
     top: number;
@@ -112,6 +117,7 @@ export interface GenerateResumePdfServerParams {
     left: number;
     right: number;
   };
+  onCaptured?: () => void;
 }
 
 /**
@@ -120,8 +126,9 @@ export interface GenerateResumePdfServerParams {
 export async function generateResumePdfViaServer(
   params: GenerateResumePdfServerParams,
 ): Promise<{ downloadUrl: string; s3Key: string }> {
-  const { resumeId, templateId, pageElements, padding } = params;
-  const templateCSS = await fetchTemplateCssForPdf(templateId);
+  const { resumeId, templateCSS, pageElements, padding, onCaptured } = params;
+  // Copy the page first: from here on it can change or be left without touching the PDF.
   const htmlContent = serializeResumePagesHtml(pageElements);
-  return resumeApi.generatePDF(resumeId, htmlContent, padding, templateCSS);
+  onCaptured?.();
+  return resumeApi.generatePDF(resumeId, htmlContent, padding, await templateCSS);
 }

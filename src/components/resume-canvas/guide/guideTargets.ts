@@ -110,7 +110,15 @@ export function tourSteps(isMobile: boolean, hackathon: boolean, options: TourOp
     { id: "page", emoji: "✍️", title: "This is your resume", body: isMobile ? "Tap any text to edit it. Pinch to zoom in." : "Click any text to edit it right on the page.", find: resumePage },
     { id: "section", emoji: "➕", title: "Add sections", body: "Experience, projects, skills, certificates — add what you need.", find: () => studioButton(isMobile ? "Section" : "Insert section"), reveal: true },
     { id: "fix", emoji: "📊", title: "Check your ATS score", body: `See what screening software flags. ${tap} an issue to jump to it on the page.`, find: () => studioButton("ATS score"), reveal: true },
-    { id: "ai", emoji: "✨", title: "Stuck on a line?", body: "AI Coach rewrites weak bullets and answers questions.", find: () => studioButton("AI Coach"), reveal: true },
+    {
+      id: "ai",
+      emoji: "✨",
+      title: "Stuck on a line?",
+      body: `${tap} into a bullet, then Refine in the text bar — AI rewrites that line (or the words you selected).`,
+      // Only when Refine is on screen (caret in a rich field). Otherwise the tour skips this step.
+      find: () => document.querySelector<HTMLElement>("[data-rx-ai-button]"),
+      reveal: true,
+    },
     { id: "templates", emoji: "🎨", title: "Change the look any time", body: isMobile ? "Swap designs any time — your content stays." : "Swap templates in Designs, colours and fonts in Style — your content stays.", find: () => studioButton("Designs"), reveal: true },
   ];
   steps.push({ id: "export", emoji: "📄", title: "Download when ready", body: "Get a recruiter-ready PDF any time.", find: exportButton });

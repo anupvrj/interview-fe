@@ -35,7 +35,86 @@ describe("resume → Word", () => {
     const headings = lines.filter((l) => l.kind === "heading").map((l) => (l as { text: string }).text);
     expect(headings).toEqual(["Summary", "Work Experience", "Skills", "Talks"]);
     expect(JSON.stringify(lines)).not.toContain("Hidden project");
-    expect(lines).toContainEqual({ kind: "entry", left: "Marketing Manager — Northwind", right: "2023-04 – Present" });
+    expect(lines).toContainEqual({ kind: "entry", left: "Marketing Manager — Northwind", right: "04/2023 - Present" });
+  });
+
+  it("prints no heading for a section with nothing in it", () => {
+    const types = ["profileSummary", "experience", "education", "projects", "certificates", "awards", "skills", "interests", "declaration"];
+    const blank = {
+      profileSummary: "<p><br></p>", interests: "<p><br></p>", declaration: "<p></p>", skills: [""],
+      experience: [{ id: "e1", company: "", position: "", startDate: "", endDate: "", description: "<ul><li></li></ul>" }],
+      education: [{ id: "d1", institution: "", degree: "" }],
+      projects: [{ id: "p1", name: "", description: "" }],
+      certificates: [{ id: "c1", title: "" }],
+      awards: [{ id: "a1", title: "" }],
+    };
+    const sectionOrder = types.map((type) => ({ id: type, type, visible: true, title: type }));
+    expect(resumeDocLines({ templateId: "condensed-rule", sectionOrder, content: { personalInfo: {}, ...blank } } as never)).toEqual([]);
+  });
+
+  const linesOf = (content: object, rest: object = {}) =>
+    resumeDocLines({
+      templateId: "classic",
+      sectionOrder: Object.keys(content).map((type) => ({ id: type, type, visible: true, title: type })),
+      content,
+      ...rest,
+    } as never);
+
+  it("says what the page says: the saved summary, job title, website and coursework", () => {
+    const lines = linesOf(
+      {
+        personalInfo: { fullName: "Meera Kapoor", portfolio: "Marketing Manager", email: "m@example.org", website: "meera.example.org" },
+        profileSummary: "<p>Old summary</p>",
+        education: [{ degree: "BBA", institution: "DU", startDate: "2017", endDate: "", description: "<p>Coursework: Statistics</p>" }],
+      },
+      { profileSummary: "<p>New summary</p>" },
+    );
+    const text = JSON.stringify(lines);
+    expect(text).toContain("New summary");
+    expect(text).not.toContain("Old summary");
+    expect(text).toContain("Coursework: Statistics");
+    expect(lines.slice(0, 3)).toEqual([
+      { kind: "name", text: "Meera Kapoor" },
+      { kind: "contact", text: "Marketing Manager" },
+      { kind: "contact", text: "m@example.org  ·  meera.example.org" },
+    ]);
+    expect(lines).toContainEqual({ kind: "entry", left: "BBA — DU", right: "2017" });
+  });
+
+  it("keeps every detail of references, volunteering, publications, certificates, languages and awards", () => {
+    const lines = linesOf({
+      references: [{ name: "R. Shah", position: "Director", company: "Northwind", email: "r@example.org", phone: "+91 90000 22222" }],
+      organisations: [{ name: "Red Cross", role: "Volunteer", startDate: "2019-02", endDate: "2020-03", description: "<p>Ran camps</p>" }],
+      publications: [{ title: "On Growth", publisher: "Journal", date: "2020-05", link: "https://doi.org/x" }],
+      certificates: [{ title: "Ads", issuer: "Google", issueDate: "2021-03", expiryDate: "2024-03", certificateId: "G-1", link: "https://g.co/1" }],
+      languages: [{ name: "Hindi", level: 5 }, { name: "Tamil", proficiency: "Fluent" }, "French"],
+      awards: [{ title: "Winner", issuer: "Ad Fest 2021", date: "2021" }],
+      achievements: ["<p>Raised R&amp;D</p>"],
+      projects: [{ name: "Site", description: ["Built it", "Shipped it"], github: "https://github.com/me/site" }],
+    });
+    for (const line of [
+      { kind: "entry", left: "R. Shah", right: "" },
+      { kind: "sub", text: "Director, Northwind" },
+      { kind: "sub", text: "r@example.org, +91 90000 22222" },
+      { kind: "entry", left: "Volunteer — Red Cross", right: "02/2019 - 03/2020" },
+      { kind: "entry", left: "On Growth — Journal", right: "05/2020" },
+      { kind: "sub", text: "https://doi.org/x" },
+      { kind: "entry", left: "Ads — Google", right: "03/2021 - 03/2024" },
+      { kind: "sub", text: "G-1, https://g.co/1" },
+      { kind: "entry", left: "Hindi", right: "Native" },
+      { kind: "entry", left: "Tamil", right: "Fluent" },
+      { kind: "entry", left: "French", right: "" },
+      { kind: "entry", left: "Winner — Ad Fest 2021", right: "" },
+      { kind: "entry", left: "Raised R&D", right: "" },
+      { kind: "para", runs: [{ text: "Built it" }] },
+      { kind: "para", runs: [{ text: "Shipped it" }] },
+      { kind: "sub", text: "https://github.com/me/site" },
+    ]) expect(lines).toContainEqual(line);
+  });
+
+  it("writes dates in the style picked for the resume", () => {
+    const content = { experience: [{ company: "C", position: "P", startDate: "2021-03", endDate: "2022-01" }] };
+    expect(linesOf(content, { layout: { dateFormat: "Mon YYYY" } })).toContainEqual({ kind: "entry", left: "P — C", right: "Mar 2021 - Jan 2022" });
   });
 
   it("produces a real .docx containing the resume text", async () => {

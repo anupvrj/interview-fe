@@ -143,11 +143,22 @@ export const RESUME_SHARED_CSS = `${RESUME_METRIC_FONTS_CSS}
 .resume-content li[style*="text-align: right"] { justify-content: flex-end; }
 `;
 
+/**
+ * The web fonts the editor's Font list offers. Few devices have them and the PDF server has none,
+ * so each showed its own stand-in (and wrapped lines differently).
+ */
+export const RESUME_PICKER_FONTS_CSS = `@import url('https://fonts.googleapis.com/css2?${[
+  "Lato", "Merriweather", "Open+Sans", "PT+Sans", "Roboto", "Source+Sans+3", "Zilla+Slab",
+].map((font) => `family=${font}:ital,wght@0,400;0,700;1,400;1,700`).join("&")}&display=swap');`;
+
 /** Put the shared resume CSS on the page once (no-op on the server and when already there). */
 export function ensureResumeSharedStyles(): void {
   if (typeof document === "undefined" || document.querySelector("style[data-resume-shared]")) return;
   const style = document.createElement("style");
   style.setAttribute("data-resume-shared", "");
   style.textContent = RESUME_SHARED_CSS;
-  document.head.appendChild(style);
+  // On its own: the rules above must not wait for the font list.
+  const fonts = document.createElement("style");
+  fonts.textContent = RESUME_PICKER_FONTS_CSS;
+  document.head.append(style, fonts);
 }

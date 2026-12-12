@@ -120,7 +120,38 @@ export function setResumeDateFormat(format: string | undefined | null): void {
 
 const MONTH_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-/** Stored "2024-03" / "03/2024" / "2024" → the picked style; anything else as typed. */
+/** "Mar 2024", "March 2024", "Sept. 2024". */
+const NAMED_MONTH = new RegExp(`^(${MONTH_FULL.map((m) => `${m.slice(0, 3)}[a-z]*`).join("|")})[.,]*[\\s-]+(\\d{4})$`, "i");
+const monthOfName = (name: string) => MONTH_FULL.findIndex((m) => m.slice(0, 3).toLowerCase() === name.slice(0, 3).toLowerCase()) + 1;
+
+const DATE_FIELDS = new Set(["startDate", "endDate", "date", "issueDate", "expiryDate"]);
+
+/** Every date written in a resume. */
+function datesIn(value: unknown, out: string[] = []): string[] {
+  if (!value || typeof value !== "object") return out;
+  for (const [key, v] of Object.entries(value)) {
+    if (typeof v === "string") {
+      if (DATE_FIELDS.has(key)) out.push(v.trim());
+    } else datesIn(v, out);
+  }
+  return out;
+}
+
+/**
+ * The date style to print a resume in: the one picked in Style, or the design's own. The
+ * design's own only has to be named when its dates would come out in two styles on one page:
+ * a month typed as a name beside the numbers, or (`monthNames`) a design that writes months
+ * out in its jobs and not in its other sections.
+ */
+export function resumeDateStyle(picked: string | undefined | null, content: unknown, monthNames = false): ResumeDateFormat {
+  if (picked && picked !== "auto") return picked as ResumeDateFormat;
+  const dates = datesIn(content);
+  if (monthNames) return dates.some((d) => /^\d{4}-\d{2}$/.test(d)) ? "Mon YYYY" : "auto";
+  const numbers = dates.some((d) => /^(\d{4}-\d{2}|\d{2}\/\d{4})$/.test(d));
+  return numbers && dates.some((d) => NAMED_MONTH.test(d) || /^\d{4}-\d{1,2}-\d{1,2}$/.test(d)) ? "MM/YYYY" : "auto";
+}
+
+/** Stored "2024-03" / "03/2024" / "Mar 2024" / "2024" → the picked style; anything else as typed. */
 function formatInStyle(value: string, style: Exclude<ResumeDateFormat, "auto">): string | null {
   const trimmed = value.trim();
   let year: string | null = null;
@@ -129,6 +160,7 @@ function formatInStyle(value: string, style: Exclude<ResumeDateFormat, "auto">):
   if (m) [year, month] = [m[1], Number(m[2])];
   else if ((m = /^(\d{1,2})\/(\d{4})$/.exec(trimmed))) [year, month] = [m[2], Number(m[1])];
   else if ((m = /^(\d{4})$/.exec(trimmed))) year = m[1];
+  else if ((m = NAMED_MONTH.exec(trimmed))) [year, month] = [m[2], monthOfName(m[1])];
   if (!year) return null;
   if (month !== null && (month < 1 || month > 12)) month = null;
   if (style === "YYYY" || month === null) return year;
@@ -215,6 +247,21 @@ export function formatExperienceDateRange(exp: {
   if (start && end) return `${start} - ${end}`;
   if (start) return start;
   return end;
+}
+
+/** A degree's dates, or the one it has: "2017 - 2021", "2024". (Its end may be the word "Present".) */
+export function formatEducationDateRange(edu: { startDate?: unknown; endDate?: unknown }, separator = " - "): string {
+  return [edu.startDate, edu.endDate]
+    .map((date) => formatResumeDateForDisplay(coerceResumeDate(date)))
+    .filter(Boolean)
+    .join(separator);
+}
+
+/** An award's date; empty when who gave it already says the year ("SupplyChain Hack 2021"). */
+export function formatAwardDate(award: { issuer?: unknown; date?: unknown }): string {
+  const date = formatResumeDateForDisplay(coerceResumeDate(award.date));
+  const year = /\d{4}/.exec(date)?.[0];
+  return year && String(award.issuer ?? "").includes(year) ? "" : date;
 }
 
 /** Format project/education date ranges using the same MM/YYYY display rules. */

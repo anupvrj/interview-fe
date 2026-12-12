@@ -67,6 +67,35 @@ export function builderFlowSkipsOnboarding(pathname: string): boolean {
 /** The app user changed outside the role provider (e.g. onboarding finished here): detail is the User. */
 export const PROFILE_UPDATED_EVENT = "ix-profile-updated";
 
+/** What they've put in on the new-resume page so far, kept in this tab: a refresh or the browser's Back must not lose it. */
+const DRAFT_KEY = "it:resume-new-draft";
+
+/** `owner`: whose it is and which link they came by; another one doesn't get it. */
+export function saveNewResumeDraft(owner: string, draft: object): void {
+  try {
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ owner, draft }));
+  } catch {
+    /* storage unavailable or full: as before, nothing is kept */
+  }
+}
+
+export function readNewResumeDraft<T extends object>(owner: string): Partial<T> | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? "null") as { owner: string; draft: Partial<T> } | null;
+    return saved?.owner === owner ? saved.draft : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearNewResumeDraft(): void {
+  try {
+    sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 /** A server-side AI build in progress, so a reloaded or reopened page can pick it up again. */
 export type PendingBuildJob = { jobId: string; templateId: string; jdText: string; source: string; at: number };
 const PENDING_BUILD_KEY = "it:resume-build-job";
@@ -89,6 +118,17 @@ export function readPendingBuildJob(): PendingBuildJob | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Only one page at a time turns a build into a resume (a second tab would make a second resume):
+ * the others wait here. Call the result when done; closing the tab lets go too.
+ */
+export function claimBuildJob(jobId: string): Promise<() => void> {
+  if (!navigator.locks) return Promise.resolve(() => undefined);
+  return new Promise((resolve) => {
+    void navigator.locks.request(`${PENDING_BUILD_KEY}:${jobId}`, () => new Promise<void>((done) => resolve(done)));
+  });
 }
 
 export function clearPendingBuildJob(): void {

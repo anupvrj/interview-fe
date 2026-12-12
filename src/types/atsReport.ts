@@ -108,7 +108,9 @@ export interface ATSMatchMeta {
   requiredLabel?: string;
   foundLabel?: string;
   verdict?: "strong" | "partial" | "weak";
-  benchmarkSkills?: Array<{ name: string; present: boolean }>;
+  benchmarkSkills?: Array<{ name: string; present: boolean; type?: "technical" | "soft" }>;
+  /** Where the role's skills came from: the AI check, or it failed (re-run to get them). */
+  benchmarkSource?: "ai" | "pending" | "failed";
   targetRole?: string;
   experienceYears?: number;
   experienceHeadline?: string;
@@ -125,6 +127,8 @@ export interface ATSCheckResult {
   score: number;
   issueCount: number;
   issues: ATSIssue[];
+  /** Set on the page (not by the server): Super Admin marked this check Beta. */
+  beta?: boolean;
   parseRate?: number;
   meta?: ATSMatchMeta;
   summary?: ATSCheckSummary;
@@ -146,22 +150,34 @@ export interface ATSCheckResult {
 
 /**
  * Findings the user set aside (Ignore, or Mark as fixed with the resume unchanged): the
- * check's baseline still holds them, its visible list doesn't.
+ * check's baseline still holds them, its visible list doesn't. The same is true of lines
+ * fixed since the check; with `ignored` (what the user set aside) those aren't counted.
  */
-export function countSetAsideIssues(report: Pick<ATSReportV3, "categories"> | null | undefined): number {
+export function countSetAsideIssues(
+  report: Pick<ATSReportV3, "categories"> | null | undefined,
+  ignored?: ATSIgnoredIssue[],
+): number {
   if (!report?.categories) return 0;
   let count = 0;
   for (const category of Object.values(report.categories)) {
     for (const check of category?.checks ?? []) {
-      if (check.baseline) count += Math.max(0, check.baseline.issues.length - check.issues.length);
+      if (!check.baseline) continue;
+      const gone = Math.max(0, check.baseline.issues.length - check.issues.length);
+      const setAside = ignored?.filter((i) => i.checkId === check.id && !(i.reason === "fixed" && i.line)).length;
+      count += Math.min(gone, setAside ?? gone);
     }
   }
   return count;
 }
 
-/** Optional tips (e.g. adding numbers to bullets). Older reports lack the flag. */
-export function isAdvisoryCheck(check: Pick<ATSCheckResult, "id" | "advisory">): boolean {
-  return check.advisory === true || check.id === "quantifyingImpact";
+/** Optional tips. (Numbers in bullets were one on older reports; they count in the score now.) */
+export function isAdvisoryCheck(check: Pick<ATSCheckResult, "advisory">): boolean {
+  return check.advisory === true;
+}
+
+/** Counts in the score (same rule as the server's isScoredCheck). */
+export function isScoredCheck(check: Pick<ATSCheckResult, "status" | "advisory">): boolean {
+  return check.status !== "skipped" && !check.advisory;
 }
 
 export interface ATSCategoryResult {
@@ -210,7 +226,13 @@ export interface ATSReportV3 {
   analyzedText?: string;
   /** Set by the re-score after an edit (no AI); absent on a fresh full check. */
   rescoredAt?: string;
+  /** The AI didn't finish every check: the score isn't a fresh one. */
+  analysisIncomplete?: boolean;
 }
+
+/** Shown after a full check that came back unfinished. */
+export const UNFINISHED_CHECK_MESSAGE =
+  "Some checks couldn't finish, so this isn't a fresh score. Run the check again in a moment.";
 
 export function isATSReportV3(
   feedback: unknown,

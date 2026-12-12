@@ -15,6 +15,65 @@ export function normaliseSpaces(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
 
+/** The text under `root`, split where the page breaks a line (Shift+Enter, a new paragraph or bullet). */
+export function linesOf(root: Element | DocumentFragment): string[] {
+  const copy = root.cloneNode(true) as Element | DocumentFragment;
+  copy.querySelectorAll("br, p, div, li").forEach((el) => el.before("\u2028"));
+  return (copy.textContent ?? "").split("\u2028");
+}
+
+/** The raw text of `scope` before a point in it, split the same way: the last one is the caret's line so far. */
+export function linesBefore(scope: Element, node: Node, offset: number): string[] {
+  const range = document.createRange();
+  range.selectNodeContents(scope);
+  range.setEnd(node, offset);
+  return linesOf(range.cloneContents());
+}
+
+/** Whole lines picked by a selection that runs over more than one of them. */
+export type SelectedLines = {
+  /** Place of the first one among the field's written lines. */
+  from: number;
+  /** The full text of each, also when only part of it is selected. */
+  lines: string[];
+  /** They are bullets (not paragraphs or lines). */
+  bullets: boolean;
+};
+
+/** The part of `range` inside `el` (collapsed: none of it). */
+function rangeWithin(range: Range, el: Element): Range {
+  const part = document.createRange();
+  part.selectNodeContents(el);
+  if (el.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset);
+  if (el.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
+  return part;
+}
+
+/**
+ * The bullets (or paragraphs, or lines) a selection covers, when it runs past the end of one:
+ * rewriting works on exactly these. Null when it stays inside a single line.
+ */
+export function selectedLines(field: Element, range: Range): SelectedLines | null {
+  if (range.collapsed || !field.contains(range.startContainer) || !field.contains(range.endContainer)) return null;
+  const lis = Array.from(field.querySelectorAll("li"));
+  const found = lis.length ? lis : Array.from(field.querySelectorAll("p"));
+  const blocks = (found.length ? found : [field]).filter((el) => normaliseSpaces(el.textContent ?? ""));
+  // (Next to a bullet without being in it: nothing of it is selected.)
+  const hit = blocks.filter((el) => range.intersectsNode(el) && normaliseSpaces(rangeWithin(range, el).toString()));
+  if (!hit.length || hit.some((el) => el.querySelector("li"))) return null;
+  const bullets = lis.length > 0;
+  const [first] = hit;
+  if (hit.length > 1 || !first.contains(range.startContainer) || !first.contains(range.endContainer)) {
+    return { from: blocks.indexOf(first), lines: hit.map((el) => normaliseSpaces(linesOf(el).join(" "))), bullets };
+  }
+  // Inside one bullet that is broken with Shift+Enter: the lines of it.
+  const all = linesOf(first).map(normaliseSpaces);
+  const start = linesBefore(first, range.startContainer, range.startOffset).length - 1;
+  const picked = linesOf(range.cloneContents()).flatMap((text, i) => (normaliseSpaces(text) && all[start + i] ? [start + i] : []));
+  if (picked.length < 2) return null;
+  return { from: all.slice(0, picked[0]).filter(Boolean).length, lines: picked.map((i) => all[i]), bullets: false };
+}
+
 /**
  * The selected span of `line`, given the raw text before the selection and the raw selected
  * text. Null when nothing (or the whole line) is selected: then the whole line is the target.

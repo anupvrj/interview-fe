@@ -23,6 +23,8 @@ function withSearchHeaders(
 const isPublicRoute = createRouteMatcher([
   "/",
   "/sign-in(.*)",
+  // Institute invitation links are opened before sign-in (the page then offers sign-in/sign-up).
+  "/invite/(.*)",
   "/sign-up(.*)",
   // Google sign-in from the hackathon Register flow comes back here before there's a session.
   "/sso-callback(.*)",

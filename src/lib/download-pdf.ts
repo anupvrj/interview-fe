@@ -44,7 +44,7 @@ function tailoredJob(title?: string | null): { role: string; company: string } |
   return parts.length === 2 && parts[0] && parts[1] ? { role: parts[0], company: parts[1] } : null;
 }
 
-export function resumePdfFilenameFromResume(input?: {
+type NamedResume = {
   title?: string | null;
   /** The ATS report: names the job (and company) when the resume was scored against a JD. */
   atsFeedback?: unknown;
@@ -55,7 +55,9 @@ export function resumePdfFilenameFromResume(input?: {
       jobTitle?: string | null;
     };
   };
-} | null): string {
+};
+
+export function resumePdfFilenameFromResume(input?: NamedResume | null): string {
   // "Candidate Name - Role", plus " - Company" when the resume was tailored to a job: what a
   // recruiter scanning their downloads (or an ATS) expects to see.
   const pi = input?.content?.personalInfo;
@@ -75,6 +77,22 @@ export function resumePdfFilenameFromResume(input?: {
 export function isGenericResumeTitle(title?: string | null): boolean {
   const t = (title ?? "").trim().toLowerCase().replace(/\s*\(\d+\)$/, "").replace(/\s+\d+$/, "");
   return !t || /^(my |new |untitled |copy of )?(resume|cv)$|^untitled( resume)?$/.test(t);
+}
+
+/**
+ * The name a resume takes from the file it was downloaded as, or null to keep its own.
+ * "My Resume", or a name an earlier download gave it, always gives way. A name they chose
+ * themselves gives way only to one they typed for the file.
+ */
+export function resumeTitleFromDownload(resume: NamedResume | null | undefined, fileName: string): string | null {
+  const bare = (name: string) => sanitizePdfFilename(name).replace(/\.pdf$/, "");
+  const title = resume?.title?.trim();
+  const person = resume?.content?.personalInfo?.fullName?.trim();
+  const name = bare(fileName);
+  if (isGenericResumeTitle(name) || name === title) return null;
+  const fromDownload = Boolean(person) && `${title} - `.startsWith(`${person} - `);
+  const typed = name !== bare(resumePdfFilenameFromResume(resume));
+  return isGenericResumeTitle(title) || fromDownload || typed ? name : null;
 }
 
 function clickDownloadAnchor(href: string, filename: string) {

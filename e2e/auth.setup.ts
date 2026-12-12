@@ -1,5 +1,6 @@
 import { expect, test as setup } from "@playwright/test";
 import path from "node:path";
+import { API_URL } from "./fixtures/api";
 
 /**
  * One-time sign-in for the signed-in suites (local app, QA database only). The session is
@@ -41,17 +42,32 @@ setup("sign in once and save the session", async ({ page }) => {
         await passwordField.fill(password);
         await page.getByRole("button", { name: /^continue$/i }).click();
       } else {
-        await page.locator('input[autocomplete="one-time-code"], input[inputmode="numeric"]').first().click();
-        await page.keyboard.type(CLERK_TEST_CODE);
+        // The code box stays a moment after the code goes in, then the page moves on: a second
+        // pass must not try to click it again (it detaches mid-click and the setup hangs).
+        const codeBox = page.locator('input[autocomplete="one-time-code"], input[inputmode="numeric"]').first();
+        const typed = await codeBox.click({ timeout: 5_000 }).then(() => true, () => false);
+        if (typed) await page.keyboard.type(CLERK_TEST_CODE);
+        await codeBox.waitFor({ state: "detached", timeout: 30_000 }).catch(() => {});
       }
       await page.waitForTimeout(1500);
     }
   }
 
-  // A brand-new user is asked to pick a role once; the suites test the candidate side.
+  // A brand-new (or reset) test user lands on the role picker. Picking "Candidate" only opens
+  // the onboarding steps, and the app keeps sending a not-onboarded user back to the picker
+  // (mid-test, over the editor). Finish onboarding as a candidate instead, the way
+  // "Build my resume" does, then carry on to the dashboard.
   const candidate = page.getByRole("button", { name: /^Popular Candidate/i });
-  if (email && (await candidate.isVisible({ timeout: 5_000 }).catch(() => false))) {
-    await candidate.click();
+  if (email && (await candidate.waitFor({ timeout: 10_000 }).then(() => true, () => false))) {
+    await page.waitForFunction(() => Boolean((window as unknown as { Clerk?: { session?: unknown } }).Clerk?.session), null, { timeout: 30_000 });
+    const token = await page.evaluate(() =>
+      (window as unknown as { Clerk: { session: { getToken: () => Promise<string> } } }).Clerk.session.getToken(),
+    );
+    const res = await page.request.post(`${API_URL}/users/me/onboarding`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { name: "E2E Test" },
+    });
+    expect(res.ok(), `finishing onboarding: ${res.status()} ${(await res.text()).slice(0, 200)}`).toBe(true);
     await page.goto("/dashboard/resumes");
   }
 

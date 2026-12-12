@@ -1,5 +1,7 @@
-import { Resume } from "@/lib/api";
+import { Resume, ResumeTemplate } from "@/lib/api";
 import { ExtendedResumeTemplate } from "@/configs/resume-templates/template-types";
+import { plainText } from "@/lib/plainText";
+import { resolveSectionColumn, type SectionWithColumn } from "@/lib/sectionColumnUtils";
 import { TemplateLoader } from "@/lib/templateLoader";
 import { getTemplateStyle } from "@/lib/templateRenderer";
 
@@ -275,4 +277,59 @@ export async function buildResumeTemplateApplication(
     sectionOrder,
     layout,
   };
+}
+
+const hasWords = (value: unknown): boolean =>
+  typeof value === "string"
+    ? plainText(value).trim() !== ""
+    : !!value && typeof value === "object" && Object.values(value).some(hasWords);
+
+/**
+ * A resume in another design (the try-on preview and the real change both use this). A new
+ * design changes how the resume looks, not what's in it: the user's order, section titles and
+ * ids stay; only the column placement comes from the design. Words with no section yet get one
+ * at the end.
+ */
+export async function resumeInDesign<S extends SectionWithColumn>(
+  template: ResumeTemplate,
+  resume: { content: Resume["content"]; sections: S[]; layout: Resume["layout"] | null | undefined },
+  /** How this resume looked when it last wore this design: switching back keeps the font, size, margins… */
+  worn?: { layout: Resume["layout"] | null | undefined; sections: SectionWithColumn[] },
+): Promise<{ layout: NonNullable<Resume["layout"]>; sections: S[] }> {
+  const design = await buildResumeTemplateApplication(template.id, {
+    content: resume.content,
+    sectionOrder: resume.sections,
+  });
+  const layout = {
+    ...(worn?.layout ?? design.layout),
+    // The date style and section designs are the user's choices, not the template's: keep them.
+    dateFormat: resume.layout?.dateFormat,
+    sectionDesigns: resume.layout?.sectionDesigns,
+  };
+
+  // The slot Meridian and Amber Edge start with goes when they go (unless it's filled in).
+  const sections = resume.sections.filter(
+    (s) => !(s.type === "interests" && s.title === "Additional Information" && !hasWords(resume.content.interests)),
+  );
+  const designById = new Map(design.sectionOrder.map((s) => [s.id, s]));
+  const designByType = new Map<string, (typeof design.sectionOrder)[number]>();
+  for (const s of design.sectionOrder) if (!designByType.has(s.type)) designByType.set(s.type, s);
+  const kept = sections.map((s) => {
+    const { column: _previous, ...rest } = s;
+    void _previous;
+    if (layout.type !== "double" || s.type === "personalInfo") return rest as S;
+    const column =
+      worn?.sections.find((w) => w.id === s.id)?.column ??
+      (designById.get(s.id) ?? (s.type === "custom" ? undefined : designByType.get(s.type)))?.column ??
+      resolveSectionColumn({ ...rest, column: undefined }, { layoutType: "double", template, visibleSections: sections });
+    return (column ? { ...rest, column } : rest) as S;
+  });
+  const added = design.sectionOrder
+    .filter((d) =>
+      d.type === "custom"
+        ? !sections.some((s) => s.id === d.id)
+        : !sections.some((s) => s.id === d.id || s.type === d.type) && hasWords(resume.content[d.type as keyof Resume["content"]]),
+    )
+    .map((d) => ({ ...d, expanded: false }) as unknown as S);
+  return { layout, sections: [...kept, ...added] };
 }

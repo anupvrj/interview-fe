@@ -4,6 +4,7 @@ import { Lock } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useInstituteWorkspace } from "@/components/b2b/workspace/useInstituteWorkspace";
 
 export type LockedFeatureBadge = "Trial" | "General Pass" | "Tech Basic" | "Tech Pro";
 
@@ -30,6 +31,7 @@ export function LockedFeatureOverlay({
   onCtaClick,
   className,
 }: LockedFeatureOverlayProps) {
+  const { inWorkspace, institutionName } = useInstituteWorkspace();
   return (
     <div className={cn("relative overflow-hidden rounded-xl", className)}>
       {preview && (
@@ -54,16 +56,21 @@ export function LockedFeatureOverlay({
         <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[#7367F0]/30 bg-[#7367F0]/10 shadow-lg">
           <Lock className="h-7 w-7 text-[#7367F0]" />
         </div>
-        {badge && (
+        {badge && !inWorkspace && (
           <span className="rounded-full border border-[#7367F0]/30 bg-[#7367F0]/10 px-3 py-1 text-xs font-semibold text-[#7367F0]">
             {badge} required
           </span>
         )}
         <div className="max-w-md space-y-2">
           <h3 className="text-lg font-semibold text-foreground">{title}</h3>
-          <p className="text-sm text-muted-foreground">{description}</p>
+          <p className="text-sm text-muted-foreground">
+            {inWorkspace
+              ? `Your plan is managed by ${institutionName ?? "your institute"}. Contact your placement office if you need more.`
+              : description}
+          </p>
         </div>
-        {ctaHref ? (
+        {/* Institute workspace: no upgrade button. */}
+        {inWorkspace ? null : ctaHref ? (
           <Button asChild>
             <Link href={ctaHref}>{ctaLabel}</Link>
           </Button>

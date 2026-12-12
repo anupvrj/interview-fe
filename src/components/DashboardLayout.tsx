@@ -1,6 +1,7 @@
 "use client";
 
-import { ReactNode, useState, useEffect, useMemo } from "react";
+import { ContextSwitch } from "@/components/b2b/ContextSwitch";
+import { Fragment, ReactNode, useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { InterviewTrixLogo } from "@/components/InterviewTrixLogo";
 import { usePathname, useRouter } from "next/navigation";
@@ -8,6 +9,10 @@ import { useUser } from "@clerk/nextjs";
 import { Button } from "@/components/ui/button";
 import { Menu, X, Lock, Bell, LayoutGrid } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useDocumentTitle, TITLE_PRIORITY } from "@/lib/a11y/useDocumentTitle";
+import { useMediaQuery } from "@/lib/a11y/useMediaQuery";
+import { RESUME_BUILDER_FLOW_PATH } from "@/lib/resumeBuilderFlow";
+import { getFocusable, inertProps } from "@/lib/a11y/focusable";
 import { interviewApi, type AccessRole } from "@/lib/api";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ProfileMenu } from "@/components/app/ProfileMenu";
@@ -25,15 +30,18 @@ import {
   filterNavByActiveRole,
   filterNavByFeatures,
   getDashboardNavItems,
+  withoutInstitutePlanForStudent,
   withPeerNavItems,
   withRecruiterNavItems,
   type DashboardNavItem,
 } from "@/lib/dashboard-nav";
+import { InstituteWorkspaceBadge } from "@/components/InstituteWorkspaceBadge";
 import { SubscriptionExpiredBanner } from "@/components/SubscriptionExpiredBanner";
 import { SubscriptionPendingBanner } from "@/components/SubscriptionPendingBanner";
 import { TrialUpsellDialog, type TrialUpsellVariant } from "@/components/upsell/TrialUpsellDialog";
 import { useUpsellState } from "@/components/upsell/useUpsellState";
 import { useEntitlements } from "@/hooks/useEntitlements";
+import { studentMenuAllows } from "@/lib/b2b/studentMenu";
 import { usePlatformFeatures } from "@/hooks/usePlatformFeatures";
 import { FeatureRouteGuard } from "@/components/features/FeatureRouteGuard";
 import { LiveChip } from "@/components/LiveChip";
@@ -47,6 +55,32 @@ import {
 
 interface DashboardLayoutProps {
   children: ReactNode;
+}
+
+/**
+ * Shimmer placeholder shown in place of the sidebar nav until the role/entitlements
+ * that decide which items appear have settled, so the menu doesn't flash the personal
+ * list and then swap. Rows match the real item height to avoid layout shift.
+ */
+function NavSkeleton({ showLabels }: { showLabels: boolean }) {
+  return (
+    <div className="flex flex-col gap-0.5" aria-hidden>
+      {Array.from({ length: 8 }).map((_, i) => (
+        <div
+          key={i}
+          className={cn(
+            "flex items-center gap-2 rounded-[0.625rem] px-2.5 py-2 lg:py-1.5",
+            showLabels ? "justify-start" : "justify-center px-2",
+          )}
+        >
+          <span className="h-8 w-8 shrink-0 animate-pulse rounded-lg bg-muted/60" />
+          {showLabels ? (
+            <span className="h-3.5 flex-1 animate-pulse rounded bg-muted/60" />
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** Pages that take over the whole screen (no app sidebar / top bar). */
@@ -221,6 +255,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const roleReady = roleCtx?.ready ?? false;
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const mobileToggleRef = useRef<HTMLButtonElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  /** Below lg the closed drawer is off-screen: keep it out of the Tab order and the a11y tree. */
+  const drawerHidden = !isDesktop && !mobileMenuOpen;
   const [interviewsSubpathKind, setInterviewsSubpathKind] = useState<
     "general" | "coding_practice" | null
   >(null);
@@ -228,9 +267,24 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [trialPromoVariant, setTrialPromoVariant] =
     useState<TrialUpsellVariant>("dashboard_promo");
   const [skipDelayedTrialPromo, setSkipDelayedTrialPromo] = useState(false);
-  const { canUse, canUsePlatformFeature, refresh: refreshEntitlements } =
-    useEntitlements();
-  const { isNavHrefVisible, matchPath, byKey } = usePlatformFeatures();
+  const {
+    data: entitlementsData,
+    loading: entitlementsLoading,
+    canUse,
+    canUsePlatformFeature,
+    refresh: refreshEntitlements,
+  } = useEntitlements();
+  // Institute workspace (students): personal-account items the institute hasn't switched on.
+  const workspace = entitlementsData?.workspace ?? null;
+  const studentMenu = workspace?.studentMenu ?? null;
+  const instituteName = workspace?.institution?.name ?? null;
+  const isWorkspaceStudent = workspace?.role === "student";
+  const {
+    isNavHrefVisible,
+    matchPath,
+    byKey,
+    isLoading: platformFeaturesLoading,
+  } = usePlatformFeatures();
   const {
     shouldShowTrialPromo,
     markTrialPromoShown,
@@ -275,8 +329,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     };
   }, [isDashboardInterviewsDetailPath, interviewsPathSegment, user]);
 
+  // No trial offer by itself while they make a resume or have it open: it waits for the next page.
+  const makingResume = pathname === RESUME_BUILDER_FLOW_PATH || immersive;
+
   useEffect(() => {
-    if (!roleReady || !showTrialUpsell || hackathonTrialContext) return;
+    if (!roleReady || !showTrialUpsell || hackathonTrialContext || makingResume) return;
     if (typeof window === "undefined") return;
 
     const postOnboarding =
@@ -299,13 +356,14 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     roleReady,
     showTrialUpsell,
     hackathonTrialContext,
+    makingResume,
     pathname,
     router,
     markTrialPromoShown,
   ]);
 
   useEffect(() => {
-    if (!roleReady || skipDelayedTrialPromo || hackathonTrialContext) return;
+    if (!roleReady || skipDelayedTrialPromo || hackathonTrialContext || makingResume) return;
     if (!shouldShowTrialPromo()) return;
 
     const timer = window.setTimeout(() => {
@@ -321,6 +379,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     roleReady,
     skipDelayedTrialPromo,
     hackathonTrialContext,
+    makingResume,
     shouldShowTrialPromo,
     markTrialPromoShown,
   ]);
@@ -370,6 +429,11 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
     if (!isPathAllowedForRole(activeRole, pathname, profile)) {
       router.replace(roleHome(activeRole, profile));
+      return;
+    }
+
+    if (!studentMenuAllows(studentMenu, pathname)) {
+      router.replace("/dashboard");
     }
   }, [
     roleReady,
@@ -379,6 +443,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     router,
     availableRoles,
     roleCtx,
+    studentMenu,
   ]);
 
   const menuItems = useMemo(() => {
@@ -421,6 +486,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       if (item.href === "/dashboard/identity-verification") {
         return isIdentitySurfaceEnabled(profile);
       }
+      if (!studentMenuAllows(studentMenu, item.href)) return false;
       if (
         profile?.institutionId &&
         profile.accessRole === "user" &&
@@ -435,7 +501,13 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       return true;
     });
 
-    return withInstitutePacks.map((item) => {
+    // Institute workspace students have no personal subscription — drop the Subscription item.
+    const scoped = withoutInstitutePlanForStudent(
+      withInstitutePacks,
+      isWorkspaceStudent,
+    );
+
+    return scoped.map((item) => {
       if (item.href === "/dashboard/interviews") {
         return { ...item, locked: !canUse("aiMockInterview") };
       }
@@ -467,16 +539,63 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     activeRole,
     profile,
     canUse,
+    studentMenu,
+    isWorkspaceStudent,
     canUsePlatformFeature,
     isNavHrefVisible,
     matchPath,
     byKey,
   ]);
 
+  // Mobile drawer: focus its first link on open, keep Tab inside (toggle + drawer), Escape closes
+  // and returns focus to the toggle (WCAG 2.1.2 / 2.4.3).
+  useEffect(() => {
+    if (isDesktop || !mobileMenuOpen) return;
+    const drawer = sidebarRef.current;
+    const toggle = mobileToggleRef.current;
+    getFocusable(drawer)[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setMobileMenuOpen(false);
+        toggle?.focus();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const items = [toggle, ...getFocusable(drawer)].filter(Boolean) as HTMLElement[];
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      const inside = !!active && items.includes(active);
+      if (e.shiftKey && (active === first || !inside)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !inside)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isDesktop, mobileMenuOpen]);
+
+  // Route-level fallback title from the active menu item; pages can set a more specific one.
+  const activeNavTitle = useMemo(() => {
+    const base = isInstitutionView && institutionId ? `/dashboard/institute/${institutionId}` : null;
+    return menuItems.find((item) => resolveNavActive(item, pathname, base, isDashboardInterviewsDetailPath, interviewsSubpathKind, activeRole))?.title ?? null;
+  }, [menuItems, pathname, isInstitutionView, institutionId, isDashboardInterviewsDetailPath, interviewsSubpathKind, activeRole]);
+  useDocumentTitle(activeNavTitle, TITLE_PRIORITY.layout);
+
   const institutionBase =
     isInstitutionView && institutionId
       ? `/dashboard/institute/${institutionId}`
       : null;
+
+  // Hold the nav until the role, entitlements and feature visibility that decide which items
+  // appear have all settled — otherwise the sidebar flashes the personal menu then swaps.
+  const navReady =
+    roleReady && !entitlementsLoading && !platformFeaturesLoading;
 
   if (!isLoaded) {
     return (
@@ -503,6 +622,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         key={item.href}
         href={item.href}
         onClick={() => setMobileMenuOpen(false)}
+        aria-label={!showNavLabels ? (item.badge ? `${item.title} (${item.badge})` : item.title) : undefined}
+        aria-current={isActive ? "page" : undefined}
         title={
           !showNavLabels
             ? item.badge
@@ -528,6 +649,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           <Icon
             className={cn("h-4 w-4", isActive && "text-white")}
             strokeWidth={2}
+            aria-hidden
           />
         </span>
         {showNavLabels ? (
@@ -588,10 +710,13 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   if (immersive) {
     // Full-screen tools (resume editor): no app sidebar or top bar, the page brings its own.
     return (
-      <div className="h-dvh overflow-hidden bg-background text-foreground">
+      <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
         <SubscriptionPendingBanner />
         <SubscriptionExpiredBanner />
-        <FeatureRouteGuard>{children}</FeatureRouteGuard>
+        {/* The height left under a banner, so the editor's bottom stays on screen. */}
+        <div className="min-h-0 flex-1">
+          <FeatureRouteGuard>{children}</FeatureRouteGuard>
+        </div>
         <TrialUpsellDialog
           open={trialPromoOpen}
           onOpenChange={setTrialPromoOpen}
@@ -609,24 +734,40 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-card focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-foreground focus:shadow-header focus:outline-none focus:ring-2 focus:ring-ring"
+      >
+        Skip to content
+      </a>
       {/* Mobile header */}
       <header className="sticky top-0 z-50 border-b border-border/80 bg-header shadow-header lg:hidden">
-        <div className="grid h-14 grid-cols-3 items-center px-3 sm:h-16">
-          <div className="justify-self-start">
+        {/* Side · logo · side: the sides share what's left, so they never run under the logo. */}
+        <div className="grid h-14 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 sm:h-16">
+          <div className="flex min-w-0 items-center gap-2 justify-self-start">
             <Button
+              ref={mobileToggleRef}
               variant="ghost"
               size="icon"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className="h-9 w-9 shrink-0"
-              aria-label="Toggle menu"
+              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
               aria-expanded={mobileMenuOpen}
+              aria-controls="app-sidebar"
             >
               {mobileMenuOpen ? (
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" aria-hidden />
               ) : (
-                <Menu className="h-5 w-5" />
+                <Menu className="h-5 w-5" aria-hidden />
               )}
             </Button>
+            {instituteName ? (
+              <InstituteWorkspaceBadge
+                name={instituteName}
+                iconOnlyOnPhone
+                className="max-w-full max-sm:px-1.5"
+              />
+            ) : null}
           </div>
           <Link
             href="/"
@@ -650,6 +791,10 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       <div className="flex">
         {/* Sidebar — full-height drawer on mobile, fixed rail on desktop */}
         <aside
+          ref={sidebarRef}
+          id="app-sidebar"
+          aria-label="Main menu"
+          {...inertProps(drawerHidden)}
           className={cn(
             appSidebar,
             "z-40 shrink-0 overflow-hidden",
@@ -689,8 +834,38 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               </Link>
             </div>
 
-            <nav className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-y-contain px-2.5 py-3 max-lg:pt-16">
-              {menuItems.map((item) => renderNavItem(item))}
+            <nav
+              aria-label="Main"
+              aria-busy={!navReady}
+              className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-y-contain px-2.5 py-3 max-lg:pt-16"
+            >
+              {navReady ? (
+                <>
+                  {menuItems
+                    .filter((item) => !item.pinBottom)
+                    .map((item) => (
+                      <Fragment key={item.href}>
+                        {item.sectionLabel ? (
+                          sidebarOpen || mobileMenuOpen ? (
+                            <p className="px-3 pb-1.5 pt-4 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                              {item.sectionLabel}
+                            </p>
+                          ) : (
+                            <div className="mx-3 my-2 border-t border-sidebar-border/80" aria-hidden />
+                          )
+                        ) : null}
+                        {renderNavItem(item)}
+                      </Fragment>
+                    ))}
+                  {menuItems.some((item) => item.pinBottom) ? (
+                    <div className="mt-auto pt-3">
+                      {menuItems.filter((item) => item.pinBottom).map((item) => renderNavItem(item))}
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <NavSkeleton showLabels={sidebarOpen || mobileMenuOpen} />
+              )}
             </nav>
 
             <div className="hidden shrink-0 border-t border-sidebar-border/80 p-4 lg:block">
@@ -723,8 +898,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           />
         ) : null}
 
-        {/* Main */}
-        <main
+        {/* Main column: desktop top bar (banner landmark) + the page (main landmark). */}
+        <div
           className={cn(
             "min-w-0 flex-1 overflow-x-clip bg-background",
             "lg:transition-[margin-left] lg:duration-300",
@@ -744,11 +919,21 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                   size="icon"
                   onClick={() => setSidebarOpen(!sidebarOpen)}
                   className="shrink-0 text-muted-foreground hover:text-foreground"
+                  aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+                  aria-expanded={sidebarOpen}
+                  aria-controls="app-sidebar"
                 >
-                  <Menu className="h-5 w-5" />
+                  <Menu className="h-5 w-5" aria-hidden />
                 </Button>
+                {instituteName ? (
+                  <InstituteWorkspaceBadge
+                    name={instituteName}
+                    className="max-w-[16rem]"
+                  />
+                ) : null}
               </div>
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                <ContextSwitch />
                 <RoleSwitcher />
                 <ThemeToggle />
                 <Button
@@ -757,7 +942,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                   className="hidden text-muted-foreground hover:text-foreground sm:inline-flex"
                   aria-label="Apps"
                 >
-                  <LayoutGrid className="h-[1.125rem] w-[1.125rem]" />
+                  <LayoutGrid className="h-[1.125rem] w-[1.125rem]" aria-hidden />
                 </Button>
                 <Button
                   variant="ghost"
@@ -765,20 +950,20 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                   className="relative text-muted-foreground hover:text-foreground"
                   aria-label="Notifications"
                 >
-                  <Bell className="h-[1.125rem] w-[1.125rem]" />
-                  <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#ea5455] ring-2 ring-header" />
+                  <Bell className="h-[1.125rem] w-[1.125rem]" aria-hidden />
+                  <span aria-hidden className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#ea5455] ring-2 ring-header" />
                 </Button>
                 <ProfileMenu placement="bottom-end" />
               </div>
             </header>
           </div>
 
-          <div className="p-4 sm:p-5 lg:px-6 lg:pb-8 lg:pt-5">
+          <main id="main-content" tabIndex={-1} className="p-4 outline-none sm:p-5 lg:px-6 lg:pb-8 lg:pt-5">
             <SubscriptionPendingBanner />
             <SubscriptionExpiredBanner />
             <FeatureRouteGuard>{children}</FeatureRouteGuard>
-          </div>
-        </main>
+          </main>
+        </div>
       </div>
 
       <TrialUpsellDialog

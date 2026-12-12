@@ -5,7 +5,6 @@ import { Check, Loader2 } from "lucide-react";
 import type { Resume, ResumeTemplate } from "@/lib/api";
 import { ResumePdfPreviewDialog } from "@/components/ResumePdfPreviewDialog";
 import { Button } from "@/components/ui/button";
-import { buildResumeTemplateApplication } from "@/lib/applyResumeTemplate";
 import { cssRegistry } from "@/lib/templateLoader";
 import { CanvasEditProvider } from "./CanvasEditContext";
 
@@ -15,6 +14,7 @@ import { CanvasEditProvider } from "./CanvasEditContext";
  */
 export function TemplateTryOn({
   resume,
+  inDesign,
   template,
   currentTemplateId,
   compact,
@@ -23,6 +23,8 @@ export function TemplateTryOn({
   onClose,
 }: {
   resume: Resume;
+  /** The resume's layout and sections once it's in a design (the same as applying it gives). */
+  inDesign: (template: ResumeTemplate) => Promise<{ layout: Resume["layout"]; sections: unknown[] }>;
   template: ResumeTemplate | null;
   currentTemplateId: string;
   compact: boolean;
@@ -40,25 +42,17 @@ export function TemplateTryOn({
     let cancelled = false;
     (async () => {
       await cssRegistry.loadTemplateCSS(template.id);
-      const application = await buildResumeTemplateApplication(template.id, {
-        content: resume.content,
-        sectionOrder: resume.sectionOrder,
-      });
+      const { layout, sections } = await inDesign(template);
       if (cancelled) return;
-      // Keep the user's own show/hide choices, exactly as applying would.
-      const current = (resume.sectionOrder ?? []) as Array<{ id: string; type: string; visible?: boolean }>;
-      const sectionOrder = (application.sectionOrder ?? []).map((s) => {
-        const match = current.find((c) => c.id === s.id) ?? current.find((c) => c.type === s.type);
-        return match ? { ...s, visible: match.visible ?? s.visible } : s;
-      });
       setPrepared({
-        resume: { ...resume, templateId: template.id, layout: application.layout, sectionOrder } as Resume,
-        sections: sectionOrder as unknown[],
+        resume: { ...resume, templateId: template.id, layout, sectionOrder: sections } as Resume,
+        sections,
       });
     })().catch((error) => console.error("Template preview failed:", error));
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `inDesign` is a new function every render
   }, [template, resume]);
 
   const close = () => {
@@ -103,7 +97,7 @@ export function TemplateTryOn({
               }}
             >
               {applying ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Check className="mr-1.5 h-3.5 w-3.5" />}
-              Apply this design
+              Use this design
             </Button>
           )
         }

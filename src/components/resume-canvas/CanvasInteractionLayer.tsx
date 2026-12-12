@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -28,26 +28,18 @@ import type { ListDesignId } from "@/lib/resume-section-designs";
 import { RichFieldAiChip, RichTextToolbar, RICH_ACTIONS, type RichCommand } from "./RichTextToolbar";
 
 /** Labels used by templates that merge several sections into one block. */
-const LABEL_TO_SECTION: Record<string, string> = {
-  languages: "languages",
-  language: "languages",
-  certifications: "certificates",
-  certificates: "certificates",
-  "awards/activities": "achievements",
-  awards: "awards",
-  achievements: "achievements",
-  interests: "interests",
-  skills: "skills",
-  courses: "courses",
-  publications: "publications",
-};
-
-/** Sections edited as a tag list (their items are derived text, not one field each). */
 /** Sections that are a plain list of short items, edited as tags (add / remove / reorder). */
 const TAG_SECTIONS = new Set(["skills", "interests"]);
+/** Where AI can write a whole section or item (page: buildAiBlock). */
+const AI_SECTIONS = new Set(["profileSummary", "experience", "projects", "education", "skills", "custom"]);
 const TAG_WORDS: Record<string, { add: string; edit: string; placeholder: string }> = {
   skills: { add: "Add skills", edit: "Edit skills", placeholder: "Add a skill and press Enter" },
   interests: { add: "Add interests", edit: "Add or edit interests", placeholder: "Add an interest and press Enter" },
+  // Listed on one line in some designs ("Certifications: …", data-rx-tags).
+  languages: { add: "Add languages", edit: "Edit languages", placeholder: "Add a language and press Enter" },
+  certificates: { add: "Add certificates", edit: "Edit certificates", placeholder: "Add a certificate and press Enter" },
+  awards: { add: "Add awards", edit: "Edit awards", placeholder: "Add an award and press Enter" },
+  achievements: { add: "Add achievements", edit: "Edit achievements", placeholder: "Add an achievement and press Enter" },
 };
 const tagWords = (type: string) => TAG_WORDS[type] ?? TAG_WORDS.skills;
 
@@ -64,25 +56,73 @@ export interface CanvasMark {
   text: string;
   tone: "error" | "weak" | "keyword" | "ai";
   wholeWord?: boolean;
+  /** The words around a one-word finding, when known: that copy of the word is the one. */
+  phrase?: string;
   /** Section type the finding is about — outlined when it's picked and its text can't be pointed at. */
   section?: string;
+  /** Why it's marked (the finding's title), shown on hover. */
+  label?: string;
 }
 
 /**
- * ATS findings (error/weak) are red boxes with a border so they stand out on the page;
+ * ATS findings get a border tinted by resume section so summary vs experience vs skills read apart;
  * keywords are a green underline and AI edits a dashed indigo one.
  */
 const WAVY =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='3'%3E%3Cpath d='M0 2.5 Q1.5 0 3 2.5 T6 2.5' fill='none' stroke='%23e11d48' stroke-width='1'/%3E%3C/svg%3E\")";
 const MARK_STYLE: Record<CanvasMark["tone"], string> = {
-  error: "rounded-[3px] border border-rose-600/80 bg-rose-500/[0.14]",
-  weak: "rounded-[3px] border border-rose-500/70 bg-rose-500/[0.08]",
+  error: "rounded-[3px] border",
+  weak: "rounded-[3px] border",
   keyword: "border-b-2 border-teal-500",
   ai: "border-b-2 border-dashed border-indigo-500 bg-indigo-500/[0.06]",
 };
-const MARK_INLINE: Partial<Record<CanvasMark["tone"], React.CSSProperties>> = {};
+
+/**
+ * Error/weak borders only — never green/teal (those read as “fine”).
+ * Warm/alert hues stay distinct by section while still looking like problems.
+ */
+export const SECTION_MARK_COLORS: Record<string, { border: string; fill: string; activeShadow: string }> = {
+  personalInfo: { border: "rgba(217, 119, 6, 0.9)", fill: "rgba(245, 158, 11, 0.16)", activeShadow: "rgba(217, 119, 6, 0.22)" },
+  profileSummary: { border: "rgba(217, 119, 6, 0.9)", fill: "rgba(245, 158, 11, 0.16)", activeShadow: "rgba(217, 119, 6, 0.22)" },
+  summary: { border: "rgba(217, 119, 6, 0.9)", fill: "rgba(245, 158, 11, 0.16)", activeShadow: "rgba(217, 119, 6, 0.22)" },
+  experience: { border: "rgba(225, 29, 72, 0.9)", fill: "rgba(244, 63, 94, 0.14)", activeShadow: "rgba(225, 29, 72, 0.2)" },
+  education: { border: "rgba(37, 99, 235, 0.85)", fill: "rgba(59, 130, 246, 0.14)", activeShadow: "rgba(37, 99, 235, 0.2)" },
+  skills: { border: "rgba(192, 38, 211, 0.85)", fill: "rgba(217, 70, 239, 0.12)", activeShadow: "rgba(192, 38, 211, 0.18)" },
+  technicalSkills: { border: "rgba(192, 38, 211, 0.85)", fill: "rgba(217, 70, 239, 0.12)", activeShadow: "rgba(192, 38, 211, 0.18)" },
+  projects: { border: "rgba(234, 88, 12, 0.9)", fill: "rgba(249, 115, 22, 0.14)", activeShadow: "rgba(234, 88, 12, 0.2)" },
+  certificates: { border: "rgba(124, 58, 237, 0.85)", fill: "rgba(139, 92, 246, 0.12)", activeShadow: "rgba(124, 58, 237, 0.18)" },
+  awards: { border: "rgba(124, 58, 237, 0.85)", fill: "rgba(139, 92, 246, 0.12)", activeShadow: "rgba(124, 58, 237, 0.18)" },
+  languages: { border: "rgba(190, 24, 93, 0.85)", fill: "rgba(219, 39, 119, 0.12)", activeShadow: "rgba(190, 24, 93, 0.18)" },
+  interests: { border: "rgba(190, 24, 93, 0.85)", fill: "rgba(219, 39, 119, 0.12)", activeShadow: "rgba(190, 24, 93, 0.18)" },
+  custom: { border: "rgba(100, 116, 139, 0.9)", fill: "rgba(148, 163, 184, 0.16)", activeShadow: "rgba(100, 116, 139, 0.2)" },
+  additional: { border: "rgba(100, 116, 139, 0.9)", fill: "rgba(148, 163, 184, 0.16)", activeShadow: "rgba(100, 116, 139, 0.2)" },
+};
+const DEFAULT_SECTION_COLOR = { border: "rgba(225, 29, 72, 0.85)", fill: "rgba(244, 63, 94, 0.12)", activeShadow: "rgba(225, 29, 72, 0.18)" };
+
+export function markColorForSection(sectionType?: string | null) {
+  if (!sectionType) return DEFAULT_SECTION_COLOR;
+  return SECTION_MARK_COLORS[sectionType] ?? DEFAULT_SECTION_COLOR;
+}
+
 /** Typos keep a wavy line under the word inside the red box. */
 const TYPO_WAVE: React.CSSProperties = { backgroundImage: WAVY, backgroundRepeat: "repeat-x", backgroundPosition: "left bottom", backgroundSize: "6px 3px" };
+
+/**
+ * The copy of a word its finding is about: the one in the quoted phrase, else the first in a
+ * bullet or the summary (where its fix goes too), not the same word in a job title.
+ */
+function findingWord(hits: TextHit[], phrase?: string): TextHit | undefined {
+  const loose = (text: string) => ` ${text.replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase()} `;
+  const within = (selector: string) => hits.find((h) => h.element?.closest(selector));
+  return (
+    (phrase ? hits.find((h) => loose((h.element?.closest("li, p") ?? h.element)?.textContent ?? "").includes(loose(phrase))) : undefined) ??
+    within('[data-rx-path$=".description"], [data-rx-path^="achievements."]') ??
+    within('[data-rx-path="@profileSummary"]') ??
+    // The report page (not editable) has no paths.
+    (hits.some((h) => h.field) ? undefined : within("li")) ??
+    hits[0]
+  );
+}
 
 /**
  * Find a mark's text on the page. AI quotes don't always match the page word for word
@@ -90,6 +130,10 @@ const TYPO_WAVE: React.CSSProperties = { backgroundImage: WAVY, backgroundRepeat
  */
 export function locateMark(root: HTMLElement, mark: CanvasMark, max: number): TextHit[] {
   if (!mark.text.trim()) return [];
+  if (mark.wholeWord && mark.tone !== "keyword") {
+    const hit = findingWord(locateText(root, mark.text, { wholeWord: true, max: 30 }), mark.phrase);
+    return hit ? [hit] : [];
+  }
   const exact = locateText(root, mark.text, { wholeWord: mark.wholeWord, max });
   if (exact.length || mark.wholeWord) return exact;
   const words = mark.text.trim().split(/\s+/);
@@ -137,7 +181,8 @@ export interface CanvasInteractionHandlers {
   canMoveSection?: (sectionId: string) => { up: boolean; down: boolean };
   onHideSection: (sectionId: string) => void;
   onDeleteSection: (sectionId: string) => void;
-  onOpenDetails: (sectionId: string) => void;
+  /** Every contact and personal field (the header's "All fields…"). */
+  onOpenDetails: () => void;
   onAddSectionAfter: (sectionId: string) => void;
   onNotice?: (message: string) => void;
   /** Current dates of an entry ("experience.2"). */
@@ -162,6 +207,9 @@ export interface CanvasInteractionHandlers {
   onAskAi?: () => void;
   /** ✦ on a section (or one entry of it): write it with AI if empty, rewrite it if filled. */
   onSectionAi?: (sectionId: string, entryIndex: number | null) => void;
+  /** Body text size (pt) and A−/A+ on the text toolbar; the same setting as Style → Body. */
+  textSize?: number;
+  onTextSize?: (delta: 1 | -1) => void;
 }
 
 interface Box {
@@ -290,7 +338,9 @@ export function CanvasInteractionLayer({
   revision,
   marks = [],
   activeMarkId = null,
+  activeMarkIds,
   onMarkClick,
+  onMarkOpen,
 }: {
   /** Element wrapping the rendered pages; overlay coordinates are relative to it. */
   rootRef: React.RefObject<HTMLElement | null>;
@@ -304,11 +354,23 @@ export function CanvasInteractionLayer({
   /** Changes whenever the rendered resume changes, so boxes are re-measured. */
   revision: unknown;
   marks?: CanvasMark[];
-  /** The mark the user picked in a panel: outlined and scrolled into view. */
+  /** Primary mark (scrolled into view). Prefer activeMarkIds when set. */
   activeMarkId?: string | null;
-  /** A click landed on a marked finding on the page: show its explanation (the panel card). */
-  onMarkClick?: (id: string, tone: CanvasMark["tone"]) => void;
+  /** All selected marks — each gets a strong outline. */
+  activeMarkIds?: string[];
+  /** A click landed on a marked finding on the page (the caret goes there too: nothing may move). */
+  onMarkClick?: (id: string, tone: CanvasMark["tone"], event?: MouseEvent) => void;
+  /** "See the fix" on a finding's tip: show its explanation (the panel card). */
+  onMarkOpen?: (id: string) => void;
 }) {
+  const selectedMarkIds = activeMarkIds?.length
+    ? activeMarkIds
+    : activeMarkId
+      ? [activeMarkId]
+      : [];
+  const selectedMarkSet = useMemo(() => new Set(selectedMarkIds), [selectedMarkIds.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  const primaryMarkId = selectedMarkIds[selectedMarkIds.length - 1] ?? null;
+
   const [hover, setHover] = useState<CanvasFocus | null>(null);
   const [focusBoxes, setFocusBoxes] = useState<Box[]>([]);
   const [hoverBoxes, setHoverBoxes] = useState<Box[]>([]);
@@ -320,12 +382,83 @@ export function CanvasInteractionLayer({
   /** Where a photo would go on a design that has one, when there is none yet. */
   const [photoSlotBox, setPhotoSlotBox] = useState<Box | null>(null);
   const [photoMenu, setPhotoMenu] = useState(false);
-  const [markBoxes, setMarkBoxes] = useState<Array<Box & { id: string; tone: CanvasMark["tone"]; typo: boolean }>>([]);
+  const [markBoxes, setMarkBoxes] = useState<Array<Box & { id: string; tone: CanvasMark["tone"]; typo: boolean; sectionType?: string; label?: string }>>([]);
   const markBoxesRef = useRef(markBoxes);
   markBoxesRef.current = markBoxes;
+  /** The highlight under the pointer, for its "why" tooltip. */
+  const [markTip, setMarkTip] = useState<{ id: string; label: string; top: number; left: number; kind: string; below: boolean } | null>(null);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    let hiding: ReturnType<typeof setTimeout> | undefined;
+    const stay = () => {
+      clearTimeout(hiding);
+      hiding = undefined;
+    };
+    const hide = () => {
+      stay();
+      setMarkTip(null);
+    };
+    // Not at once: the pointer may be on its way to the tip's button.
+    const hideSoon = () => {
+      hiding ??= setTimeout(hide, 250);
+    };
+    const onMove = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("[data-rx-mark-tip]")) return stay();
+      // The line is being edited: the tip would cover it.
+      const field = target?.closest("[data-rx-path]");
+      if (field && field === document.activeElement) return hide();
+      const origin = root.getBoundingClientRect();
+      const x = e.clientX - origin.left;
+      const y = e.clientY - origin.top;
+      const hit = markBoxesRef.current.find(
+        (b) => b.label && x >= b.left && x <= b.left + b.width && y >= b.top && y <= b.top + b.height,
+      );
+      // The tip opens above the mark, unless the text toolbar sits there: then below it.
+      let below = false;
+      if (hit?.label) {
+        const bar = root.querySelector<HTMLElement>('[role="toolbar"]')?.getBoundingClientRect();
+        if (bar && bar.width > 0) {
+          const barTop = bar.top - origin.top;
+          const barLeft = bar.left - origin.left;
+          const tipBottom = hit.top - 4;
+          const tipTop = tipBottom - MARK_TIP_HEIGHT;
+          below =
+            barTop < tipBottom && barTop + bar.height > tipTop && barLeft < hit.left + MARK_TIP_WIDTH && barLeft + bar.width > hit.left;
+        }
+      }
+      if (!hit?.label) return hideSoon();
+      stay();
+      const label = hit.label;
+      setMarkTip((prev) => {
+        if (prev && prev.id === hit.id && prev.label === label && prev.top === hit.top && prev.left === hit.left && prev.below === below) return prev;
+        return {
+          id: hit.id,
+          label,
+          top: below ? hit.top + hit.height : hit.top,
+          left: hit.left,
+          kind: MARK_KIND[hit.typo && hit.tone === "error" ? "typo" : hit.tone],
+          below,
+        };
+      });
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      if ((e.target as HTMLElement | null)?.closest("[data-rx-path]")) hide();
+    };
+    root.addEventListener("pointermove", onMove, { passive: true });
+    root.addEventListener("pointerleave", hide);
+    root.addEventListener("focusin", onFocusIn);
+    return () => {
+      stay();
+      root.removeEventListener("pointermove", onMove);
+      root.removeEventListener("pointerleave", hide);
+      root.removeEventListener("focusin", onFocusIn);
+    };
+  }, [rootRef]);
   const onMarkClickRef = useRef(onMarkClick);
   onMarkClickRef.current = onMarkClick;
-  // Clicking marked text on the page opens its finding (the caret still goes where you clicked,
+  // Clicking marked text on the page picks its finding (the caret still goes where you clicked,
   // so editing works as usual). Boxes are relative to the root, like the overlay.
   useEffect(() => {
     const root = rootRef.current;
@@ -342,7 +475,7 @@ export function CanvasInteractionLayer({
       const hit = markBoxesRef.current.find(
         (b) => x >= b.left - 2 && x <= b.left + b.width + 2 && y >= b.top - 2 && y <= b.top + b.height + 2,
       );
-      if (hit) onMarkClickRef.current(hit.id, hit.tone);
+      if (hit) onMarkClickRef.current(hit.id, hit.tone, e);
     };
     // Capture phase: page elements that handle their own click (skills open an editor) may stop it.
     root.addEventListener("click", onClick, true);
@@ -355,6 +488,31 @@ export function CanvasInteractionLayer({
   const [levelEdit, setLevelEdit] = useState<{ path: string; top: number; left: number } | null>(null);
   const [tagEdit, setTagEdit] = useState<{ sectionType: string; title: string; top: number; left: number } | null>(null);
   const [designEdit, setDesignEdit] = useState<{ sectionId: string; title: string; top: number; left: number } | null>(null);
+  /**
+   * One card at a time: whichever card opened last (item menu, skills, date, link, level,
+   * design, photo) closes the others, so cards never stack on top of each other.
+   */
+  const openCards = [menuOpen, dateEdit, linkEdit, levelEdit, tagEdit, designEdit, photoMenu] as const;
+  const prevOpenRef = useRef<boolean[]>(openCards.map(Boolean));
+  useEffect(() => {
+    const now = openCards.map(Boolean);
+    const opened = now.findIndex((on, i) => on && !prevOpenRef.current[i]);
+    prevOpenRef.current = now;
+    if (opened < 0) return;
+    const closers = [
+      () => setMenuOpen(false),
+      () => setDateEdit(null),
+      () => setLinkEdit(null),
+      () => setLevelEdit(null),
+      () => setTagEdit(null),
+      () => setDesignEdit(null),
+      () => setPhotoMenu(false),
+    ];
+    closers.forEach((close, i) => {
+      if (i !== opened && now[i]) close();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, openCards);
   const sectionsRef = useRef(sections);
   sectionsRef.current = sections;
   const handlersRef = useRef(handlers);
@@ -429,57 +587,73 @@ export function CanvasInteractionLayer({
     const origin = root.getBoundingClientRect();
     setMarkBoxes(
       marks.flatMap((mark) => {
-        // Keywords: every mention; typos: up to 2; a quoted sentence: where it is, once.
-        const hits = locateMark(root, mark, mark.tone === "keyword" ? 6 : mark.wholeWord ? 2 : 1);
+        // Keywords: every mention; a typo or a quoted sentence: where it is, once.
+        const hits = locateMark(root, mark, mark.tone === "keyword" ? 6 : 1);
         if (hits.length) {
-          return hits.flatMap((hit) =>
-            hit.rects.map((r) => ({
+          return hits.flatMap((hit) => {
+            const sectionId = hit.field?.closest("[data-section]")?.getAttribute("data-section") ?? "";
+            const sectionType =
+              sectionsRef.current.find((s) => s.id === sectionId)?.type ?? mark.section;
+            return hit.rects.map((r) => ({
               id: mark.id,
               tone: mark.tone,
               typo: !!mark.wholeWord,
+              sectionType,
+              label: mark.label,
               top: r.top - origin.top - 1,
               left: r.left - origin.left - 1,
               width: r.width + 2,
               height: r.height + 2,
-            })),
-          );
+            }));
+          });
         }
         // Nothing quotable (e.g. "Missing LinkedIn"): outline its section once it's picked.
-        if (mark.section && mark.id === activeMarkId) {
+        if (mark.section && selectedMarkSet.has(mark.id)) {
           return sectionElementsOfType(root, sectionsRef.current, mark.section)
             .slice(0, 1)
             .flatMap((el) => boxesFor(root, [el], 3))
-            .map((b) => ({ ...b, id: mark.id, tone: mark.tone, typo: false }));
+            .map((b) => ({ ...b, id: mark.id, tone: mark.tone, typo: false, sectionType: mark.section, label: mark.label }));
         }
         return [];
       }),
     );
-  }, [rootRef, focus, hover, marks, keepFocusInPlace, activeMarkId]);
+  }, [rootRef, focus, hover, marks, keepFocusInPlace, selectedMarkSet]);
 
-  // Bring the picked issue into view.
+  // Bring the latest picked issue into view, once (`marks` changes after every edit).
+  const shownMarkRef = useRef<string | null>(null);
   useEffect(() => {
     const root = rootRef.current;
-    if (!root || !activeMarkId) return;
-    const mark = marks.find((m) => m.id === activeMarkId);
+    if (!primaryMarkId) shownMarkRef.current = null;
+    if (!root || !primaryMarkId || shownMarkRef.current === primaryMarkId) return;
+    const mark = marks.find((m) => m.id === primaryMarkId);
     if (!mark) return;
     const hit = locateMark(root, mark, 1)[0];
     const rect =
       hit?.rects[0] ??
       (mark.section ? sectionElementsOfType(root, sectionsRef.current, mark.section)[0]?.getBoundingClientRect() : undefined);
     if (!rect) return;
+    shownMarkRef.current = primaryMarkId;
     const scroller = root.closest(".rx-canvas-scroll") as HTMLElement | null;
     if (scroller) {
       const box = scroller.getBoundingClientRect();
+      // In view already (a tall section: its top is enough), or being typed in: the page stays put.
+      const offY = rect.top < box.top || Math.min(rect.bottom, rect.top + 60) > box.bottom;
+      if (
+        hit?.field?.contains(document.activeElement) &&
+        hit.rects.some((r) => r.bottom > box.top && r.top < box.bottom)
+      )
+        return;
       // Sideways only when it's off screen (a zoomed-in page on a phone): centre it.
       const left = rect.left - box.left;
       const offX = left < 0 || left + rect.width > box.width;
+      if (!offX && !offY) return;
       scroller.scrollBy({
-        top: rect.top - box.top - box.height / 3,
+        top: offY ? rect.top - box.top - box.height / 3 : 0,
         left: offX ? left - (box.width - Math.min(rect.width, box.width)) / 2 : 0,
         behavior: "smooth",
       });
     }
-  }, [activeMarkId, marks, rootRef]);
+  }, [primaryMarkId, marks, rootRef]);
 
   useLayoutEffect(measure, [measure, revision]);
 
@@ -532,6 +706,8 @@ export function CanvasInteractionLayer({
     const onLeave = () => setHover(null);
     const onClick = (e: MouseEvent) => {
       if (inOverlay(e)) return;
+      // A click on the page closes the item menu, so it never sits under a popover it opens.
+      setMenuOpen(false);
       // "Add …" slot of an empty section: create its first entry right there.
       const emptySlot = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-rx-empty-section]");
       if (emptySlot) {
@@ -563,18 +739,21 @@ export function CanvasInteractionLayer({
       } else {
         setDateEdit(null);
       }
-      // Skills / interests: anywhere but the editable text opens the tag editor.
+      // Skills / interests: anywhere but the editable text opens the tag editor (of the section
+      // whose items that line lists, in designs that put several on one line).
       const target = e.target as HTMLElement | null;
       const sectionEl = target?.closest<HTMLElement>(".resume-page [data-section]");
       const section = sectionEl ? sectionsRef.current.find((s) => s.id === sectionEl.getAttribute("data-section")) : undefined;
-      if (section && TAG_SECTIONS.has(section.type) && !target?.closest("[data-rx-path], [data-section-header], h2")) {
+      const inField = target?.closest("[data-rx-path], [data-rx-level], [data-section-header], h2");
+      const tagType = target?.closest<HTMLElement>("[data-rx-tags]")?.dataset.rxTags ?? section?.type ?? "";
+      if (section && TAG_SECTIONS.has(section.type) && !inField) {
         const origin = root.getBoundingClientRect();
         const r = sectionEl!.getBoundingClientRect();
-        setTagEdit({ sectionType: section.type, title: section.title, top: r.bottom - origin.top + 6, left: r.left - origin.left });
+        const title = sectionsRef.current.find((s) => s.type === tagType)?.title ?? section.title;
+        setTagEdit({ sectionType: tagType, title, top: r.bottom - origin.top + 6, left: r.left - origin.left });
       } else {
         setTagEdit(null);
-        // Text with no inline editor (combined lines like "Spanish (Native)", labels):
-        // open that section's full editor so nothing on the page is a dead end.
+        // A label beside a field ("CGPA: …"): type in the field.
         const hasOwnText =
           !!target && Array.from(target.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim().length > 1);
         if (
@@ -583,12 +762,7 @@ export function CanvasInteractionLayer({
           !target!.closest("[data-rx-path], [data-rx-date], [data-rx-level], [data-section-header], a") &&
           section.type !== "personalInfo"
         ) {
-          // Combined lines ("Languages: …", "Certifications: …") belong to another section.
-          const line = target!.closest("li, p, div");
-          const label = (line?.textContent ?? "").split(":")[0].trim().toLowerCase();
-          const labelType = LABEL_TO_SECTION[label];
-          const owner = labelType ? sectionsRef.current.find((s) => s.type === labelType) : undefined;
-          handlersRef.current.onOpenDetails((owner ?? section).id);
+          focusFieldBesideLabel(target!);
         }
       }
       // Links on the page (email, LinkedIn…) must not navigate away while editing.
@@ -629,6 +803,8 @@ export function CanvasInteractionLayer({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!focus || focus.index === null) return;
+      // Typing somewhere else (the AI box, a search, a dialog): not for the page.
+      if ((e.target as Element | null)?.closest?.('input, textarea, select, [role="dialog"], [contenteditable]:not([data-rx-path])')) return;
       const section = sectionsRef.current.find((s) => s.id === focus.sectionId);
       if (!section || !isEntrySection(section.type)) return;
       if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
@@ -705,13 +881,6 @@ export function CanvasInteractionLayer({
       setTagEdit({ sectionType: handleSection.type, title: handleSection.title, top: handleBox.top + handleBox.height + 6, left: handleBox.left });
     } else handlers.onAddSectionAfter(handleSection.id);
   };
-  const addBelowLabel = !handleSection
-    ? ""
-    : isEntrySection(handleSection.type)
-      ? "Add item below"
-      : TAG_SECTIONS.has(handleSection.type)
-        ? tagWords(handleSection.type).add
-        : "Insert section below";
   const openDates = () => {
     if (!handleSection || handleIndex === null || !handleBox) return;
     setMenuOpen(false);
@@ -722,17 +891,16 @@ export function CanvasInteractionLayer({
   };
 
   type MenuItem = { label: string; icon: React.ComponentType<{ className?: string }>; run: () => void; off?: boolean; danger?: boolean; hint?: string };
-  const menuItems: MenuItem[] = handleSection
+  // Three groups: this item, its section, then the deletes. Sections move in Outline / Reorder.
+  const itemGroup: MenuItem[] = handleSection
     ? [
-        ...(isEntrySection(handleSection.type)
-          ? [{ label: "Add item below", icon: Plus, run: addBelow, hint: "Ctrl/⌘ ↵" }]
-          : []),
+        ...(isEntrySection(handleSection.type) ? [{ label: "Add item below", icon: Plus, run: addBelow, hint: "Ctrl/⌘ ↵" }] : []),
         ...(handleIsEntry && handleIndex !== null
           ? [
-              { label: "Duplicate item", icon: Copy, run: () => handlers.onDuplicateEntry(handleSection.id, handleIndex) },
-              { label: "Move item up", icon: ArrowUp, run: () => handlers.onMoveEntry(handleSection.id, handleIndex, -1), off: handleIndex <= 0, hint: "Alt ↑" },
+              { label: "Duplicate", icon: Copy, run: () => handlers.onDuplicateEntry(handleSection.id, handleIndex) },
+              { label: "Move up", icon: ArrowUp, run: () => handlers.onMoveEntry(handleSection.id, handleIndex, -1), off: handleIndex <= 0, hint: "Alt ↑" },
               {
-                label: "Move item down",
+                label: "Move down",
                 icon: ArrowDown,
                 run: () => handlers.onMoveEntry(handleSection.id, handleIndex, 1),
                 off: handleIndex >= handleCount - 1,
@@ -742,6 +910,19 @@ export function CanvasInteractionLayer({
               ...(SINGLE_DATE_FIELD[handleSection.type] ? [{ label: "Edit date", icon: CalendarDays, run: openDates }] : []),
             ]
           : []),
+        ...(handlers.onSectionAi && AI_SECTIONS.has(handleSection.type)
+          ? [
+              {
+                label: handleIsEntry && handleIndex !== null ? "Rewrite this item with AI…" : "Write or rewrite with AI…",
+                icon: Sparkles,
+                run: () => handlers.onSectionAi?.(handleSection.id, handleIsEntry ? handleIndex : null),
+              },
+            ]
+          : []),
+      ]
+    : [];
+  const sectionGroup: MenuItem[] = handleSection
+    ? [
         ...(TAG_SECTIONS.has(handleSection.type) && handleBox
           ? [
               {
@@ -755,6 +936,12 @@ export function CanvasInteractionLayer({
                     left: handleBox.left,
                   }),
               },
+            ]
+          : []),
+        ...(handleSection.type !== "personalInfo"
+          ? [
+              { label: "Insert section below", icon: Plus, run: () => handlers.onAddSectionAfter(handleSection.id) },
+              { label: "Hide section", icon: EyeOff, run: () => handlers.onHideSection(handleSection.id) },
             ]
           : []),
         ...(handlers.onSetSectionDesign && handlers.canDesignSection?.(handleSection.id) && handleBox
@@ -772,68 +959,66 @@ export function CanvasInteractionLayer({
               },
             ]
           : []),
-        ...(handlers.onSectionAi && handleSection.type !== "personalInfo"
-          ? [
-              {
-                label: handleIsEntry && handleIndex !== null ? "Rewrite this item with AI…" : "Write or rewrite with AI…",
-                icon: Sparkles,
-                run: () => handlers.onSectionAi?.(handleSection.id, handleIsEntry ? handleIndex : null),
-              },
-            ]
-          : []),
-        { label: "All fields…", icon: SlidersHorizontal, run: () => handlers.onOpenDetails(handleSection.id) },
-        ...(handleSection.type !== "personalInfo"
-          ? [
-              { label: "Move section up", icon: ArrowUp, run: () => handlers.onMoveSection(handleSection.id, -1), off: !handleMoves.up },
-              {
-                label: "Move section down",
-                icon: ArrowDown,
-                run: () => handlers.onMoveSection(handleSection.id, 1),
-                off: !handleMoves.down,
-              },
-              { label: "Insert section below", icon: Plus, run: () => handlers.onAddSectionAfter(handleSection.id) },
-              { label: "Hide section", icon: EyeOff, run: () => handlers.onHideSection(handleSection.id) },
-            ]
-          : []),
+        ...(handleSection.type === "personalInfo" ? [{ label: "All fields…", icon: SlidersHorizontal, run: handlers.onOpenDetails }] : []),
+      ]
+    : [];
+  const deleteGroup: MenuItem[] = handleSection
+    ? [
         ...(handleIsEntry && handleIndex !== null
-          ? [{ label: "Delete item", icon: Trash2, run: () => handlers.onDeleteEntry(handleSection.id, handleIndex), danger: true }]
+          ? [{ label: "Delete this item", icon: Trash2, run: () => handlers.onDeleteEntry(handleSection.id, handleIndex), danger: true }]
           : []),
         ...(handleSection.type !== "personalInfo"
           ? [{ label: "Delete section", icon: Trash2, run: () => handlers.onDeleteSection(handleSection.id), danger: true }]
           : []),
       ]
     : [];
+  const menuGroups: Array<{ title?: string; items: MenuItem[] }> = [
+    { title: itemGroup.length ? "This item" : undefined, items: itemGroup },
+    { title: handleSection ? `${handleSection.title || "This"} section` : undefined, items: sectionGroup },
+    { items: deleteGroup },
+  ].filter((g) => g.items.length);
+
+  // Phones: these sit at the bottom, and the setup chip stays above whatever does.
+  const phoneBar = isMobile ? { "data-editor-bottom-bar": "" } : {};
 
   const menu = menuOpen && handleSection ? (
     <KeepInView
       data-rx-overlay
+      {...phoneBar}
       role="menu"
       className={cn(
-        "pointer-events-auto z-40 w-56 rounded-xl border border-border bg-popover p-1 text-sm text-popover-foreground shadow-xl",
+        "pointer-events-auto z-40 w-60 rounded-xl border border-border bg-popover p-1 text-sm text-popover-foreground shadow-xl",
         isMobile ? "fixed bottom-[8.5rem] right-3 max-h-[60dvh] overflow-y-auto" : "absolute",
       )}
       style={isMobile || !handleBox ? undefined : { top: handleBox.top + 30, left: Math.max(0, handleBox.left - 44) }}
     >
-      {menuItems.map((item) => (
-        <button
-          key={item.label}
-          type="button"
-          role="menuitem"
-          disabled={item.off}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            setMenuOpen(false);
-            item.run();
-          }}
-          className={cn(
-            "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-muted disabled:opacity-40",
-            item.danger ? "text-rose-600" : "",
-          )}
-        >
-          <item.icon className="h-4 w-4 opacity-70" />
-          <span className="flex-1">{item.label}</span>
-          {item.hint && !isMobile ? <span className="text-[10px] text-muted-foreground">{item.hint}</span> : null}
-        </button>
+      {menuGroups.map((group, gi) => (
+        <div key={gi} role="group" aria-label={group.title} className={cn(gi > 0 && "mt-1 border-t border-border pt-1")}>
+          {group.title ? (
+            <p className="truncate px-2.5 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{group.title}</p>
+          ) : null}
+          {group.items.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              role="menuitem"
+              disabled={item.off}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setMenuOpen(false);
+                item.run();
+              }}
+              className={cn(
+                "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-muted disabled:opacity-40",
+                item.danger ? "text-rose-600 hover:bg-rose-500/10 dark:text-rose-400" : "",
+              )}
+            >
+              <item.icon className="h-4 w-4 opacity-70" />
+              <span className="flex-1">{item.label}</span>
+              {item.hint && !isMobile ? <span className="text-[10px] text-muted-foreground">{item.hint}</span> : null}
+            </button>
+          ))}
+        </div>
       ))}
     </KeepInView>
   ) : null;
@@ -848,29 +1033,7 @@ export function CanvasInteractionLayer({
       >
         <button
           type="button"
-          title={addBelowLabel}
-          aria-label={addBelowLabel}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={addBelow}
-          className="flex h-6 w-6 items-center justify-center text-muted-foreground hover:bg-primary/10 hover:text-primary"
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
-        {handlers.onSectionAi && handleSection.type !== "personalInfo" ? (
-          <button
-            type="button"
-            title="Write or rewrite with AI"
-            aria-label="Write or rewrite with AI"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => handlers.onSectionAi?.(handleSection.id, handleIsEntry ? handleIndex : null)}
-            className="flex h-6 w-6 items-center justify-center border-b border-border text-primary hover:bg-primary/10"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-          </button>
-        ) : null}
-        <button
-          type="button"
-          title="Item options"
+          title="Options for this item"
           aria-label="Item options"
           aria-haspopup="menu"
           onMouseDown={(e) => e.preventDefault()}
@@ -878,7 +1041,7 @@ export function CanvasInteractionLayer({
             if (!focus && hover) onFocusChange(hover);
             setMenuOpen((v) => !v);
           }}
-          className="flex h-6 w-6 items-center justify-center border-t border-border text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="flex h-6 w-6 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <GripVertical className="h-3.5 w-3.5" />
         </button>
@@ -890,6 +1053,7 @@ export function CanvasInteractionLayer({
     isMobile && focus && focusSection ? (
       <div
         data-rx-overlay
+        {...phoneBar}
         role="toolbar"
         aria-label="Item actions"
         className="pointer-events-auto fixed inset-x-2 bottom-[4.5rem] z-30 flex items-center gap-1 overflow-x-auto rounded-2xl bg-slate-900 p-1.5 text-white shadow-2xl [&::-webkit-scrollbar]:hidden"
@@ -933,7 +1097,13 @@ export function CanvasInteractionLayer({
   // Desktop: an "AI" button leads the style toolbar. Phones: a small "AI" chip by the field.
   const askAi = handlers.onAskAi ? () => handlersRef.current.onAskAi?.() : undefined;
   const selectionBar = !isMobile ? (
-    <RichTextToolbar rootRef={rootRef} onAskAi={askAi} />
+    <RichTextToolbar
+      rootRef={rootRef}
+      onAskAi={askAi}
+      hidden={openCards.some(Boolean)}
+      textSize={handlers.textSize}
+      onTextSize={handlers.onTextSize ? (d) => handlersRef.current.onTextSize?.(d) : undefined}
+    />
   ) : askAi ? (
     <RichFieldAiChip rootRef={rootRef} onAskAi={askAi} />
   ) : null;
@@ -950,21 +1120,66 @@ export function CanvasInteractionLayer({
       {hoverBoxes.map((b, i) => (
         <div key={`hover-${i}`} className="absolute rounded-md bg-primary/[0.025]" style={{ top: b.top, left: b.left, width: b.width, height: b.height }} />
       ))}
-      {markBoxes.map((b, i) => (
+      {markBoxes.map((b, i) => {
+        const sectionColor = b.tone === "error" || b.tone === "weak" ? markColorForSection(b.sectionType) : null;
+        const selected = selectedMarkSet.has(b.id);
+        return (
+          <div
+            key={`mark-${b.id}-${i}`}
+            data-rx-mark={b.tone}
+            data-rx-section={b.sectionType || undefined}
+            className={cn(
+              "absolute transition-shadow",
+              MARK_STYLE[b.tone],
+              selected &&
+                (b.tone === "error" || b.tone === "weak"
+                  ? "z-10 border-2"
+                  : "rounded-sm bg-primary/10 ring-2 ring-primary/60"),
+            )}
+            style={{
+              top: b.top,
+              left: b.left,
+              width: b.width,
+              height: b.height,
+              ...(sectionColor
+                ? {
+                    borderColor: sectionColor.border,
+                    backgroundColor: selected ? sectionColor.fill.replace(/[\d.]+\)$/, "0.22)") : sectionColor.fill,
+                    boxShadow: selected ? `0 0 0 4px ${sectionColor.activeShadow}` : undefined,
+                  }
+                : null),
+              ...(b.typo && b.tone === "error" ? TYPO_WAVE : {}),
+            }}
+          />
+        );
+      })}
+      {markTip ? (
         <div
-          key={`mark-${b.id}-${i}`}
-          data-rx-mark={b.tone}
+          role="tooltip"
           className={cn(
-            "absolute transition-shadow",
-            MARK_STYLE[b.tone],
-            b.id === activeMarkId &&
-              (b.tone === "error" || b.tone === "weak"
-                ? "z-10 border-2 border-rose-600 bg-rose-500/20 shadow-[0_0_0_4px_rgba(225,29,72,0.18)]"
-                : "rounded-sm bg-primary/10 ring-2 ring-primary/60"),
+            "pointer-events-none absolute z-20 max-w-[280px] rounded-lg bg-popover px-2.5 py-1.5 text-xs leading-snug text-popover-foreground shadow-lg ring-1 ring-border",
+            !markTip.below && "-translate-y-full",
           )}
-          style={{ top: b.top, left: b.left, width: b.width, height: b.height, ...MARK_INLINE[b.tone], ...(b.typo && b.tone === "error" ? TYPO_WAVE : {}) }}
-        />
-      ))}
+          style={{ top: markTip.below ? markTip.top + 4 : markTip.top - 4, left: markTip.left }}
+        >
+          <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{markTip.kind}</span>
+          <span className="block font-medium">{markTip.label}</span>
+          {markTip.kind === MARK_KIND.keyword || markTip.kind === MARK_KIND.ai || !onMarkOpen ? null : (
+            <button
+              type="button"
+              data-rx-mark-tip
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setMarkTip(null);
+                onMarkOpen(markTip.id);
+              }}
+              className="pointer-events-auto mt-0.5 block text-[10.5px] font-semibold text-primary hover:underline"
+            >
+              See the fix
+            </button>
+          )}
+        </div>
+      ) : null}
       {emptyTagBoxes.map((b) => (
         <button
           key={`add-tags-${b.sectionId}`}
@@ -1057,6 +1272,7 @@ export function CanvasInteractionLayer({
       {tagEdit ? (
         <KeepInView
           data-rx-overlay
+          {...phoneBar}
           className={cn("pointer-events-auto z-40", isMobile ? "fixed inset-x-0 bottom-[8.5rem] flex justify-center" : "absolute")}
           style={isMobile ? undefined : { top: tagEdit.top, left: Math.max(0, tagEdit.left) }}
         >
@@ -1072,11 +1288,13 @@ export function CanvasInteractionLayer({
       {designEdit && handlers.onSetSectionDesign ? (
         <KeepInView
           data-rx-overlay
+          {...phoneBar}
           className={cn("pointer-events-auto z-40", isMobile ? "fixed inset-x-0 bottom-[8.5rem] flex justify-center" : "absolute")}
           style={isMobile ? undefined : { top: designEdit.top, left: Math.max(0, designEdit.left) }}
         >
           <SectionDesignPicker
             title={designEdit.title}
+            sectionType={sections.find((x) => x.id === designEdit.sectionId)?.type}
             value={handlers.getSectionDesign?.(designEdit.sectionId) ?? null}
             onPick={(design) => handlers.onSetSectionDesign?.(designEdit.sectionId, design)}
             onClose={() => setDesignEdit(null)}
@@ -1086,6 +1304,7 @@ export function CanvasInteractionLayer({
       {levelEdit && handlers.onSetLevel ? (
         <KeepInView
           data-rx-overlay
+          {...phoneBar}
           className={cn("pointer-events-auto z-40", isMobile ? "fixed inset-x-0 bottom-[8.5rem] flex justify-center" : "absolute")}
           style={isMobile ? undefined : { top: levelEdit.top, left: Math.max(0, levelEdit.left) }}
         >
@@ -1102,13 +1321,14 @@ export function CanvasInteractionLayer({
       {dateEdit ? (
         <KeepInView
           data-rx-overlay
+          {...phoneBar}
           className={cn("pointer-events-auto z-40", isMobile ? "fixed inset-x-0 bottom-[8.5rem] flex justify-center" : "absolute")}
           style={isMobile ? undefined : { top: dateEdit.top, left: Math.max(0, dateEdit.left) }}
         >
           <DatePickerPopover
             key={dateEdit.path}
             dates={handlers.getDates(dateEdit.path)}
-            allowPresent={!dateEdit.path.startsWith("education")}
+            presentLabel={dateEdit.path.startsWith("education") ? "I still study here" : undefined}
             single={isSingleDatePath(dateEdit.path)}
             onChange={(dates) => handlers.onSetDates(dateEdit.path, dates)}
             onClose={() => setDateEdit(null)}
@@ -1118,20 +1338,61 @@ export function CanvasInteractionLayer({
       {linkEdit && handlers.getField && handlers.onSetField ? (
         <KeepInView
           data-rx-overlay
+          {...phoneBar}
           className={cn("pointer-events-auto z-40", isMobile ? "fixed inset-x-0 bottom-[8.5rem] flex justify-center" : "absolute")}
           style={isMobile ? undefined : { top: linkEdit.top, left: Math.max(0, linkEdit.left) }}
         >
-          <LinkEditPopover
-            key={linkEdit.path}
-            value={handlers.getField(linkEdit.path)}
-            onSave={(url) => handlers.onSetField?.(linkEdit.path, url)}
-            onClose={() => setLinkEdit(null)}
-          />
+          {/^personalInfo\.(linkedin|github|website)$/.test(linkEdit.path) ? (
+            // Contact link: its own text ("GitHub") on the page, the URL behind it.
+            <LinkEditPopover
+              key={linkEdit.path}
+              value={handlers.getField(linkEdit.path)}
+              text={handlers.getField(`${linkEdit.path}Label`)}
+              textPlaceholder={CONTACT_LINK_TEXT[linkEdit.path.split(".")[1]]}
+              onSave={(url) => handlers.onSetField?.(linkEdit.path, url)}
+              onSaveText={(text) => handlers.onSetField?.(`${linkEdit.path}Label`, text)}
+              onClose={() => setLinkEdit(null)}
+            />
+          ) : (
+            <LinkEditPopover
+              key={linkEdit.path}
+              value={handlers.getField(linkEdit.path)}
+              onSave={(url) => handlers.onSetField?.(linkEdit.path, url)}
+              onClose={() => setLinkEdit(null)}
+            />
+          )}
         </KeepInView>
       ) : null}
     </div>
   );
 }
+
+/** Suggested link text for the header's contact links. */
+const CONTACT_LINK_TEXT: Record<string, string> = { linkedin: "e.g. LinkedIn", github: "e.g. GitHub", website: "e.g. Portfolio" };
+
+/** The eyebrow on a mark's hover tip. */
+/**
+ * A click on a label wrapped around one field ("(CGPA: 8.5)", "in Cloud Computing") types
+ * into that field.
+ */
+function focusFieldBesideLabel(target: HTMLElement): boolean {
+  const fields = target.querySelectorAll<HTMLElement>("[data-rx-path][contenteditable]");
+  if (fields.length !== 1) return false;
+  const field = fields[0];
+  field.focus();
+  const range = document.createRange();
+  range.selectNodeContents(field);
+  range.collapse(false);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  return true;
+}
+
+/** Room the mark tooltip takes (max width, ~3 lines), to keep it clear of the text toolbar. */
+const MARK_TIP_WIDTH = 280;
+const MARK_TIP_HEIGHT = 64;
+const MARK_KIND: Record<string, string> = { typo: "Possible typo", error: "To fix", weak: "Could be stronger", keyword: "Job keyword", ai: "Changed by AI" };
 
 const LEVELS: Array<{ value: number; label: string }> = [
   { value: 1, label: "Beginner" },

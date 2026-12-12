@@ -39,8 +39,8 @@ test("Cmd+K → cover letter from the resume; Cmd+K → section AI; peer-skills 
     await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
     await page.keyboard.type("summary", { delay: 80 });
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("section-ai")).toBeVisible();
-    await expect(page.getByTestId("section-ai").getByRole("button", { name: /Shorter: 2 lines/ })).toBeVisible();
+    await expect(page.getByTestId("ai-write")).toBeVisible();
+    await expect(page.getByTestId("ai-write").getByRole("button", { name: /Shorter: 2 lines/ })).toBeVisible();
     await page.waitForTimeout(1500);
     await page.keyboard.press("Escape");
 

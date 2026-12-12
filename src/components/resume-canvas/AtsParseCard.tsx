@@ -5,6 +5,7 @@ import { Check, ChevronDown, FileSearch, Loader2, TriangleAlert, X } from "lucid
 import type { AtsParseResult, AtsReader } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { BetaBadge } from "@/components/ui/beta-badge";
 
 const READERS: Array<{ id: AtsReader; label: string; hint: string }> = [
   { id: "modern", label: "Most ATS today", hint: "Layout-aware parsers that read each column top to bottom (Textkernel-style)." },
@@ -22,7 +23,10 @@ function band(rate: number) {
  * "How ATS read your resume": runs on demand (it builds the real PDF on the server), shows the
  * parse rate, which kinds of ATS read it well, what they missed, and the text they get.
  */
-export function AtsParseCard({ onCheck }: Readonly<{ onCheck: () => Promise<AtsParseResult> }>) {
+export function AtsParseCard({
+  onCheck,
+  beta = false,
+}: Readonly<{ onCheck: () => Promise<AtsParseResult>; /** Super Admin marked it Beta. */ beta?: boolean }>) {
   const [result, setResult] = useState<AtsParseResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +54,10 @@ export function AtsParseCard({ onCheck }: Readonly<{ onCheck: () => Promise<AtsP
       <div className="flex items-start gap-2">
         <FileSearch className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
         <div className="min-w-0 flex-1">
-          <h4 className="text-sm font-semibold text-foreground">How ATS read your resume</h4>
+          <h4 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+            How an ATS reads your resume
+            {beta ? <BetaBadge /> : null}
+          </h4>
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
             We make the same PDF you download and read it the way ATS software does (Workday, Greenhouse, iCIMS, Taleo…).
           </p>
@@ -146,7 +153,7 @@ export function AtsParseCard({ onCheck }: Readonly<{ onCheck: () => Promise<AtsP
       {error ? <p className="mt-2 text-xs text-rose-600">{error}</p> : null}
       <Button type="button" size="sm" variant={result ? "outline" : "default"} className="mt-3 w-full" onClick={() => void run()} disabled={busy}>
         {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <FileSearch className="mr-1.5 h-3.5 w-3.5" />}
-        {busy ? "Reading it like an ATS…" : result ? "Check again" : "See what an ATS reads"}
+        {busy ? "Reading it like an ATS…" : result ? "Read it again" : "Read it like an ATS"}
       </Button>
     </section>
   );

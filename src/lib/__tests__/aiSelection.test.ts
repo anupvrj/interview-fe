@@ -1,5 +1,6 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { selectionInLine, spliceSelection } from "../aiSelection";
+import { linesBefore, linesOf, selectionInLine, spliceSelection } from "../aiSelection";
 
 const LINE = "Led 12 product launches, growing qualified leads by 38% in a year.";
 
@@ -39,5 +40,15 @@ describe("spliceSelection", () => {
   it("returns null when the span has gone", () => {
     expect(spliceSelection("Something else", { text: "growing", start: 3 }, "x")).toBeNull();
     expect(spliceSelection(LINE, { text: "growing", start: 25 }, "   ")).toBeNull();
+  });
+});
+
+describe("lines broken with Shift+Enter", () => {
+  it("reads them apart, and knows which one the caret is on", () => {
+    const li = document.createElement("li");
+    li.innerHTML = "Ran <b>payroll</b><br>Closed the books<br>Trained staff";
+    expect(linesOf(li)).toEqual(["Ran payroll", "Closed the books", "Trained staff"]);
+    expect(linesBefore(li, li.childNodes[3], 6)).toEqual(["Ran payroll", "Closed"]);
+    expect(linesBefore(li, li.querySelector("b")!.firstChild!, 3)).toEqual(["Ran pay"]);
   });
 });

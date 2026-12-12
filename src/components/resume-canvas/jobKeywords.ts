@@ -22,25 +22,23 @@ export function resumeSearchText(value: unknown): string {
   return resumePlainText(value).toLowerCase();
 }
 
+/** A job keyword's "A or B" / "A / B" forms. ("A/B testing" and "CI/CD" are one thing: same rule as the server's.) */
+export const keywordForms = (keyword: string): string[] => keyword.split(/\s+or\s+|\s+\/\s+/i).map((k) => k.trim()).filter(Boolean);
+
+/** Finds a form as whole words ("CI/CD" also as "CI - CD"). */
+const formPattern = (form: string) => form.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\//g, "[^a-z0-9]{1,3}");
+
 /** Is a job keyword on the resume now? ("REST or gRPC" counts if either is there.) */
 export function keywordOnResume(keyword: string, text: string): boolean {
-  return keyword
-    .split(/\s+or\s+|\s*\/\s*/i)
-    .map((k) => k.trim().toLowerCase())
-    .filter(Boolean)
-    .some((k) => new RegExp(`(^|[^a-z0-9])${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`).test(text));
+  return keywordForms(keyword).some((k) => new RegExp(`(^|[^a-z0-9])${formPattern(k)}([^a-z0-9]|$)`).test(text));
 }
 
 /** How many times a keyword (or any of its "A or B" forms) appears in lower-cased text. */
 export function keywordCount(keyword: string, text: string): number {
-  return keyword
-    .split(/\s+or\s+|\s*\/\s*/i)
-    .map((k) => k.trim().toLowerCase())
-    .filter(Boolean)
-    .reduce((sum, k) => {
-      const re = new RegExp(`(^|[^a-z0-9])${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=[^a-z0-9]|$)`, "g");
-      return sum + (text.match(re)?.length ?? 0);
-    }, 0);
+  return keywordForms(keyword).reduce((sum, k) => {
+    const re = new RegExp(`(^|[^a-z0-9])${formPattern(k)}(?=[^a-z0-9]|$)`, "g");
+    return sum + (text.match(re)?.length ?? 0);
+  }, 0);
 }
 
 /** Job requirements the ATS check found only partly ("Kafka"): shown with the job's keywords. */

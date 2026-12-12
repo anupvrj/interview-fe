@@ -67,7 +67,7 @@ test.describe("editor AI button", () => {
   test("AI on selected words rewrites only them @real-ai", async ({ page }, info) => {
     test.setTimeout(180_000);
     const toolbar = page.getByRole("toolbar", { name: "Text style" });
-    const ai = toolbar.getByRole("button", { name: "Reword with AI" });
+    const ai = toolbar.getByRole("button", { name: "Refine with AI" });
     const coach = page.getByRole("heading", { name: "AI Coach", exact: true });
     let shotTaken = false;
     // The trial offer pops up on a timer and takes the focus (and the selection) with it:
@@ -78,13 +78,15 @@ test.describe("editor AI button", () => {
       if (!shotTaken) await shot(page, info, "ai-button-desktop");
       shotTaken = true;
       await ai.click({ timeout: 5_000 });
-      // The AI Coach opens on the left with the selected words, and asks without another click.
+      // The AI Coach opens on the left with the selected words, ready for instructions.
       await expect(coach).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 60_000 });
-    await expect(page.getByText("Selected text", { exact: true })).toBeVisible();
+    await expect(page.getByText("In this line", { exact: true })).toBeVisible();
     const target = page.getByTestId("ai-coach-target");
     await expect(target).toContainText(BULLET);
     await expect(target.locator("mark")).toHaveText(SPAN);
+    await expect(page.getByTestId("ai-line-source")).toHaveValue(SPAN);
+    await page.getByRole("button", { name: "Show me 3 options" }).click();
 
     const option = page.getByRole("button", { name: /use & edit/i }).first();
     await expect(option).toBeVisible({ timeout: 90_000 });
@@ -126,12 +128,13 @@ test.describe("editor AI chip on a phone", () => {
     const bullet = page.locator(".resume-page [data-rx-rich] li", { hasText: SPAN }).filter({ visible: true }).first();
     await expect(bullet).toBeVisible({ timeout: 30_000 });
     await bullet.tap();
-    const chip = page.getByRole("button", { name: "Reword with AI" }).filter({ visible: true });
+    const chip = page.getByRole("button", { name: "Refine with AI" }).filter({ visible: true });
     await expect(chip).toBeVisible();
     await shot(page, info, "ai-chip-phone");
     await chip.tap();
     await expect(page.getByRole("heading", { name: "AI Coach", exact: true })).toBeVisible();
-    await expect(page.getByTestId("ai-coach-target")).toContainText(BULLET);
+    await expect(page.getByTestId("ai-coach-target")).toHaveValue(new RegExp(BULLET.slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    await page.getByRole("button", { name: "Show me 3 options" }).click();
     await expect(page.getByRole("button", { name: /use & edit/i }).first()).toBeVisible({ timeout: 90_000 });
     await shot(page, info, "ai-coach-phone");
   });
