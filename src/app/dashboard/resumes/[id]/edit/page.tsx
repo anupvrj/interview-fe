@@ -4287,6 +4287,7 @@ export default function EditResumePage() {
           inPanel={inPanel}
           count={livePlaceholderIssues.length}
           cap={atsReportV3?.scoreCap}
+          score={shownAtsScore}
           examples={livePlaceholderIssues.map((i) => i.excerpt ?? "").filter(Boolean)}
           removing={removingSamples}
           compact={isMobile && !inPanel}

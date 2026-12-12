@@ -18,10 +18,13 @@ export function SampleTextNotice({
   onRemove,
   onTellUs,
   cap,
+  score,
   inPanel = false,
 }: Readonly<{
   /** Where the last check held the score, if it did (the score beside this says the same number). */
   cap?: number;
+  /** The score on screen. Above `cap` when the sample text was found after the last check. */
+  score?: number | null;
   /** Inside the ATS score panel: a card with the actions on their own row. */
   inPanel?: boolean;
   /** "Tell us about your work": replace the samples with the person's real story (questions/voice/paste). */
@@ -35,7 +38,8 @@ export function SampleTextNotice({
   onShow: () => void;
   onRemove: () => void;
 }>) {
-  const held = typeof cap === "number" ? `is held at ${cap}` : "stays below 60";
+  const notYet = typeof cap === "number" && typeof score === "number" && score > cap;
+  const held = notYet ? `will be held at ${cap} from the next check` : typeof cap === "number" ? `is held at ${cap}` : "stays below 60";
   if (inPanel) {
     return (
       <div role="status" className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">

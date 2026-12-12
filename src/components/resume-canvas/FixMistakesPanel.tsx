@@ -360,8 +360,14 @@ export function fixMarks(groups: Array<{ items: FixItem[] }>, resolved: Set<stri
   );
 }
 
-/** Why the number is low while sample text is left (`cap`: where the last check held it, if it did). */
-export function sampleCapText(cap: number | undefined): string {
+/**
+ * Why the number is low while sample text is left (`cap`: where the last check held it, if it did).
+ * The score only moves on a check, so sample text found since then hasn't lowered it yet.
+ */
+export function sampleCapText(cap: number | undefined, score?: number | null): string {
+  if (typeof cap === "number" && typeof score === "number" && score > cap) {
+    return `Your next check will hold the score at ${cap} until sample text is replaced.`;
+  }
   return typeof cap === "number" ? `Held at ${cap} until sample text is replaced.` : "Sample text holds your score down until it's replaced.";
 }
 
@@ -1169,7 +1175,7 @@ export function FixMistakesPanel({
             Fill in {sampleLeft} {"{XX%}"} spot{sampleLeft === 1 ? "" : "s"} with real numbers to lift your score.
           </p>
         ) : sampleLeft > 0 ? (
-          <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">{sampleCapText(report?.scoreCap)}</p>
+          <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">{sampleCapText(report?.scoreCap, score)}</p>
         ) : null}
         {unfinished.length ? (
           <p className="mt-2 text-xs text-amber-800 dark:text-amber-200">

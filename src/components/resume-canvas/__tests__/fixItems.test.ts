@@ -50,7 +50,10 @@ describe("buildFixItems", () => {
 
 it("sample text: says where the score is really held", () => {
   expect(sampleCapText(25)).toBe("Held at 25 until sample text is replaced.");
+  expect(sampleCapText(25, 25)).toBe("Held at 25 until sample text is replaced.");
   expect(sampleCapText(undefined)).not.toMatch(/\d/);
+  // Found after the last check: the 90 on screen isn't held yet.
+  expect(sampleCapText(55, 90)).toBe("Your next check will hold the score at 55 until sample text is replaced.");
 });
 
 describe("job-fit findings", () => {
