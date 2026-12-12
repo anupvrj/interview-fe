@@ -165,10 +165,6 @@ import {
   fetchResumePlaceholderIssues,
   type ResumePlaceholderIssue,
 } from "@/lib/resume-placeholder-check";
-import {
-  dismissReviewReminder,
-  shouldShowReviewReminder,
-} from "@/lib/resume-review-reminder";
 import { useEntitlements } from "@/hooks/useEntitlements";
 import { useDashboardInvalidation } from "@/hooks/useDashboardInvalidation";
 import { applyAtsIssueFixToResume } from "@/lib/atsIssueApply";
@@ -327,8 +323,7 @@ export default function EditResumePage() {
   const [downloading, setDownloading] = useState(false);
   const [pdfFailed, setPdfFailed] = useState(false);
   /**
-   * Check before Download / Share / "Save and return to Hackathon": sample data found
-   * (issues) or, when clean, a soft "give it a final read" reminder.
+   * Sample data found before Download / Share / "Save and return to Hackathon".
    */
   const [preflight, setPreflight] = useState<{
     issues: ResumePlaceholderIssue[];
@@ -1762,7 +1757,7 @@ export default function EditResumePage() {
     // The hackathon rejects sample data server-side; say so before compiling the PDF.
     if (hackathonSlugFromDashboardPath(resumeReturnTo)) {
       const issues = await fetchResumePlaceholderIssues(resume.content);
-      if (issues.length > 0 || shouldShowReviewReminder(resumeId)) {
+      if (issues.length > 0) {
         openPreflight(issues, "hackathon");
         return;
       }
@@ -2824,13 +2819,12 @@ export default function EditResumePage() {
       setTrialUpsellOpen(true);
       return;
     }
-    // Resumes seeded with "Skip & use defaults" keep placeholders the user may have missed;
-    // clean ones get a soft reminder to review AI-written content (until dismissed).
+    // Resumes seeded with "Skip & use defaults" keep placeholders the user may have missed.
     if (downloading) return;
     setDownloading(true); // button shows busy while the server check runs
     // Only what the PDF will show: sample data left in a switched-off section isn't printed.
     const issues = await fetchResumePlaceholderIssues(resume ? visibleResumeContent(resume.content, sections, resume.templateId) : undefined);
-    if (issues.length > 0 || shouldShowReviewReminder(resumeId)) {
+    if (issues.length > 0) {
       setDownloading(false);
       openPreflight(issues, "download");
       return;
@@ -5495,7 +5489,6 @@ export default function EditResumePage() {
         downloadLabel={
           preflight?.action === "hackathon" ? "Submit to hackathon" : preflight?.action === "share" ? "Share anyway" : undefined
         }
-        onDontRemindAgain={() => dismissReviewReminder(resumeId)}
         cleanup={preflight?.cleanup}
         onRemoveSamples={preflight && preflight.issues.length > 0 ? removeSampleEntries : undefined}
         removeAndContinueLabel={preflight?.action === "hackathon" ? "Remove samples & submit" : preflight?.action === "share" ? "Remove samples & share" : "Remove samples & download"}

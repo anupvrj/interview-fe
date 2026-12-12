@@ -35,14 +35,11 @@ test.describe("editor actions", () => {
       downloaded = d;
     });
     await page.getByRole("dialog", { name: /download your resume/i }).getByRole("button", { name: /^download pdf$/i }).click();
-    // Two dialogs can appear in any order: "Give your resume a final read" (once, before the
-    // first download) and the trial offer (on a timer). Answer whichever is up until it downloads.
+    // The trial offer can appear on a timer: answer it until the file downloads.
     const deadline = Date.now() + 150_000;
     while (!downloaded && Date.now() < deadline) {
       const later = page.getByRole("button", { name: /^maybe later$/i });
       if (await later.isVisible().catch(() => false)) await later.click().catch(() => {});
-      const finalRead = page.getByRole("button", { name: /^download$/i }).filter({ visible: true });
-      if (await finalRead.first().isVisible().catch(() => false)) await finalRead.first().click().catch(() => {});
       await page.waitForTimeout(500);
     }
     expect(downloaded, "the PDF should download").not.toBeNull();

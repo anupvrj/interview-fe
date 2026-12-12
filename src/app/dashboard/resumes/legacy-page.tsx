@@ -68,10 +68,6 @@ import {
   fetchResumePlaceholderIssues,
   type ResumePlaceholderIssue,
 } from "@/lib/resume-placeholder-check";
-import {
-  dismissReviewReminder,
-  shouldShowReviewReminder,
-} from "@/lib/resume-review-reminder";
 import { useEntitlements } from "@/hooks/useEntitlements";
 import { AddToChromeButton } from "@/components/chrome-extension/AddToChromeButton";
 import { useResumePolicyGuard } from "@/components/b2b/student/ResumePolicyGuard";
@@ -362,7 +358,7 @@ export default function LegacyResumesPage() {
     const issues = await fetchResumePlaceholderIssues(
       resumes.find((r) => r.resumeId === resumeId)?.content,
     );
-    if (issues.length > 0 || shouldShowReviewReminder(resumeId)) {
+    if (issues.length > 0) {
       setPlaceholderCheck({ resumeId, issues });
       return;
     }
@@ -1028,7 +1024,6 @@ export default function LegacyResumesPage() {
           setPlaceholderCheck(null);
           if (id) router.push(`/dashboard/resumes/${id}/edit`);
         }}
-        onDontRemindAgain={() => dismissReviewReminder(placeholderCheck?.resumeId)}
         onDownloadAnyway={() => {
           const id = placeholderCheck?.resumeId;
           setPlaceholderCheck(null);
